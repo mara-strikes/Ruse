@@ -6,6 +6,12 @@ pub const MIN_THRESHOLD_MINUTES: u32 = 1;
 pub const MAX_THRESHOLD_MINUTES: u32 = 1440;
 pub const DEFAULT_THRESHOLD_MINUTES: u32 = 30;
 
+/// Page zoom. The tray menu and the in-window Ctrl keys move through
+/// `crate::zoom::STEPS`, which this range has to keep inside.
+pub const MIN_ZOOM_FACTOR: f64 = 0.5;
+pub const MAX_ZOOM_FACTOR: f64 = 3.0;
+pub const DEFAULT_ZOOM_FACTOR: f64 = 1.0;
+
 pub const MIN_WINDOW_WIDTH: u32 = 900;
 pub const MIN_WINDOW_HEIGHT: u32 = 600;
 pub const DEFAULT_WINDOW_WIDTH: u32 = 1400;
@@ -24,6 +30,9 @@ pub struct Config {
     /// Show the small completion dialog when a download finishes. On by
     /// default: Windows can refuse a toast, and this dialog cannot be refused.
     pub download_complete_dialog: bool,
+    /// Page zoom as a factor, not a percentage. 1.0 is the page as muse.ai
+    /// draws it. Kept across destroy and recreate, and across restarts.
+    pub zoom_factor: f64,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -69,6 +78,7 @@ impl Default for Config {
             start_with_windows: false,
             first_hide_notice_shown: false,
             download_complete_dialog: true,
+            zoom_factor: DEFAULT_ZOOM_FACTOR,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
@@ -86,6 +96,14 @@ impl Config {
             .clamp(MIN_THRESHOLD_MINUTES, MAX_THRESHOLD_MINUTES);
         self.window.width = self.window.width.clamp(MIN_WINDOW_WIDTH, 10_000);
         self.window.height = self.window.height.clamp(MIN_WINDOW_HEIGHT, 10_000);
+        // A hand edited file can hold `null`, a string of digits or a division
+        // by zero result. Clamping alone would keep a NaN a NaN, so a value
+        // that is not a usable number goes back to the default.
+        self.zoom_factor = if self.zoom_factor.is_finite() && self.zoom_factor > 0.0 {
+            self.zoom_factor.clamp(MIN_ZOOM_FACTOR, MAX_ZOOM_FACTOR)
+        } else {
+            DEFAULT_ZOOM_FACTOR
+        };
     }
 }
 
@@ -180,6 +198,7 @@ mod tests {
         assert!(!config.start_with_windows);
         assert!(!config.first_hide_notice_shown);
         assert!(config.download_complete_dialog);
+        assert_eq!(config.zoom_factor, 1.0);
         assert_eq!(config.window.width, 1400);
         assert_eq!(config.window.height, 900);
         assert_eq!(config.window.x, None);
@@ -216,6 +235,67 @@ mod tests {
             "a config file written before the option existed must keep the dialog on"
         );
         assert_eq!(config.window.width, 1400);
+    }
+
+    #[test]
+    fn a_config_file_written_before_zoom_existed_stays_at_hundred_percent() {
+        let path = temp_config_path("before-zoom");
+        fs::write(&path, r#"{"hidden_threshold_minutes": 5}"#).expect("write old file");
+        assert_eq!(load(&path).zoom_factor, DEFAULT_ZOOM_FACTOR);
+    }
+
+    #[test]
+    fn zoom_is_clamped_to_the_supported_range() {
+        let path = temp_config_path("zoom-clamp");
+        for (written, expected) in [
+            ("0.1", MIN_ZOOM_FACTOR),
+            ("0.5", MIN_ZOOM_FACTOR),
+            ("1.5", 1.5),
+            ("2.0", 2.0),
+            ("3.0", MAX_ZOOM_FACTOR),
+            ("7", MAX_ZOOM_FACTOR),
+        ] {
+            fs::write(&path, format!(r#"{{"zoom_factor": {written}}}"#)).expect("write zoom file");
+            assert_eq!(load(&path).zoom_factor, expected, "written {written}");
+        }
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn an_unusable_zoom_value_falls_back_to_the_default() {
+        let path = temp_config_path("zoom-nan");
+        fs::write(&path, r#"{"zoom_factor": -3}"#).expect("write unusable zoom");
+        assert_eq!(load(&path).zoom_factor, DEFAULT_ZOOM_FACTOR);
+
+        let mut config = Config {
+            zoom_factor: f64::NAN,
+            ..Config::default()
+        };
+        config.sanitize();
+        assert_eq!(config.zoom_factor, DEFAULT_ZOOM_FACTOR);
+
+        let mut config = Config {
+            zoom_factor: f64::INFINITY,
+            ..Config::default()
+        };
+        config.sanitize();
+        assert_eq!(config.zoom_factor, DEFAULT_ZOOM_FACTOR);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn zoom_survives_a_save_and_load() {
+        let path = temp_config_path("zoom-round-trip");
+        save(
+            &path,
+            &Config {
+                zoom_factor: 1.5,
+                ..Config::default()
+            },
+        )
+        .expect("save config");
+        assert_eq!(load(&path).zoom_factor, 1.5);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }
 
     #[test]

@@ -7,7 +7,9 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wind
 
 use crate::config::{self, Config};
 use crate::state::{Action, AppCore, Event, Paths, Phase, AUTOSTART_ARG, START_URL, WINDOW_LABEL};
-use crate::{hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks};
+use crate::{
+    hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks, zoom,
+};
 
 /// Wry's own default string. Any argument string replaces it, so it is repeated
 /// here whenever a switch of our own is needed.
@@ -182,6 +184,10 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     log::info!("window built in {} ms", created_at.elapsed().as_millis());
     permissions::install(&window);
     webview_hooks::install(&window, app, &downloads_dir);
+    // Before the first paint: a window rebuilt after a destroy comes back at the
+    // zoom the user last chose, not at 100 percent.
+    zoom::install_keys(&window, app);
+    zoom::apply(app, config.zoom_factor, "window created");
     window.show()?;
     window.set_focus()?;
     log::info!(

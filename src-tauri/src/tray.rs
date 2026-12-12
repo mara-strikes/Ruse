@@ -2,13 +2,13 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
-use crate::{report, updater, windowing};
+use crate::{report, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
 /// The tooltip Muse carries when it has nothing to say.
@@ -19,6 +19,8 @@ pub struct TrayHandles {
     pub start_with_windows: Mutex<CheckMenuItem<Wry>>,
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
     pub download_dialog: Mutex<CheckMenuItem<Wry>>,
+    /// One entry per zoom step, in menu order: the factor and its check item.
+    pub zoom: Mutex<Vec<(f64, CheckMenuItem<Wry>)>>,
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
@@ -84,6 +86,22 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
 
+    let mut zoom_items: Vec<(f64, CheckMenuItem<Wry>)> = Vec::new();
+    let mut zoom_menu = SubmenuBuilder::new(app, "Zoom");
+    for factor in zoom::STEPS {
+        let item = CheckMenuItem::with_id(
+            app,
+            format!("zoom-{}", zoom::percent(factor)),
+            format!("{}%", zoom::percent(factor)),
+            true,
+            zoom::is_current(config.zoom_factor, factor),
+            None::<&str>,
+        )?;
+        zoom_menu = zoom_menu.item(&item);
+        zoom_items.push((factor, item));
+    }
+    let zoom_menu = zoom_menu.build()?;
+
     let menu = MenuBuilder::new(app)
         .items(&[
             &open,
@@ -92,6 +110,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &keep_ready,
             &start_with_windows,
             &download_dialog,
+            &zoom_menu,
             &check_updates,
             &update_checks,
             &send_log,
@@ -130,8 +149,25 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         start_with_windows: Mutex::new(start_with_windows),
         update_checks: Mutex::new(update_checks),
         download_dialog: Mutex::new(download_dialog),
+        zoom: Mutex::new(zoom_items),
     });
     Ok(())
+}
+
+/// Moves the checkmark to the factor in use, so the menu never shows two ticks
+/// or none. Called from every zoom change, the tray itself included.
+pub fn sync_zoom_checks(app: &AppHandle, factor: f64) {
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    let Ok(items) = handles.zoom.lock() else {
+        return;
+    };
+    for (step, item) in items.iter() {
+        if let Err(error) = item.set_checked(zoom::is_current(factor, *step)) {
+            log::warn!("could not move a zoom checkmark: {error}");
+        }
+    }
 }
 
 /// Sets the tray tooltip. A missing tray or a refused call is logged, never
@@ -231,6 +267,17 @@ fn on_menu(app: &AppHandle, id: &str) {
                 tauri_plugin_opener::OpenerExt::opener(app).open_path(target, None::<&str>)
             {
                 log::warn!("could not open downloads folder: {error}");
+            }
+        }
+        id if id.starts_with("zoom-") => {
+            let percent = id
+                .strip_prefix("zoom-")
+                .and_then(|value| value.parse::<i64>().ok());
+            match percent {
+                Some(percent) => {
+                    zoom::set(app, zoom::from_percent(percent), "tray menu");
+                }
+                None => log::warn!("unknown zoom menu id {id}"),
             }
         }
         "quit" => windowing::quit(app),

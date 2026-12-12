@@ -17,6 +17,7 @@ mod updater;
 mod webview_hooks;
 mod webview_windows;
 mod windowing;
+mod zoom;
 
 fn main() {
     tauri::Builder::default()

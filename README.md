@@ -73,6 +73,10 @@ Pressing show/hide while the window is visible and focused hides it. While it is
 visible but behind other windows it brings it to the front. Hotkeys work while
 the window is hidden, minimized or destroyed.
 
+Page zoom has its own keys, which only act while the window has focus:
+`Ctrl+=` steps up, `Ctrl+-` steps down and `Ctrl+0` returns to 100 percent. The
+tray **Zoom** menu does the same from outside the window.
+
 ## Quit, hide and the memory ladder
 
 Muse has four states, and they are the whole point of the project:
@@ -127,6 +131,10 @@ long recording or an unsent message, turn **Keep ready** on in the tray menu.
   resident, including when the window is destroyed and only the tray is left. A
   failed check waits six hours before the next automatic attempt, so a broken
   endpoint cannot turn the ten minute tick into a retry loop.
+- **Zoom**: 80, 100, 110, 125, 150, 175 and 200 percent, with a checkmark on the
+  one in use. Inside the window `Ctrl+=` steps up, `Ctrl+-` steps down and
+  `Ctrl+0` returns to 100 percent. The choice is saved, so a window rebuilt after
+  the destroy threshold, or after a restart, comes back at the same zoom.
 - **Save log for support**: zips the log files into the support folder, opens
   that folder and opens a prefilled GitHub issue so you can attach the zip.
 - **Open Downloads folder**.
@@ -179,6 +187,7 @@ defaults instead of failing.
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
+| `zoom_factor` | number | `1.0` | Page zoom as a factor: `1.5` is 150 percent. The tray **Zoom** menu and the Ctrl keys write this. Clamped to 0.5 to 3.0. |
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Muse. |
 | `last_update_failure` | string or null | `null` | UTC timestamp of the last failed automatic check. The next automatic attempt waits six hours from it. |
@@ -206,7 +215,7 @@ profile, `%LOCALAPPDATA%\com.samer.musewrapper\webview2`, is the main one.
 Plain text, 1 MB per file, at most five files (`muse.log` plus `muse.1.log` to
 `muse.4.log`). Lifecycle events only: start, show, hide, suspend result,
 destroy, recreate, hotkey registration, blocked navigation origins, navigation
-failures, download completion. Never page content, never full URLs, never
+failures, download completion, zoom changes. Never page content, never full URLs, never
 anything you typed. Timestamps are UTC.
 
 ## Reporting problems

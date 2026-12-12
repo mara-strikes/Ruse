@@ -237,6 +237,18 @@ Then download the same file twice in a row: the second is `name (1).ext`, and a
 third download started after the first finishes is not numbered for the first
 one's sake.
 
+### 21. Page zoom
+
+Pick 150 percent from the tray **Zoom** menu: the page grows at once and the
+checkmark moves to that item. Click into a text field and type; the page still
+takes input. Hide the window, wait past the destroy threshold (step 8), then press
+`Ctrl+Alt+M`: the window comes back at 150 percent, not at 100. Inside the
+window, `Ctrl+=` steps up to 175 percent, `Ctrl+-` steps back to 150 and `Ctrl+0`
+returns to 100. The log holds one `zoom` line per change. Quit, start Muse again:
+the last zoom is still there. Then edit `zoom_factor` to `2.5` in the config
+file and restart: the page opens at 250 percent with no menu item checked. Edit
+it to `9` and restart: it opens at 300 percent, the top of the accepted range.
+
 ## Results
 
 | # | Test | Pass or fail | Notes |
@@ -261,6 +273,7 @@ one's sake.
 | 18 | Automatic update prompt | | |
 | 19 | Crash log and support zip | | |
 | 20 | Download names | | |
+| 21 | Page zoom | | |
 
 Weight, filled in from Task Manager:
 

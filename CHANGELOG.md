@@ -53,6 +53,14 @@ release.
   server.**
 - Permissions. Microphone and camera are granted to muse.ai only. The sign-in
   hosts that stay inside the window get no native permission at all.
+- Page zoom. The tray gains a **Zoom** submenu: 80, 100, 110, 125, 150, 175 and
+  200 percent, with a checkmark on the one in use. Inside the window `Ctrl+=`
+  steps up, `Ctrl+-` steps down and `Ctrl+0` returns to 100 percent. The choice
+  is stored as `zoom_factor` in the config, clamped to 0.5 to 3.0, so a window
+  rebuilt after the destroy threshold, or after a restart, comes back at the
+  same zoom. The keys go through WebView2's accelerator callback and the page
+  script count is unchanged: the click forwarder is still the only script. Every
+  change writes one `zoom` line to the log. The default stays 100 percent.
 - Startup. The reachability probe that ran before the window was created is
   gone. It blocked the first paint on a slow network; the window now opens
   immediately and a failed first load shows the offline page instead. Build and
