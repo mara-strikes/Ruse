@@ -15,7 +15,7 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, SendMessageW, IDNO, IDOK, IDRETRY, IDYES, MB_ICONINFORMATION, MB_ICONWARNING,
-    MB_OK, MB_OKCANCEL, MB_RETRYCANCEL, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNOCANCEL,
+    MB_OK, MB_OKCANCEL, MB_RETRYCANCEL, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MB_YESNOCANCEL,
     MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
 };
 
@@ -223,4 +223,100 @@ fn data_is_done(data: isize) -> bool {
     }
     let done = unsafe { &*(data as *const AtomicBool) };
     done.load(Ordering::SeqCst)
+}
+
+/// What the person chose on the download dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadAnswer {
+    OpenFolder,
+    Close,
+}
+
+const OPEN_FOLDER: i32 = 1007;
+const DOWNLOAD_CLOSE: i32 = 1008;
+
+/// The answer for a pressed button. Anything but Open folder, a cancelled
+/// dialog included, counts as Close.
+fn download_answer(pressed: i32) -> DownloadAnswer {
+    match pressed {
+        OPEN_FOLDER => DownloadAnswer::OpenFolder,
+        _ => DownloadAnswer::Close,
+    }
+}
+
+/// Says a download finished, naming the file, with Open folder and Close.
+/// The toast depends on an app identity that an upgraded install may be
+/// missing, so this dialog is the report that always arrives, even with Muse
+/// in the tray. None means one dialog is already open and nothing was shown.
+pub fn download_complete(file_name: &str, folder: &str) -> Option<DownloadAnswer> {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let answer = download_complete_inner(file_name, folder);
+    OPEN.store(false, Ordering::SeqCst);
+    log::info!("download dialog: {file_name}: {answer:?}");
+    Some(answer)
+}
+
+fn download_complete_inner(file_name: &str, folder: &str) -> DownloadAnswer {
+    let caption = HSTRING::from("Muse");
+    let heading = HSTRING::from("Download complete");
+    let body = HSTRING::from(format!("{file_name} has finished downloading to {folder}."));
+    let labels = [HSTRING::from("Open folder"), HSTRING::from("Close")];
+    let buttons = [
+        TASKDIALOG_BUTTON {
+            nButtonID: OPEN_FOLDER,
+            pszButtonText: PCWSTR(labels[0].as_ptr()),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: DOWNLOAD_CLOSE,
+            pszButtonText: PCWSTR(labels[1].as_ptr()),
+        },
+    ];
+    let config = TASKDIALOGCONFIG {
+        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        pszWindowTitle: PCWSTR(caption.as_ptr()),
+        pszMainInstruction: PCWSTR(heading.as_ptr()),
+        pszContent: PCWSTR(body.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: OPEN_FOLDER,
+        ..Default::default()
+    };
+    let mut pressed = 0i32;
+    let shown = unsafe { TaskDialogIndirect(&config, Some(&mut pressed as *mut i32), None, None) };
+    match shown {
+        Ok(()) => download_answer(pressed),
+        Err(error) => {
+            log::warn!("the download dialog could not be shown: {error}");
+            let question = format!("{file_name} has finished downloading.\n\nOpen the folder?");
+            if ask("Muse", &question, MB_YESNO | MB_ICONINFORMATION) == IDYES {
+                DownloadAnswer::OpenFolder
+            } else {
+                DownloadAnswer::Close
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The id Windows reports when the dialog is closed with the X or Esc.
+    const IDCANCEL_ID: i32 = 2;
+
+    #[test]
+    fn the_download_dialog_maps_its_buttons() {
+        assert_eq!(download_answer(OPEN_FOLDER), DownloadAnswer::OpenFolder);
+        assert_eq!(download_answer(DOWNLOAD_CLOSE), DownloadAnswer::Close);
+    }
+
+    #[test]
+    fn an_unknown_or_cancelled_download_dialog_counts_as_close() {
+        assert_eq!(download_answer(IDCANCEL_ID), DownloadAnswer::Close);
+        assert_eq!(download_answer(0), DownloadAnswer::Close);
+    }
 }

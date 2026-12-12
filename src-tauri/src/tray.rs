@@ -18,6 +18,7 @@ pub struct TrayHandles {
     pub keep_ready: Mutex<CheckMenuItem<Wry>>,
     pub start_with_windows: Mutex<CheckMenuItem<Wry>>,
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
+    pub download_dialog: Mutex<CheckMenuItem<Wry>>,
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
@@ -54,6 +55,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let download_dialog = CheckMenuItem::with_id(
+        app,
+        "download-dialog",
+        "Download complete dialog",
+        true,
+        config.download_complete_dialog,
+        None::<&str>,
+    )?;
     let update_checks = CheckMenuItem::with_id(
         app,
         "check-updates-auto",
@@ -82,6 +91,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &first_separator,
             &keep_ready,
             &start_with_windows,
+            &download_dialog,
             &check_updates,
             &update_checks,
             &send_log,
@@ -119,6 +129,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         keep_ready: Mutex::new(keep_ready),
         start_with_windows: Mutex::new(start_with_windows),
         update_checks: Mutex::new(update_checks),
+        download_dialog: Mutex::new(download_dialog),
     });
     Ok(())
 }
@@ -199,6 +210,17 @@ fn on_menu(app: &AppHandle, id: &str) {
                         "Muse start with Windows",
                         &format!("Windows refused the change: {error}"),
                     );
+                }
+            }
+        }
+        "download-dialog" => {
+            let core = app.state::<AppCore>();
+            let wanted = !core.config_snapshot().download_complete_dialog;
+            windowing::change_config(app, |config| config.download_complete_dialog = wanted);
+            log::info!("download complete dialog set to {wanted}");
+            if let Some(handles) = app.try_state::<TrayHandles>() {
+                if let Ok(item) = handles.download_dialog.lock() {
+                    let _ = item.set_checked(wanted);
                 }
             }
         }

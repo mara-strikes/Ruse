@@ -37,6 +37,20 @@ release.
   name does not take a numbered copy. A download shows a toast at its start and
   its end, and the tray tooltip names the file while it runs, then goes back to
   the plain tooltip.
+- Toast delivery. Windows shows a toast only when the AppUserModelID resolves to
+  a registered app, and the notification plugin discarded the result of that
+  call, so a refused toast still logged as shown. Muse now sets its process app
+  id, writes the `HKCU` AppUserModelId key with the display name and the icon,
+  and checks for the Start Menu shortcut at startup, logging which part is
+  missing. The toast call goes straight to the Windows API and logs every
+  attempt with its outcome, accepted or the error and its HRESULT. The installer
+  stamps the AppUserModelID on the Start Menu shortcut on every install,
+  including an update or a silent install.
+- Download complete dialog. A small native dialog names the finished file and
+  offers **Open folder** and **Close**, on its own thread, so it appears even
+  while Muse is in the tray. The tray gains **Download complete dialog**, on by
+  default. The update dialog wording is now **Could not reach the release
+  server.**
 - Permissions. Microphone and camera are granted to muse.ai only. The sign-in
   hosts that stay inside the window get no native permission at all.
 - Startup. The reachability probe that ran before the window was created is

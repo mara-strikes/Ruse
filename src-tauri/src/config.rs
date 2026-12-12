@@ -21,6 +21,9 @@ pub struct Config {
     pub keep_ready: bool,
     pub start_with_windows: bool,
     pub first_hide_notice_shown: bool,
+    /// Show the small completion dialog when a download finishes. On by
+    /// default: Windows can refuse a toast, and this dialog cannot be refused.
+    pub download_complete_dialog: bool,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -65,6 +68,7 @@ impl Default for Config {
             keep_ready: false,
             start_with_windows: false,
             first_hide_notice_shown: false,
+            download_complete_dialog: true,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
@@ -175,6 +179,7 @@ mod tests {
         assert!(!config.keep_ready);
         assert!(!config.start_with_windows);
         assert!(!config.first_hide_notice_shown);
+        assert!(config.download_complete_dialog);
         assert_eq!(config.window.width, 1400);
         assert_eq!(config.window.height, 900);
         assert_eq!(config.window.x, None);
@@ -206,6 +211,10 @@ mod tests {
         assert_eq!(config.hidden_threshold_minutes, 5);
         assert!(config.keep_ready);
         assert!(config.gpu_acceleration);
+        assert!(
+            config.download_complete_dialog,
+            "a config file written before the option existed must keep the dialog on"
+        );
         assert_eq!(config.window.width, 1400);
     }
 
@@ -228,6 +237,7 @@ mod tests {
         let path = temp_config_path("round-trip");
         let config = Config {
             keep_ready: true,
+            download_complete_dialog: false,
             window: WindowState {
                 x: Some(-1200),
                 y: Some(40),

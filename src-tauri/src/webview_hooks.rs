@@ -31,13 +31,14 @@ use webview2_com::{
 use windows::core::{Interface, BOOL, PCWSTR, PWSTR};
 use windows::Win32::System::Com::CoTaskMemFree;
 
+use crate::dialogs::{self, DownloadAnswer};
 use crate::downloads::{
     clean_file_name, file_name_from_url, live_target, name_from_content_disposition, release,
     suggested_name,
 };
 use crate::navigation::{is_allowed, origin_label};
 use crate::notify;
-use crate::state::WINDOW_LABEL;
+use crate::state::{AppCore, WINDOW_LABEL};
 use crate::tray;
 
 /// Two clicks this far apart with the same URI count as one click.
@@ -418,6 +419,7 @@ fn watch_download(
             );
             tray::set_tooltip(&app, &format!("Download complete: {name}"));
             tray::restore_tooltip_after(&app, DOWNLOAD_NOTICE);
+            offer_download_dialog(&app, &name);
         } else if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED.0 {
             log::warn!("download failed: {name}");
             release(&target);
@@ -431,6 +433,33 @@ fn watch_download(
     if let Err(error) = unsafe { operation.add_StateChanged(&handler, &mut token) } {
         log::warn!("download state handler not installed: {error}");
     }
+}
+
+/// The guaranteed report that a download finished. Windows can refuse a toast,
+/// this dialog cannot be refused, so it runs on its own thread, names the file
+/// and offers the folder. Silence when the tray option is off or a dialog is
+/// already up.
+fn offer_download_dialog(app: &AppHandle, name: &str) {
+    let Some(core) = app.try_state::<AppCore>() else {
+        return;
+    };
+    if !core.config_snapshot().download_complete_dialog {
+        return;
+    }
+    let folder = core.downloads_dir.to_string_lossy().to_string();
+    let app = app.clone();
+    let name = name.to_string();
+    thread::spawn(move || match dialogs::download_complete(&name, &folder) {
+        Some(DownloadAnswer::OpenFolder) => {
+            if let Err(error) =
+                tauri_plugin_opener::OpenerExt::opener(&app).open_path(folder, None::<&str>)
+            {
+                log::warn!("could not open the downloads folder: {error}");
+            }
+        }
+        Some(DownloadAnswer::Close) => {}
+        None => log::info!("a download dialog is already open, nothing new to show"),
+    });
 }
 
 /// Name cleaning is shared with the Tauri fallback name logic; test it here so

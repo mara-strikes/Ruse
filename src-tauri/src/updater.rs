@@ -267,8 +267,14 @@ fn look(app: &AppHandle) -> Look {
     match tauri::async_runtime::block_on(updater.check()) {
         Ok(None) => Look::UpToDate,
         Ok(Some(update)) => Look::Available(Box::new(update)),
-        Err(error) => Look::Failed(format!("could not reach the release server ({error})")),
+        Err(error) => Look::Failed(failure_reason(&error.to_string())),
     }
+}
+
+/// The one line a failed manual check shows. It starts with a capital because
+/// the dialog puts it in a sentence of its own.
+fn failure_reason(error: &str) -> String {
+    format!("Could not reach the release server ({error})")
 }
 
 fn record(app: &AppHandle, look: &Look) {
@@ -460,11 +466,19 @@ mod tests {
     #[test]
     fn a_plain_reason_keeps_the_first_line_and_stays_short() {
         assert_eq!(
-            plain("could not reach the release server (timed out)\nstack: more"),
-            "could not reach the release server (timed out)"
+            plain("Could not reach the release server (timed out)\nstack: more"),
+            "Could not reach the release server (timed out)"
         );
         assert_eq!(plain(""), "The release server did not answer.");
         assert!(plain(&"x".repeat(900)).chars().count() <= 300);
+    }
+
+    #[test]
+    fn a_failed_look_starts_with_a_capital() {
+        assert_eq!(
+            failure_reason("timed out"),
+            "Could not reach the release server (timed out)"
+        );
     }
 
     #[test]

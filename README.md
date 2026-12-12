@@ -118,6 +118,10 @@ long recording or an unsent message, turn **Keep ready** on in the tray menu.
   are off. It always ends on a native dialog: a progress dialog if the answer
   takes over a second, the version you are on when there is nothing newer, the
   update offer, or a plain reason with **Retry** and **Close**.
+- **Download complete dialog**: on by default. A small native dialog names the
+  finished file and offers **Open folder** and **Close**. It cannot be refused
+  by Windows, so it is the report that always arrives, even when Muse sits in
+  the tray.
 - **Check for updates automatically**: on by default. The shell checks once
   shortly after startup and then at most once every 24 hours while Muse is
   resident, including when the window is destroyed and only the tray is left. A
@@ -174,6 +178,7 @@ defaults instead of failing.
 | `keep_ready` | boolean | `false` | Never destroy the WebView while hidden. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
+| `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Muse. |
 | `last_update_failure` | string or null | `null` | UTC timestamp of the last failed automatic check. The next automatic attempt waits six hours from it. |
@@ -264,7 +269,10 @@ one, and released when the download finishes, fails or is cancelled. The chosen
 name and the WebView2 default path are logged, every toast logs whether Windows
 accepted it, the tray tooltip names the file while it downloads and returns to
 `Muse` a few seconds after it ends, and the tray menu has **Open Downloads
-folder**.
+folder**. A finished download also raises a small native dialog naming the file
+with **Open folder** and **Close**, shown on its own thread so it arrives while
+Muse is hidden in the tray; the tray toggle **Download complete dialog** turns it
+off and it is on by default. That dialog is the one report Windows cannot refuse.
 
 ## Known limits
 
@@ -282,7 +290,9 @@ folder**.
 - No Microsoft Store listing, no settings window. The tray toggles and the config
   file are the settings.
 - No watched folder, no screenshot region selection, no configurable hotkeys.
-- Toasts depend on Windows notification settings; see `TESTING.md`.
+- Toasts need a registered app identity and Windows notifications on; when a
+  toast is refused Muse logs the reason and the download completion still arrives
+  as a dialog. See `TESTING.md`.
 - No telemetry and no analytics of any kind.
 
 ## Building it
@@ -295,10 +305,13 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`, which attaches the same
 installer to a GitHub release with the matching changelog section.
 
 Pinned versions: Tauri 2.13.0, tauri-build 2.8.0, Tauri CLI 2.13.0, the official
-plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0,
-notification 2.8.1, opener 2.7.3, webview2-com 0.39.1 and windows 0.62.2 (the
-versions Tauri 2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12). The
-build steps and the rules a change must follow are in `AGENTS.md`.
+plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0, opener
+2.7.3, webview2-com 0.39.1 and windows 0.62.2 (the versions Tauri 2.13.0 itself
+resolves; autostart 2.7.0 needs tauri ^2.12), plus notify-rust 4 for toasts and
+winreg 0.52 to read the app identity key. Toasts do not go through a Tauri
+notification plugin: its Windows backend discards the result of the call, so a
+refused toast still looked sent. The build steps and the rules a change must
+follow are in `AGENTS.md`.
 
 ## Licence
 

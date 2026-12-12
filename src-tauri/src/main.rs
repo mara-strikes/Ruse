@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_identity;
 mod config;
 mod dialogs;
 mod downloads;
@@ -28,7 +29,6 @@ fn main() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![state::AUTOSTART_ARG]),
         ))
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -39,6 +39,7 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            app_identity::install(app.handle());
             windowing::setup(app.handle())?;
             logging::install_panic_hook();
             updater::start(app.handle().clone());

@@ -35,8 +35,10 @@ links open in the default browser on a normal click; downloads save with their
 real names and numbered copies.
 
 One item was still unconfirmed on the reference machine: **toast appearance**.
-Toasts are logged either way, so check the log before calling a missing toast a
-fail (see Before you start).
+A toast needs a Windows app identity, which an upgraded install can be missing,
+so Muse now logs the real result of every attempt and shows the download
+completion as a native dialog whatever the toast does. Read a missing toast
+together with that log line, not on its own (see Before you start).
 
 ## Gate history
 
@@ -55,13 +57,18 @@ fail (see Before you start).
 1. Install `Muse_1.1.0_x64-setup.exe`. If Windows shows the blue SmartScreen
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
-2. Turn notifications on: **Settings**, **System**, **Notifications**. The Muse
-   toggle must be on, and **Do not disturb** (Focus Assist) must be off. Without
-   this a toast cannot appear, and that is a Windows setting, not a Muse fault.
+2. Turn notifications on: **Settings**, **System**, **Notifications**. Find
+   **Muse** in the list and switch it on, then turn **Do not disturb** (Focus
+   Assist) off. Without this a toast cannot appear, and that is a Windows
+   setting, not a Muse fault. If Muse is not in the list at all, the Start menu
+   shortcut is missing the app id the installer stamps on it: reinstall from the
+   current installer and check the log line that names the shortcut. The
+   download completion dialog does not depend on any of this.
 3. Know the log: `%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log`. Paste
    `%LOCALAPPDATA%\com.samer.musewrapper\logs` into the address bar of File
    Explorer to open the folder. A test that fails is explained by the last lines
-   of that file.
+   of that file. Every notification attempt logs one line: `accepted by
+   Windows`, or `failed` with the error and its code.
 
 ## The tests
 
@@ -93,11 +100,16 @@ Ctrl+click.
 
 Download two files with the same name from the site. The first saves as
 `name.ext` in your Downloads folder (`D:\Downloads` on the reference machine), the
-second as `name (1).ext`. No file is called `download`. A toast reports the
-start and the result, the tray tooltip names the file while it downloads
+second as `name (1).ext`. No file is called `download`. Each finished download
+raises a small native dialog naming the file, with **Open folder** and
+**Close**; **Open folder** opens the folder that holds it.
+The dialog appears even when Muse is hidden in the tray, and turning **Download
+complete dialog** off in the tray menu stops it. A toast also reports the start
+and the result, the tray tooltip names the file while it downloads
 (`Downloading name.ext`) and goes back to `Muse` a few seconds after it ends,
-and the log has one line per download with `notification shown` or the Windows
-error.
+and the log has one line per download with the notification outcome, accepted
+or the Windows error. With **Download complete dialog** on, the dialog is what
+proves the download finished even if Windows drops the toast.
 
 ### 6. Screenshot to clipboard
 
