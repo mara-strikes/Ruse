@@ -36,7 +36,7 @@ Built with: Tauri 2, WebView2 and Rust.
 
 ## Install
 
-1. Download `Muse_1.1.0_x64-setup.exe` from the release page (or from the latest
+1. Download `Muse_1.1.1_x64-setup.exe` from the release page (or from the latest
    green Actions run, as a build artifact).
 2. Run it. If the blue SmartScreen box appears, choose **More info**, then
    **Run anyway**. It appears because the installer is unsigned, not because

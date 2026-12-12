@@ -1,12 +1,12 @@
-# Testing Muse 1.1.0
+# Testing Muse 1.1.1
 
 This is the acceptance script. Anyone can run it on their own Windows machine:
 do the steps in order, write the result in the table at the end, and compare
 weight against the frozen bar below. It is written for a tester, not a developer:
 nothing here needs a command prompt except where it says so.
 
-Installer for this run: `Muse_1.1.0_x64-setup.exe`, attached to the GitHub
-release `v1.1.0`.
+Installer for this run: `Muse_1.1.1_x64-setup.exe`, attached to the GitHub
+release `v1.1.1`.
 
 ## Frozen v1 regression bar
 
@@ -54,7 +54,7 @@ together with that log line, not on its own (see Before you start).
 
 ## Before you start
 
-1. Install `Muse_1.1.0_x64-setup.exe`. If Windows shows the blue SmartScreen
+1. Install `Muse_1.1.1_x64-setup.exe`. If Windows shows the blue SmartScreen
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
 2. Turn notifications on: **Settings**, **System**, **Notifications**. Find
@@ -188,7 +188,7 @@ result.
 
 Uninstall from **Settings**, **Apps**, **Installed apps**. The uninstaller asks
 whether to delete the application data; leave it unticked. Reinstall
-`Muse_1.1.0_x64-setup.exe` and start it: still signed in, window position and
+`Muse_1.1.1_x64-setup.exe` and start it: still signed in, window position and
 tray settings unchanged.
 
 ### 18. Automatic update prompt
