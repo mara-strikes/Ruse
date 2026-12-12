@@ -37,7 +37,7 @@ static CHECK_RUNNING: AtomicBool = AtomicBool::new(false);
 /// What one check found. The installable update never leaves its thread.
 enum Look {
     UpToDate,
-    Available(Update),
+    Available(Box<Update>),
     Failed(String),
 }
 
@@ -158,7 +158,7 @@ fn check_automatic(app: &AppHandle) {
             if automatic_prompt(kind) == AutomaticPrompt::Offer
                 && !put_off(&handle, &update.version)
             {
-                offer(&handle, update);
+                offer(&handle, *update);
             }
         }
         CHECK_RUNNING.store(false, Ordering::SeqCst);
@@ -176,7 +176,6 @@ fn check_manually(app: AppHandle) {
 
         let worker = {
             let app = app.clone();
-            let finished = finished.clone();
             thread::spawn(move || {
                 let look = look(&app);
                 record(&app, &look);
@@ -237,7 +236,7 @@ fn present(app: &AppHandle, look: Look) -> bool {
         }
         ManualPrompt::Offer => {
             if let Look::Available(update) = look {
-                offer(app, update);
+                offer(app, *update);
             }
             false
         }
@@ -267,7 +266,7 @@ fn look(app: &AppHandle) -> Look {
     };
     match tauri::async_runtime::block_on(updater.check()) {
         Ok(None) => Look::UpToDate,
-        Ok(Some(update)) => Look::Available(update),
+        Ok(Some(update)) => Look::Available(Box::new(update)),
         Err(error) => Look::Failed(format!("could not reach the release server ({error})")),
     }
 }
