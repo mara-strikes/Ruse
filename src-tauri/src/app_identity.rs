@@ -136,8 +136,8 @@ mod tests {
 
     #[test]
     fn the_identity_key_follows_the_tauri_identifier() {
-        let config: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json parses");
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json parses");
         let identifier = config["identifier"].as_str().expect("an identifier");
         assert_eq!(
             identity_key(identifier),

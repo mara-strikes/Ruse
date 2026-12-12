@@ -25,9 +25,9 @@ pub fn toast(app: &AppHandle, title: &str, body: &str) {
             Ok(_) => log::info!(
                 "notification attempt: accepted by Windows, app id {app_id}, title {title}"
             ),
-            Err(error) => log::warn!(
-                "notification attempt failed: app id {app_id}, title {title}: {error}"
-            ),
+            Err(error) => {
+                log::warn!("notification attempt failed: app id {app_id}, title {title}: {error}")
+            }
         }
     });
 }
