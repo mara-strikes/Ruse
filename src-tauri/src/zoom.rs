@@ -11,10 +11,10 @@
 //! Ctrl check reads it from Windows.
 
 use tauri::{AppHandle, Manager, WebviewWindow};
+use webview2_com::AcceleratorKeyPressedEventHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
 };
-use webview2_com::AcceleratorKeyPressedEventHandler;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
 
 use crate::config::{DEFAULT_ZOOM_FACTOR, MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR};
@@ -217,7 +217,10 @@ mod tests {
             factor = next_step(factor, true);
             seen.push(percent(factor));
         }
-        assert_eq!(seen, vec![80, 100, 110, 125, 150, 175, 200, 200, 200, 200, 200]);
+        assert_eq!(
+            seen,
+            vec![80, 100, 110, 125, 150, 175, 200, 200, 200, 200, 200]
+        );
     }
 
     #[test]
