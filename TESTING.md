@@ -94,8 +94,10 @@ Ctrl+click.
 Download two files with the same name from the site. The first saves as
 `name.ext` in your Downloads folder (`D:\Downloads` on the reference machine), the
 second as `name (1).ext`. No file is called `download`. A toast reports the
-result, and the log has one line per download with `notification shown` or the
-Windows error.
+start and the result, the tray tooltip names the file while it downloads
+(`Downloading name.ext`) and goes back to `Muse` a few seconds after it ends,
+and the log has one line per download with `notification shown` or the Windows
+error.
 
 ### 6. Screenshot to clipboard
 
@@ -193,7 +195,15 @@ first check waits 15 seconds). A native dialog appears with **Update now**,
   Muse restarts on the new version.
 
 To test the failure path, disconnect the network and press **Check for updates**:
-a toast says the update server could not be reached, and Muse keeps working.
+a native dialog says **Could not check for updates** with a plain reason and offers
+**Retry** and **Close**. No toast is used for a manual check. Press **Retry** while
+still offline: the dialog comes back. Press **Close**: Muse keeps working.
+
+- If the answer takes more than a second, a **Checking for updates** progress
+  dialog appears first and closes itself when the answer arrives.
+- Leave Muse running offline for six hours: the automatic check stays quiet until
+  that backoff has passed, then tries once more. The log holds one line per
+  attempt, never a ten minute retry loop.
 
 ### 19. Crash log and support zip
 

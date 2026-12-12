@@ -1,4 +1,6 @@
 use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
 
 use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -7,6 +9,10 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
 use crate::{report, updater, windowing};
+
+const TRAY_ID: &str = "muse-tray";
+/// The tooltip Muse carries when it has nothing to say.
+pub const DEFAULT_TOOLTIP: &str = "Muse";
 
 pub struct TrayHandles {
     pub keep_ready: Mutex<CheckMenuItem<Wry>>,
@@ -86,8 +92,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         ])
         .build()?;
 
-    let mut builder = TrayIconBuilder::with_id("muse-tray")
-        .tooltip("Muse")
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip(DEFAULT_TOOLTIP)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -115,6 +121,28 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         update_checks: Mutex::new(update_checks),
     });
     Ok(())
+}
+
+/// Sets the tray tooltip. A missing tray or a refused call is logged, never
+/// fatal: the tooltip is a courtesy, not part of the download itself.
+pub fn set_tooltip(app: &AppHandle, text: &str) {
+    match app.tray_by_id(TRAY_ID) {
+        Some(tray) => {
+            if let Err(error) = tray.set_tooltip(Some(text)) {
+                log::warn!("could not set the tray tooltip: {error}");
+            }
+        }
+        None => log::warn!("no tray icon to carry the tooltip: {text}"),
+    }
+}
+
+/// Puts the plain tooltip back once a download notice has had its run.
+pub fn restore_tooltip_after(app: &AppHandle, delay: Duration) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(delay);
+        set_tooltip(&app, DEFAULT_TOOLTIP);
+    });
 }
 
 fn on_menu(app: &AppHandle, id: &str) {

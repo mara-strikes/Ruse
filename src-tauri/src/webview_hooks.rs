@@ -38,9 +38,14 @@ use crate::downloads::{
 use crate::navigation::{is_allowed, origin_label};
 use crate::notify;
 use crate::state::WINDOW_LABEL;
+use crate::tray;
 
 /// Two clicks this far apart with the same URI count as one click.
 pub const DEDUPE_WINDOW: Duration = Duration::from_secs(2);
+
+/// How long a download notice stays on the tray tooltip before the plain one
+/// comes back.
+const DOWNLOAD_NOTICE: Duration = Duration::from_secs(8);
 
 /// Set while the offline page is showing, so a second failed load does not send
 /// the window back to it again and again.
@@ -298,8 +303,16 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     log::warn!("could not mark the download handled: {error}");
                 }
                 log::info!("download starting, saving to {}", target.display());
+                notify::toast(
+                    &download_app,
+                    "Download started",
+                    &format!("{name} is downloading to your Downloads folder."),
+                );
+                tray::set_tooltip(&download_app, &format!("Downloading {name}"));
                 if let Some(operation) = operation {
                     watch_download(&download_app, &operation, &name, target);
+                } else {
+                    log::warn!("download has no operation to watch, its finish is not logged");
                 }
                 Ok(())
             }));
@@ -387,6 +400,7 @@ fn watch_download(
     let name = name.to_string();
     let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
         let Some(operation) = sender else {
+            log::warn!("download state changed without an operation, the finish is not logged");
             return Ok(());
         };
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE(0);
@@ -402,10 +416,14 @@ fn watch_download(
                 "Download complete",
                 &format!("{name} is in your Downloads folder."),
             );
+            tray::set_tooltip(&app, &format!("Download complete: {name}"));
+            tray::restore_tooltip_after(&app, DOWNLOAD_NOTICE);
         } else if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED.0 {
             log::warn!("download failed: {name}");
             release(&target);
-            notify::toast(&app, "Download failed", "The file was not saved.");
+            notify::toast(&app, "Download failed", &format!("{name} was not saved."));
+            tray::set_tooltip(&app, &format!("Download failed: {name}"));
+            tray::restore_tooltip_after(&app, DOWNLOAD_NOTICE);
         }
         Ok(())
     }));

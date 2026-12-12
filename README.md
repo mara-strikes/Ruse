@@ -115,10 +115,14 @@ long recording or an unsent message, turn **Keep ready** on in the tray menu.
 - **Start with Windows**: when on, Muse starts in the tray at sign-in without
   creating a WebView until you summon it. Off by default.
 - **Check for updates**: a manual check, which runs even when automatic checks
-  are off.
+  are off. It always ends on a native dialog: a progress dialog if the answer
+  takes over a second, the version you are on when there is nothing newer, the
+  update offer, or a plain reason with **Retry** and **Close**.
 - **Check for updates automatically**: on by default. The shell checks once
   shortly after startup and then at most once every 24 hours while Muse is
-  resident, including when the window is destroyed and only the tray is left.
+  resident, including when the window is destroyed and only the tray is left. A
+  failed check waits six hours before the next automatic attempt, so a broken
+  endpoint cannot turn the ten minute tick into a retry loop.
 - **Save log for support**: zips the log files into the support folder, opens
   that folder and opens a prefilled GitHub issue so you can attach the zip.
 - **Open Downloads folder**.
@@ -172,6 +176,7 @@ defaults instead of failing.
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Muse. |
+| `last_update_failure` | string or null | `null` | UTC timestamp of the last failed automatic check. The next automatic attempt waits six hours from it. |
 | `dismissed_version` | string or null | `null` | Version you answered Later on. Automatic checks skip that version; manual checks still offer it. |
 | `dismissed_at` | string or null | `null` | UTC timestamp of that Later answer. |
 
@@ -257,7 +262,9 @@ An existing file is never overwritten: the second copy becomes `name (1).ext`, a
 names are reserved as soon as a download starts so two downloads can never share
 one, and released when the download finishes, fails or is cancelled. The chosen
 name and the WebView2 default path are logged, every toast logs whether Windows
-accepted it, and the tray menu has **Open Downloads folder**.
+accepted it, the tray tooltip names the file while it downloads and returns to
+`Muse` a few seconds after it ends, and the tray menu has **Open Downloads
+folder**.
 
 ## Known limits
 

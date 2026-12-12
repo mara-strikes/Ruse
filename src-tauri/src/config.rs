@@ -23,8 +23,11 @@ pub struct Config {
     pub first_hide_notice_shown: bool,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
-    /// UTC timestamp of the last completed check, set by the shell.
+    /// UTC timestamp of the last successful check, set by the shell.
     pub last_update_check: Option<String>,
+    /// UTC timestamp of the last failed automatic check. It holds the next
+    /// automatic try back for six hours and clears on the next success.
+    pub last_update_failure: Option<String>,
     /// Version the user answered Later on. Manual checks still show it.
     pub dismissed_version: Option<String>,
     /// UTC timestamp of that Later answer.
@@ -64,6 +67,7 @@ impl Default for Config {
             first_hide_notice_shown: false,
             update_check_enabled: true,
             last_update_check: None,
+            last_update_failure: None,
             dismissed_version: None,
             dismissed_at: None,
         }

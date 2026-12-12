@@ -14,6 +14,15 @@ release.
   Later records that version so automatic checks stop offering it; manual checks
   still do. The tray gains Check for updates, Check for updates automatically
   and Destroy now.
+- Check for updates always answers on a native dialog, never a toast alone: a
+  **Checking for updates** progress dialog when the answer takes over a second,
+  **You are up to date** with the version, the update offer, or **Could not check
+  for updates** with a plain reason and **Retry** and **Close**. Automatic checks
+  stay quiet unless an update exists.
+- Update check backoff. A failed automatic check is not retried for six hours,
+  and the 24 hour cadence still runs from the last successful look, so a broken
+  endpoint cannot turn the ten minute tick into a retry loop. The log holds one
+  line per attempt.
 - Crash visibility. A panic in the shell now writes its location and message to
   the same rotating log, instead of disappearing. When the WebView2 process
   itself dies, the failure is logged and Muse offers to reload the page.
@@ -25,7 +34,9 @@ release.
   token such as `attachment` never becomes the file name, and `filename*` wins
   over `filename` in `Content-Disposition`. The reserved name is released when
   a download finishes, fails or is cancelled, so the next download of the same
-  name does not take a numbered copy.
+  name does not take a numbered copy. A download shows a toast at its start and
+  its end, and the tray tooltip names the file while it runs, then goes back to
+  the plain tooltip.
 - Permissions. Microphone and camera are granted to muse.ai only. The sign-in
   hosts that stay inside the window get no native permission at all.
 - Startup. The reachability probe that ran before the window was created is
