@@ -19,6 +19,11 @@ muse.ai or Meta, and nothing here may suggest otherwise.
   toolchain can still build and test the project by pushing a branch.
 - Tests cover behaviour, not implementation details. A test that only restates
   the code is worth less than one that would fail on a real regression.
+- Never download Rust, a toolchain, crate sources or crate archives into this
+  project folder. No `rustup`, no `cargo vendor`, no unpacked crate trees, no
+  scratch target directories. GitHub Actions is the only machine that compiles
+  anything here, so when a check needs cargo, push a branch and read the run.
+  Build artifacts come back through the Actions API, never from a local build.
 
 ## Files and code
 
