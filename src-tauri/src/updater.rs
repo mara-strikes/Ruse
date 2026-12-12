@@ -274,13 +274,11 @@ fn look(app: &AppHandle) -> Look {
 
 fn record(app: &AppHandle, look: &Look) {
     let now = now_epoch().to_string();
-    windowing::change_config(app, |config| {
-        match look {
-            Look::Failed(_) => config.last_update_failure = Some(now),
-            Look::UpToDate | Look::Available(_) => {
-                config.last_update_check = Some(now);
-                config.last_update_failure = None;
-            }
+    windowing::change_config(app, |config| match look {
+        Look::Failed(_) => config.last_update_failure = Some(now),
+        Look::UpToDate | Look::Available(_) => {
+            config.last_update_check = Some(now);
+            config.last_update_failure = None;
         }
     });
 }
@@ -424,7 +422,12 @@ mod tests {
         let day = CHECK_INTERVAL.as_secs();
         assert!(!is_due(true, Some(&ago(day)), Some(&ago(backoff - 1)), NOW));
         assert!(is_due(true, Some(&ago(day)), Some(&ago(backoff)), NOW));
-        assert!(is_due(true, Some(&ago(25 * 60 * 60)), Some(&ago(backoff)), NOW));
+        assert!(is_due(
+            true,
+            Some(&ago(25 * 60 * 60)),
+            Some(&ago(backoff)),
+            NOW
+        ));
     }
 
     #[test]
@@ -444,9 +447,15 @@ mod tests {
 
     #[test]
     fn an_automatic_check_is_quiet_unless_an_update_exists() {
-        assert_eq!(automatic_prompt(LookKind::UpToDate), AutomaticPrompt::Silent);
+        assert_eq!(
+            automatic_prompt(LookKind::UpToDate),
+            AutomaticPrompt::Silent
+        );
         assert_eq!(automatic_prompt(LookKind::Failed), AutomaticPrompt::Silent);
-        assert_eq!(automatic_prompt(LookKind::Available), AutomaticPrompt::Offer);
+        assert_eq!(
+            automatic_prompt(LookKind::Available),
+            AutomaticPrompt::Offer
+        );
     }
 
     #[test]
