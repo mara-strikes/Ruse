@@ -2,6 +2,17 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.1.1] - zoom to 250 percent and reproducible builds
+
+- Zoom steps reach 250 percent. The tray **Zoom** menu now offers 80, 100, 110,
+  125, 150, 175, 200, 225 and 250 percent, and `Ctrl+=` walks the same ladder.
+  A stored zoom from an older build is untouched and still applies.
+- Reproducible builds. `src-tauri/Cargo.lock` is committed, so CI and a local
+  build resolve the same dependency versions instead of the newest matching one.
+- First release delivered by auto-update. A 1.1.0 install offers 1.1.1 in the
+  update dialog, downloads the signed installer, verifies its signature and
+  installs it in place.
+
 ## [1.1.0] - automatic updates and crash visibility
 
 The update path, the crash path and the download path are finished in this

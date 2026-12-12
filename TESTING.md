@@ -244,10 +244,12 @@ checkmark moves to that item. Click into a text field and type; the page still
 takes input. Hide the window, wait past the destroy threshold (step 8), then press
 `Ctrl+Alt+M`: the window comes back at 150 percent, not at 100. Inside the
 window, `Ctrl+=` steps up to 175 percent, `Ctrl+-` steps back to 150 and `Ctrl+0`
-returns to 100. The log holds one `zoom` line per change. Quit, start Muse again:
-the last zoom is still there. Then edit `zoom_factor` to `2.5` in the config
-file and restart: the page opens at 250 percent with no menu item checked. Edit
-it to `9` and restart: it opens at 300 percent, the top of the accepted range.
+returns to 100. The ladder ends at 250 percent: pick 250 and `Ctrl+=` holds
+there. The log holds one `zoom` line per change. Quit, start Muse again:
+the last zoom is still there. Then edit `zoom_factor` to `2.1` in the config
+file and restart: the page opens at about 210 percent with no menu item checked.
+Edit it to `9` and restart: it opens at 300 percent, the top of the accepted
+range.
 
 ## Results
 

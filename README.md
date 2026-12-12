@@ -131,10 +131,11 @@ long recording or an unsent message, turn **Keep ready** on in the tray menu.
   resident, including when the window is destroyed and only the tray is left. A
   failed check waits six hours before the next automatic attempt, so a broken
   endpoint cannot turn the ten minute tick into a retry loop.
-- **Zoom**: 80, 100, 110, 125, 150, 175 and 200 percent, with a checkmark on the
-  one in use. Inside the window `Ctrl+=` steps up, `Ctrl+-` steps down and
-  `Ctrl+0` returns to 100 percent. The choice is saved, so a window rebuilt after
-  the destroy threshold, or after a restart, comes back at the same zoom.
+- **Zoom**: 80, 100, 110, 125, 150, 175, 200, 225 and 250 percent, with a
+  checkmark on the one in use. Inside the window `Ctrl+=` steps up, `Ctrl+-`
+  steps down and `Ctrl+0` returns to 100 percent. The choice is saved, so a
+  window rebuilt after the destroy threshold, or after a restart, comes back at
+  the same zoom.
 - **Save log for support**: zips the log files into the support folder, opens
   that folder and opens a prefilled GitHub issue so you can attach the zip.
 - **Open Downloads folder**.

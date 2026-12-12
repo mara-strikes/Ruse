@@ -1,6 +1,6 @@
 [package]
 name = "muse-wrapper"
-version = "1.1.0"
+version = "1.1.1"
 description = "Personal Windows desktop wrapper for muse.ai"
 authors = ["Samer"]
 edition = "2021"

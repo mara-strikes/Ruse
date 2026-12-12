@@ -21,7 +21,7 @@ use crate::config::{DEFAULT_ZOOM_FACTOR, MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR};
 use crate::state::{AppCore, WINDOW_LABEL};
 
 /// The steps the tray menu offers and the Ctrl keys walk through, as factors.
-pub const STEPS: [f64; 7] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+pub const STEPS: [f64; 9] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5];
 
 /// Two steps this close are the same step. The config is JSON, so 1.1000000001
 /// has to count as 110 percent.
@@ -64,7 +64,7 @@ pub fn from_percent(percent: i64) -> f64 {
 
 /// The next step up or down. A value that sits between two steps (a hand edited
 /// config, or a factor from an older build) moves to its neighbour in that
-/// direction. The ends hold: the menu stops at 200 percent going up and 80
+/// direction. The ends hold: the menu stops at 250 percent going up and 80
 /// percent going down, because 50 and 300 exist only for a hand edited file.
 pub fn next_step(current: f64, up: bool) -> f64 {
     let current = clamp_factor(current);
@@ -206,7 +206,13 @@ mod tests {
     #[test]
     fn the_steps_are_the_documented_percentages() {
         let percentages: Vec<i64> = STEPS.iter().copied().map(percent).collect();
-        assert_eq!(percentages, vec![80, 100, 110, 125, 150, 175, 200]);
+        assert_eq!(
+            percentages,
+            vec![80, 100, 110, 125, 150, 175, 200, 225, 250]
+        );
+        for step in STEPS {
+            assert_eq!(clamp_factor(step), step, "step {step} survives the clamp");
+        }
     }
 
     #[test]
@@ -219,7 +225,7 @@ mod tests {
         }
         assert_eq!(
             seen,
-            vec![80, 100, 110, 125, 150, 175, 200, 200, 200, 200, 200]
+            vec![80, 100, 110, 125, 150, 175, 200, 225, 250, 250, 250]
         );
     }
 
@@ -231,7 +237,10 @@ mod tests {
             factor = next_step(factor, false);
             seen.push(percent(factor));
         }
-        assert_eq!(seen, vec![200, 175, 150, 125, 110, 100, 80, 80, 80, 80, 80]);
+        assert_eq!(
+            seen,
+            vec![250, 225, 200, 175, 150, 125, 110, 100, 80, 80, 80]
+        );
     }
 
     #[test]
@@ -239,6 +248,10 @@ mod tests {
         assert_eq!(percent(next_step(1.4, true)), 150);
         assert_eq!(percent(next_step(1.4, false)), 125);
         assert_eq!(percent(next_step(0.6, true)), 80);
+        assert_eq!(percent(next_step(2.4, true)), 250);
+        assert_eq!(percent(next_step(2.4, false)), 225);
+        assert_eq!(percent(next_step(2.6, true)), 250, "the top holds");
+        assert_eq!(percent(next_step(2.6, false)), 250);
     }
 
     #[test]
