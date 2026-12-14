@@ -38,7 +38,7 @@ use crate::downloads::{
     clean_file_name, file_name_from_url, live_target, name_from_content_disposition, release,
     suggested_name,
 };
-use crate::navigation::{is_allowed, origin_label};
+use crate::navigation::origin_label;
 use crate::notify;
 use crate::state::{AppCore, WINDOW_LABEL};
 use crate::tray;

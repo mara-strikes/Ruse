@@ -45,7 +45,9 @@ pub fn download_started() {
 /// Clears the mark on every ending, a failure or a cancel included, so a failed
 /// download can never keep the window alive forever.
 pub fn download_finished() {
-    let _ = IN_FLIGHT.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+    // Saturating, so a finish without a start can never wrap the counter and
+    // keep the threshold from ever running again.
+    let _ = IN_FLIGHT.try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
         Some(count.saturating_sub(1))
     });
 }

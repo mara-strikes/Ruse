@@ -230,20 +230,9 @@ fn on_menu(app: &AppHandle, id: &str) {
             let wanted = !core.config_snapshot().destroy_enabled;
             windowing::change_config(app, |config| config.destroy_enabled = wanted);
             log::info!("destroy enabled set to {wanted}");
-            if let Some(handles) = app.try_state::<TrayHandles>() {
-                if let Ok(item) = handles.destroy_enabled.lock() {
-                    let _ = item.set_checked(wanted);
-                }
-            }
-            // Destroy now follows the switch: greyed out and unclickable while
-            // the window is protected.
-            if let Some(handles) = app.try_state::<TrayHandles>() {
-                if let Ok(item) = handles.destroy_now.lock() {
-                    if let Err(error) = item.set_enabled(wanted) {
-                        log::warn!("could not update the Destroy now item: {error}");
-                    }
-                }
-            }
+            // The checkmark and Destroy now move together: greyed out and
+            // unclickable while the window is protected.
+            sync_destroy_items(app, wanted);
             if wanted && core.phase_now() == crate::state::Phase::HiddenSuspended {
                 log::info!("destroy enabled; the threshold applies from its next tick");
             }

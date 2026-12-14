@@ -297,7 +297,7 @@ pub enum CheckSource {
 /// of the automatic cadence itself does; a manual failure is the user watching
 /// the answer, and arming the backoff would make the next automatic check wait
 /// six hours for no reason (B15).
-pub fn arms_backoff(look: &Look, source: CheckSource) -> bool {
+fn arms_backoff(look: &Look, source: CheckSource) -> bool {
     matches!(look, Look::Failed(_)) && source == CheckSource::Automatic
 }
 
