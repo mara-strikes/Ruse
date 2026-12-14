@@ -61,6 +61,13 @@ pub fn downloads_in_flight() -> bool {
     IN_FLIGHT.load(Ordering::SeqCst) > 0
 }
 
+/// Drops every mark when the window that owned the downloads is gone. The page
+/// cannot run a completion callback once it is destroyed, so a counter left
+/// behind would hold the next destroy forever (N8).
+pub fn window_destroyed() {
+    IN_FLIGHT.store(0, Ordering::SeqCst);
+}
+
 fn reserved() -> &'static Mutex<HashSet<PathBuf>> {
     static RESERVED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
     RESERVED.get_or_init(|| Mutex::new(HashSet::new()))
@@ -383,6 +390,15 @@ mod tests {
     }
 
     #[test]
+    fn bidi_and_zero_width_characters_are_dropped_from_the_name() {
+        let cleaned = clean_file_name("clip\u{202E}fdp.exe");
+        assert_eq!(cleaned, "clipfdp.exe");
+        let isolated = clean_file_name("\u{2066}holiday\u{2069} clip.mp4");
+        assert_eq!(isolated, "holiday clip.mp4");
+        assert!(!cleaned.chars().any(is_format_character));
+    }
+
+    #[test]
     fn reserved_device_names_are_pushed_out_of_the_way() {
         for name in ["CON", "prn", "Aux.txt", "NUL", "com1", "LPT9.mkv"] {
             let cleaned = clean_file_name(name);
@@ -429,5 +445,26 @@ mod tests {
             suggested_name("traversal/..\\evil:name.exe"),
             Some("evilname.exe".to_string())
         );
+    }
+
+    #[test]
+    fn the_download_counter_holds_a_destroy_until_every_download_ends() {
+        assert!(!downloads_in_flight());
+        download_started();
+        download_started();
+        assert!(downloads_in_flight());
+        download_finished();
+        assert!(downloads_in_flight(), "one download is still running");
+        download_finished();
+        assert!(!downloads_in_flight());
+        download_finished();
+        assert!(
+            !downloads_in_flight(),
+            "a finish without a start must not wrap the counter"
+        );
+        download_started();
+        assert!(downloads_in_flight());
+        window_destroyed();
+        assert!(!downloads_in_flight(), "a destroyed window drops every mark");
     }
 }

@@ -219,7 +219,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "send-log" => report::save_support_log(app),
         "destroy-now" => {
-            if app.state::<AppCore>().config_snapshot().destroy_enabled {
+            if destroy_now_allowed(app.state::<AppCore>().config_snapshot().destroy_enabled) {
                 windowing::destroy_now(app);
             } else {
                 log::info!("destroy now ignored: destroy is disabled");
@@ -333,5 +333,22 @@ pub fn sync_destroy_items(app: &AppHandle, enabled: bool) {
         if let Ok(item) = handles.destroy_now.lock() {
             let _ = item.set_enabled(enabled);
         }
+    }
+}
+
+/// Destroy now runs only while Enable destroy is ticked. The menu item is greyed
+/// out as well, so this covers a click that lands while it is disabled.
+pub fn destroy_now_allowed(destroy_enabled: bool) -> bool {
+    destroy_enabled
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destroy_now_is_refused_while_enable_destroy_is_off() {
+        assert!(!destroy_now_allowed(false));
+        assert!(destroy_now_allowed(true));
     }
 }

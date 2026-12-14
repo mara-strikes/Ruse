@@ -48,17 +48,14 @@ pub fn is_own_page(url: &Url) -> bool {
     url.as_str() == OFFLINE_PAGE
 }
 
-/// Whether a new window request is answered inside the current window. A sign
-/// in partner needs that, because its redirect chain ends back on muse.ai in the
-/// same view. A muse.ai link the page opened in a new window is a second view,
-/// and replacing the window would lose the draft being typed there, so it goes
-/// to the default browser instead (B10).
-pub fn new_window_opens_in_place(url: &Url) -> bool {
-    is_allowed(url)
-        && url
-            .host_str()
-            .map(|host| !is_muse_host(host))
-            .unwrap_or_default()
+/// Whether a new window request is answered outside the app, in the default
+/// browser. Every one is, and the URL is deliberately not consulted: taking
+/// over the current window would replace the chat and the draft being typed
+/// there, and that is as true for a sign in partner page as for a muse.ai link
+/// (B10, 1.1.3). Sign in itself is normal navigation, which `is_allowed` keeps
+/// inside the window, so only the new window path changed.
+pub fn new_window_opens_in_browser(_url: &Url) -> bool {
+    true
 }
 
 /// Scheme and host only. Never the path, never the query, never anything typed.
@@ -154,19 +151,37 @@ mod new_window_tests {
     }
 
     #[test]
-    fn a_sign_in_partner_opens_in_the_window() {
-        assert!(new_window_opens_in_place(&parse(
-            "https://www.facebook.com/dialog"
-        )));
-        assert!(new_window_opens_in_place(&parse("https://www.meta.com/")));
+    fn a_partner_new_window_goes_to_the_browser_without_touching_the_chat() {
+        for text in [
+            "https://www.facebook.com/dialog",
+            "https://www.meta.com/",
+            "https://www.instagram.com/",
+            "https://muse.ai/watch/abc",
+            "https://github.com/sameraskar/muse-windows-wrapper",
+        ] {
+            assert!(new_window_opens_in_browser(&parse(text)));
+        }
+    }
+
+    #[test]
+    fn a_sign_in_navigation_stays_inside_the_window() {
+        // The other path, unchanged: a normal navigation to an allowlisted
+        // partner during sign in is still answered in the window.
+        for text in [
+            "https://www.facebook.com/dialog/oauth",
+            "https://accounts.meta.com/",
+            "https://www.instagram.com/",
+        ] {
+            assert!(is_allowed(&parse(text)));
+        }
     }
 
     #[test]
     fn a_muse_link_in_a_new_window_keeps_the_current_page() {
-        assert!(!new_window_opens_in_place(&parse(
+        assert!(new_window_opens_in_browser(&parse(
             "https://muse.ai/watch/abc"
         )));
-        assert!(!new_window_opens_in_place(&parse(
+        assert!(new_window_opens_in_browser(&parse(
             "https://github.com/sameraskar/muse-windows-wrapper"
         )));
     }

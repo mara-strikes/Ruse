@@ -147,8 +147,9 @@ pub fn browser_can_open(scheme: &str) -> bool {
     matches!(scheme, "http" | "https")
 }
 
-/// Opens a blocked URI in the default browser, once per click even when both
-/// the WebView2 handler and the Tauri fallback report it.
+/// Opens a URI from the page in the default browser, once per click. The WebView2
+/// handler is the only caller: the Tauri navigation callback refuses an outside
+/// host and logs it, but it never forwards, so nothing opens twice (D9).
 pub fn open_blocked(app: &AppHandle, url: &Url) {
     let uri = url.as_str().to_string();
     if !browser_can_open(url.scheme()) {
@@ -168,6 +169,11 @@ pub fn open_blocked(app: &AppHandle, url: &Url) {
 
 /// Installs the handlers on every created window, recreations included.
 pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
+    // Both flags belong to the page that just went away, not to the process. A
+    // rebuild starts a fresh page that has loaded nothing, so it must be allowed
+    // the offline page and its first load all over again (N5).
+    OFFLINE_SHOWN.store(false, Ordering::SeqCst);
+    MUSE_LOADED.store(false, Ordering::SeqCst);
     let hook_app = app.clone();
     let nav_app = app.clone();
     let failed_app = app.clone();
@@ -198,14 +204,15 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     return Ok(());
                 };
                 log::info!("new window requested origin={}", origin_label(&url));
-                if crate::navigation::new_window_opens_in_place(&url) {
-                    if let Some(window) = hook_app.get_webview_window(WINDOW_LABEL) {
-                        if let Err(error) = window.navigate(url) {
-                            log::warn!("could not open the link in the window: {error}");
-                        }
-                    }
-                } else {
+                // A partner sign in page opened in a new window leaves for the
+                // browser like any other link: navigating the window in place
+                // would replace the chat and the draft being typed there (B10,
+                // 1.1.3). Sign in keeps working through normal navigation, which
+                // the allowlist still answers inside the window.
+                if crate::navigation::new_window_opens_in_browser(&url) {
                     open_blocked(&hook_app, &url);
+                } else {
+                    log::info!("new window request left alone origin={}", origin_label(&url));
                 }
                 Ok(())
             }));

@@ -57,7 +57,7 @@ pub fn issue_url(version: &str, log_name: &str) -> String {
         "## What happened\n\nOne or two sentences about what went wrong.\n\n\
          ## Versions\n\n- Muse: {version}\n- Windows: please fill in the version\n\n\
          ## Log\n\nAttached: {log_name}\n\n\
-         The log is redacted before it is written: tokens and cookies are stripped, and query strings are removed. Muse logs origins rather than full addresses, so paths are not in its own lines; a page error quoted by WebView2 can still contain one."
+         The log is redacted before it is written: URL query strings are removed, emails and anything that looks like a long secret are masked, and the Windows user name in a profile path becomes `<user>`. Muse logs origins rather than full addresses, so a page address is not in its own lines; a page error quoted by WebView2, or the path of a download you started, can still contain one."
     );
     format!(
         "https://github.com/sameraskar/muse-windows-wrapper/issues/new?title={}&body={}",

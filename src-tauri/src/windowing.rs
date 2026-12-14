@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
@@ -6,7 +6,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
 use crate::config::{self, Config};
-use crate::state::{Action, AppCore, Event, Paths, Phase, AUTOSTART_ARG, START_URL, WINDOW_LABEL};
+use crate::state::{
+    Action, AppCore, Event, Paths, Phase, RebuildTarget, AUTOSTART_ARG, START_URL, WINDOW_LABEL,
+};
 use crate::{
     hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks, zoom,
 };
@@ -15,6 +17,10 @@ use crate::{
 /// here whenever a switch of our own is needed.
 const WRYS_DEFAULT_BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// Set once the threshold has been held back by a running download, so that line
+/// appears once per hidden period instead of every fifteen seconds (N8).
+static HOLD_LOGGED: AtomicBool = AtomicBool::new(false);
 
 pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let local = app.path().app_local_data_dir()?;
@@ -74,15 +80,19 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         hidden_since: Mutex::new(None),
         destroy_allowed: std::sync::atomic::AtomicBool::new(false),
         summon_pending: std::sync::atomic::AtomicBool::new(false),
+        rebuild_target: Mutex::new(None),
+        rebuild_pending: std::sync::atomic::AtomicBool::new(false),
     };
     app.manage(core);
-
-    sync_autostart(app, &config);
 
     let registered = hotkeys::register(app);
     app.manage(registered);
     tray::build(app)?;
 
+    // After the tray exists: the tick in the menu is set here from what Windows
+    // really has, and before the tray is built the write is silently dropped
+    // (N4).
+    sync_autostart(app, &config);
     if started_by_windows {
         log::info!("started by Windows, staying in the tray until summoned");
     } else if let Err(error) = create_window(app) {
@@ -131,6 +141,13 @@ fn sync_autostart(app: &AppHandle, config: &Config) {
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
+    create_window_in(app, RebuildTarget::Visible)
+}
+
+/// Builds the window and leaves it in the state the caller asks for. A normal
+/// start and a summon show it; a rebuild restores what the window was before it
+/// was lost, so a window the user had hidden does not appear (N2).
+pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result<()> {
     let created_at = std::time::Instant::now();
     if app.get_webview_window(WINDOW_LABEL).is_some() {
         log::warn!("a window already exists, not creating a second one");
@@ -208,16 +225,32 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
     zoom::apply(app, config.zoom_factor, "window created");
-    window.show()?;
-    window.set_focus()?;
-    // A window built during a rebuild is created while the phase still says
-    // Destroying; put the machine back in step with the live window.
+    // The core exists by the time a window is built, and the phase has to match
+    // the window that is really there: a window built during a rebuild is
+    // created while the phase still says Destroying.
     let core = app.state::<AppCore>();
-    if matches!(core.phase_now(), Phase::Destroying | Phase::Destroyed) {
-        core.set_phase(Phase::Visible);
+    match target {
+        RebuildTarget::Visible => {
+            window.show()?;
+            window.set_focus()?;
+            core.set_phase(Phase::Visible);
+        }
+        RebuildTarget::Minimized => {
+            window.show()?;
+            window.minimize()?;
+            core.set_phase(Phase::Minimized);
+        }
+        // The window has to be hidden before TrySuspend is requested, and the
+        // hidden clock starts again from now, not from before the rebuild.
+        RebuildTarget::Hidden => {
+            let _ = window.hide();
+            crate::webview_windows::suspend(&window);
+            core.set_phase(Phase::HiddenSuspended);
+            core.rearm_hidden();
+        }
     }
     log::info!(
-        "window created and shown in {} ms",
+        "window created in {} ms, target {target:?}",
         created_at.elapsed().as_millis()
     );
     Ok(())
@@ -419,8 +452,12 @@ pub enum LiveWindowAction {
     QueueForRebuild,
 }
 
-pub fn action_for_live_window(phase: Phase) -> LiveWindowAction {
-    if phase == Phase::Destroying {
+/// Reads the flag, not the phase. The phase moves to Destroying a moment before
+/// the window is really gone, and a close that fails puts it back, so the phase
+/// cannot tell a summon whether a close is in flight (B12, N1). `destroy_allowed`
+/// is set for exactly the span in which one is.
+pub fn action_for_live_window(destroy_in_flight: bool) -> LiveWindowAction {
+    if destroy_in_flight {
         LiveWindowAction::QueueForRebuild
     } else {
         LiveWindowAction::ShowIt
@@ -433,31 +470,64 @@ pub fn action_for_live_window(phase: Phase) -> LiveWindowAction {
 pub fn rebuild_after_process_failure(app: &AppHandle) {
     let core = app.state::<AppCore>();
     save_window_state(app);
+    let previous = core.phase_now();
     core.destroy_allowed.store(false, Ordering::SeqCst);
     core.summon_pending.store(false, Ordering::SeqCst);
+    core.rebuild_pending.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         if let Err(error) = window.destroy() {
+            // The failed window may take itself away; the rebuild waits for it
+            // either way.
             log::warn!("could not destroy the failed window: {error}");
         }
     }
     core.set_phase(Phase::Destroying);
-    let app = app.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(300));
-        if let Err(error) = create_window(&app) {
-            log::warn!("could not rebuild after a process failure: {error}");
-            app.state::<AppCore>().set_phase(Phase::Destroyed);
-        }
-    });
+    rebuild_window(app, rebuild_target(previous));
+}
+
+/// Builds the window again once the old one has really gone, and leaves it in
+/// `target`. A fixed sleep was the wrong instrument: `create_window` returns
+/// early while a window with the label is still registered, so the rebuild is
+/// what actually waits and the phase must not say Visible before it can (N3).
+fn rebuild_window(app: &AppHandle, target: RebuildTarget) {
+    let handle = app.clone();
+    let spawned = thread::Builder::new()
+        .name("muse-rebuild".to_string())
+        .spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while handle.get_webview_window(WINDOW_LABEL).is_some() {
+                if std::time::Instant::now() > deadline {
+                    log::warn!("the old window is still registered, so the rebuild stops");
+                    return;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            let creator = handle.clone();
+            let queued = handle.run_on_main_thread(move || {
+                if let Err(error) = create_window_in(&creator, target) {
+                    log::error!("could not rebuild the window: {error}");
+                    creator.state::<AppCore>().set_phase(Phase::Destroyed);
+                }
+            });
+            if let Err(error) = queued {
+                log::error!("could not queue the window rebuild: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        log::error!("could not start the rebuild thread: {error}");
+    }
 }
 
 /// Shows the live window, or rebuilds it once an in flight destroy has finished.
 fn recreate_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         let core = app.state::<AppCore>();
-        if action_for_live_window(core.phase_now()) == LiveWindowAction::QueueForRebuild {
-            // Keep the window hidden and hand the summon to the close handler,
-            // which rebuilds the window as soon as it is really gone.
+        let in_flight = core.destroy_allowed.load(Ordering::SeqCst);
+        if action_for_live_window(in_flight) == LiveWindowAction::QueueForRebuild {
+            // Keep the window hidden, leave the flag set, and hand the summon to
+            // the destroyed event, which builds the window once the old one has
+            // really gone. Rebuilding here would find the closing window still
+            // registered and return without building anything (B12, N1).
             core.summon_pending.store(true, Ordering::SeqCst);
             log::info!("a summon arrived while the destroy was in flight");
             return;
@@ -523,6 +593,11 @@ pub fn save_window_state(app: &AppHandle) {
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
         return;
     };
+    // A minimized window reports the restore size it does not have yet, so
+    // saving here would overwrite good geometry with a placeholder (N6).
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
     let scale = window.scale_factor().unwrap_or(1.0);
     let maximized = window.is_maximized().ok();
     let size = window.inner_size().ok().map(|size| {
@@ -563,23 +638,36 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 save_window_state(app);
                 *core.phase.lock().expect("phase lock") = Phase::Destroyed;
                 log::info!("window destroyed");
-                // A summon that arrived while this close was in flight gets its
-                // window back now that the old one is really gone (B12).
+                // The page and any download it was running go with the window, so
+                // the counter that holds a destroy cannot outlive it (N8).
+                crate::downloads::window_destroyed();
+                HOLD_LOGGED.store(false, Ordering::SeqCst);
                 if core.summon_pending.swap(false, Ordering::SeqCst) {
-                    log::info!("rebuilding the window for the summon that waited");
+                    log::info!("a summon waited for this destroy, rebuilding once the window is gone");
+                    // Building here would find the closing window still
+                    // registered and return without a window (B12, N1).
+                    *core.rebuild_target.lock().expect("rebuild lock") = Some(RebuildTarget::Visible);
+                    core.rebuild_pending.store(true, Ordering::SeqCst);
                     *core.phase.lock().expect("phase lock") = Phase::Destroying;
-                    let app = app.clone();
-                    thread::spawn(move || {
-                        if let Err(error) = create_window(&app) {
-                            log::warn!("could not rebuild the window after a summon: {error}");
-                        }
-                    });
                 }
                 return;
             }
             api.prevent_close();
             first_hide_notice(app);
             hide_to_tray(app);
+        }
+        WindowEvent::Destroyed => {
+            let core = app.state::<AppCore>();
+            if core.rebuild_pending.swap(false, Ordering::SeqCst) {
+                let target = core
+                    .rebuild_target
+                    .lock()
+                    .expect("rebuild lock")
+                    .take()
+                    .unwrap_or(RebuildTarget::Visible);
+                log::info!("the window is gone, rebuilding it as {target:?}");
+                rebuild_window(app, target);
+            }
         }
         WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
             let core = app.state::<AppCore>();
@@ -607,9 +695,16 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+/// The "still running" hint is worth one toast per profile. The flag is written
+/// before the toast, so a failing notification channel cannot make the hint
+/// appear again on every close (B1).
+pub fn should_show_hide_notice(already_shown: bool) -> bool {
+    !already_shown
+}
+
 fn first_hide_notice(app: &AppHandle) {
     let core = app.state::<AppCore>();
-    if core.config_snapshot().first_hide_notice_shown {
+    if !should_show_hide_notice(core.config_snapshot().first_hide_notice_shown) {
         return;
     }
     // Recorded before the toast so a failing notification channel cannot make
@@ -651,6 +746,7 @@ fn start_threshold_watch(app: AppHandle) {
             let core = app.state::<AppCore>();
             let config = core.config_snapshot();
             if !config.destroy_enabled || core.phase_now() != Phase::HiddenSuspended {
+                HOLD_LOGGED.store(false, Ordering::SeqCst);
                 continue;
             }
             let since = *core.hidden_since.lock().expect("hidden lock");
@@ -663,11 +759,15 @@ fn start_threshold_watch(app: AppHandle) {
             }
             // A download in flight is a user waiting on the window that will
             // run the page's completion callback. Destroying it loses the
-            // download (B23).
+            // download (B23). The line is written once per hidden period, not
+            // every fifteen seconds for the length of a large download (N8).
             if crate::downloads::downloads_in_flight() {
-                log::info!("threshold reached, but a download is still running");
+                if !HOLD_LOGGED.swap(true, Ordering::SeqCst) {
+                    log::info!("threshold reached, but a download is still running");
+                }
                 continue;
             }
+            HOLD_LOGGED.store(false, Ordering::SeqCst);
             log::info!(
                 "hidden for {} minutes, destroying the webview",
                 config.hidden_threshold_minutes
@@ -715,17 +815,36 @@ mod tests {
 
     #[test]
     fn a_summon_waits_for_a_destroy_in_flight() {
+        // The flag, not the phase: a close that fails puts the phase back while
+        // the flag is what knows a close is really running (B12, N1).
         assert_eq!(
-            action_for_live_window(Phase::Destroying),
+            action_for_live_window(true),
             LiveWindowAction::QueueForRebuild
         );
+        assert_eq!(action_for_live_window(false), LiveWindowAction::ShowIt);
+    }
+
+    #[test]
+    fn a_rebuilt_window_lands_where_it_was() {
         assert_eq!(
-            action_for_live_window(Phase::Visible),
-            LiveWindowAction::ShowIt
+            crate::state::rebuild_target(Phase::Visible),
+            RebuildTarget::Visible
         );
         assert_eq!(
-            action_for_live_window(Phase::Minimized),
-            LiveWindowAction::ShowIt
+            crate::state::rebuild_target(Phase::Minimized),
+            RebuildTarget::Minimized
+        );
+        assert_eq!(
+            crate::state::rebuild_target(Phase::HiddenSuspended),
+            RebuildTarget::Hidden
+        );
+        assert_eq!(
+            crate::state::rebuild_target(Phase::Destroying),
+            RebuildTarget::Hidden
+        );
+        assert_eq!(
+            crate::state::rebuild_target(Phase::Destroyed),
+            RebuildTarget::Hidden
         );
     }
 
@@ -743,5 +862,11 @@ mod tests {
         assert!(!needs_gpu_sign_in_notice(false, true));
         assert!(!needs_gpu_sign_in_notice(true, false));
         assert!(!needs_gpu_sign_in_notice(true, true));
+    }
+
+    #[test]
+    fn the_still_running_hint_fires_once_per_profile() {
+        assert!(should_show_hide_notice(false));
+        assert!(!should_show_hide_notice(true));
     }
 }

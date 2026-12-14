@@ -25,10 +25,17 @@ pub struct Config {
     pub hidden_threshold_minutes: u32,
     pub gpu_acceleration: bool,
     /// Whether a window left hidden may be destroyed once the threshold has
-    /// passed. Off by default: a hidden draft and its attachments survive until
-    /// the user asks for the memory back. The 1.1.x "Keep ready" switch meant
-    /// the opposite, and `legacy_keep_ready` carries it across one upgrade.
+    /// passed. Off for every install, including an upgrade: 1.1.3 cleared the
+    /// choice 1.1.2 carried over from the retired "Keep ready" switch, once, so
+    /// a hidden draft and its attachments survive until the user asks for the
+    /// memory back by ticking Enable destroy.
     pub destroy_enabled: bool,
+    /// Set once the 1.1.3 default has been applied to this file. A file written
+    /// before 1.1.3 carries no key, so it loads as false and the one time reset
+    /// runs on it; the next save writes true, and from then on a tick in the
+    /// tray is the user's own and is never reset again.
+    #[serde(default)]
+    pub destroy_default_applied: bool,
     /// The retired 1.1.x switch. Read on load, never written back.
     #[serde(default, skip_serializing, rename = "keep_ready")]
     pub legacy_keep_ready: Option<bool>,
@@ -82,6 +89,7 @@ impl Default for Config {
             hidden_threshold_minutes: DEFAULT_THRESHOLD_MINUTES,
             gpu_acceleration: true,
             destroy_enabled: false,
+            destroy_default_applied: true,
             legacy_keep_ready: None,
             start_with_windows: false,
             first_hide_notice_shown: false,
@@ -97,19 +105,25 @@ impl Default for Config {
 }
 
 impl Config {
-    /// 1.1.x wrote `keep_ready` and had no `destroy_enabled`. The two switches
-    /// are opposites, so an upgraded install keeps the behaviour it had: a file
-    /// that kept the window ready still does, and one that let it destroy still
-    /// does. A file with neither key is a new install, which starts with the
-    /// work preserving default.
+    /// 1.1.x wrote `keep_ready` and had no `destroy_enabled`. 1.1.2 carried the
+    /// opposite choice across the upgrade, which turned destroy on for most
+    /// installs and defeated the work preserving default. Since 1.1.3 Enable
+    /// destroy is off for every install, once: a file loaded without the marker
+    /// has the old choice cleared and the retired key consumed, and the next
+    /// save writes the marker, so a tick made after that is kept for good.
     fn migrate_retired_switch(&mut self) {
-        if let Some(keep_ready) = self.legacy_keep_ready.take() {
-            self.destroy_enabled = !keep_ready;
-            log::info!(
-                "config: keep_ready {keep_ready} migrated to destroy_enabled {}",
-                self.destroy_enabled
-            );
+        let retired = self.legacy_keep_ready.take();
+        if self.destroy_default_applied {
+            return;
         }
+        let previous = retired
+            .map(|keep_ready| !keep_ready)
+            .unwrap_or(self.destroy_enabled);
+        self.destroy_enabled = false;
+        self.destroy_default_applied = true;
+        log::info!(
+            "config: Enable destroy reset to off once (was {previous}); a later tick is kept"
+        );
     }
 
     /// Keeps hand edited values inside ranges the app can survive.
@@ -219,6 +233,10 @@ mod tests {
         assert_eq!(config.hidden_threshold_minutes, 30);
         assert!(config.gpu_acceleration);
         assert!(!config.destroy_enabled);
+        assert!(
+            config.destroy_default_applied,
+            "a new install is already on the 1.1.3 default"
+        );
         assert_eq!(config.legacy_keep_ready, None);
         assert!(!config.start_with_windows);
         assert!(!config.first_hide_notice_shown);
@@ -363,10 +381,50 @@ mod tests {
     }
 
     #[test]
-    fn a_1_1_config_that_destroyed_keeps_destroying() {
+    fn a_1_1_config_that_destroyed_is_reset_to_off_once() {
         let path = temp_config_path("migrate-keep-ready-false");
         fs::write(&path, r#"{"keep_ready": false}"#).expect("write 1.1 file");
-        assert!(load(&path).destroy_enabled);
+        let config = load(&path);
+        assert!(
+            !config.destroy_enabled,
+            "1.1.2 turned this install into a destroying one; 1.1.3 resets it once"
+        );
+        assert!(config.destroy_default_applied);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn a_file_holding_both_switches_is_reset_once() {
+        let path = temp_config_path("migrate-both");
+        fs::write(
+            &path,
+            r#"{"keep_ready": true, "destroy_enabled": true, "destroy_default_applied": false}"#,
+        )
+        .expect("write file with both switches");
+        let config = load(&path);
+        assert!(
+            !config.destroy_enabled,
+            "the half migrated file is reset once, whatever the two keys say"
+        );
+        assert!(config.destroy_default_applied);
+        assert_eq!(config.legacy_keep_ready, None);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn a_tick_after_the_reset_is_never_cleared_again() {
+        let path = temp_config_path("migrate-tick-kept");
+        fs::write(&path, r#"{"keep_ready": false}"#).expect("write 1.1 file");
+        let mut config = load(&path);
+        assert!(!config.destroy_enabled);
+        config.destroy_enabled = true;
+        save(&path, &config).expect("save the tick");
+        let reloaded = load(&path);
+        assert!(
+            reloaded.destroy_enabled,
+            "the one time reset must not clear a tick the user made afterwards"
+        );
+        assert!(reloaded.destroy_default_applied);
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }
 
@@ -389,7 +447,8 @@ mod tests {
             !text.contains("keep_ready"),
             "wrote back the retired key: {text}"
         );
-        assert!(text.contains("\"destroy_enabled\": true"));
+        assert!(text.contains("\"destroy_enabled\": false"));
+        assert!(text.contains("\"destroy_default_applied\": true"));
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }
 

@@ -46,8 +46,33 @@ pub enum Action {
     Recreate,
 }
 
+/// Where a window that has to be rebuilt lands. A rebuild is not a summon: a
+/// window the user left hidden or minimized comes back the way it was, instead
+/// of appearing on top of whatever they are doing (N2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RebuildTarget {
+    Visible,
+    Minimized,
+    Hidden,
+}
+
+/// The state a rebuilt window comes back in, read from the phase it was in
+/// before it was lost. A window lost while already destroyed never showed at
+/// all (an automatic start into the tray), so it comes back hidden, and a window
+/// lost while a destroy was in flight was hidden when that destroy started.
+pub fn rebuild_target(previous: Phase) -> RebuildTarget {
+    match previous {
+        Phase::Visible => RebuildTarget::Visible,
+        Phase::Minimized => RebuildTarget::Minimized,
+        Phase::HiddenSuspended | Phase::Destroying | Phase::Destroyed => RebuildTarget::Hidden,
+    }
+}
+
 /// The whole weight design is this function. It is pure so it can be tested
-/// without a WebView, and it is the only place that changes phase.
+/// without a WebView, and it owns the phase of the state machine. The exceptions
+/// are named: `windowing.rs` sets the phase directly where only the live window
+/// can say what happened, namely a window built, a close that landed, a failed
+/// close that is retried, and a window lost to a WebView2 process failure.
 pub fn decide(phase: Phase, event: Event, destroy_enabled: bool) -> (Phase, Vec<Action>) {
     use Action::*;
     use Event::*;
@@ -104,9 +129,15 @@ pub struct AppCore {
     pub hidden_since: Mutex<Option<Instant>>,
     /// Set right before a deliberate window destroy so the close handler lets it through.
     pub destroy_allowed: AtomicBool,
-    /// A summon that arrived while a destroy was in flight. The close handler
-    /// rebuilds the window once the destroy has completed (B12).
+    /// A summon that arrived while a destroy was in flight. The destroyed event
+    /// rebuilds the window once the old one has really gone (B12, N1).
     pub summon_pending: AtomicBool,
+    /// Why a window lost while it was alive has to come back. Set with
+    /// `rebuild_pending` so the new window lands where the old one was (N2).
+    pub rebuild_target: Mutex<Option<RebuildTarget>>,
+    /// Set when a window was lost without being closed on purpose, so the
+    /// destroyed event knows to build it again (N3).
+    pub rebuild_pending: AtomicBool,
 }
 
 impl AppCore {
@@ -263,6 +294,37 @@ mod tests {
         let (phase, actions) = decide(Phase::Destroyed, Event::Hide, false);
         assert_eq!(phase, Phase::Destroyed);
         assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn minimizing_suspends_the_page_and_keeps_the_taskbar_button() {
+        let (phase, actions) = decide(Phase::Visible, Event::Minimize, true);
+        assert_eq!(phase, Phase::Minimized);
+        assert_eq!(actions, vec![Action::Suspend]);
+    }
+
+    #[test]
+    fn a_minimized_window_never_triggers_the_threshold() {
+        // The clock belongs to hiding, not minimizing, so a window on the
+        // taskbar is never destroyed however long it sits there.
+        for enabled in [false, true] {
+            let (phase, actions) = decide(Phase::Minimized, Event::Threshold, enabled);
+            assert_eq!(phase, Phase::Minimized);
+            assert!(actions.is_empty());
+        }
+        let (phase, actions) = decide(Phase::Minimized, Event::Minimize, true);
+        assert_eq!(phase, Phase::Minimized);
+        assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn a_minimized_window_resumes_instead_of_reloading() {
+        let (phase, actions) = decide(Phase::Minimized, Event::Summon, true);
+        assert_eq!(phase, Phase::Visible);
+        assert_eq!(actions, vec![Action::Resume, Action::Show, Action::Focus]);
+        let (phase, actions) = decide(Phase::Minimized, Event::Hide, true);
+        assert_eq!(phase, Phase::HiddenSuspended);
+        assert_eq!(actions, vec![Action::HideWindow, Action::Suspend]);
     }
 
     #[test]

@@ -58,9 +58,9 @@ pub fn install(window: &WebviewWindow) {
     }
 }
 
-/// Microphone, camera and notifications for muse.ai only. Geolocation and
-/// clipboard reads are always denied. Everything else is left at the WebView2
-/// default.
+/// Microphone, camera and notifications for muse.ai only. Geolocation, clipboard
+/// reads and every other kind are denied, for an allowlisted page and for any
+/// other, so nothing is left to the WebView2 default.
 fn decide(
     kind: COREWEBVIEW2_PERMISSION_KIND,
     url: &tauri::Url,
