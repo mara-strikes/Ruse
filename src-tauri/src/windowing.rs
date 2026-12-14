@@ -7,7 +7,8 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wind
 
 use crate::config::{self, Config};
 use crate::state::{
-    Action, AppCore, Event, Paths, Phase, RebuildTarget, AUTOSTART_ARG, START_URL, WINDOW_LABEL,
+    rebuild_target, Action, AppCore, Event, Paths, Phase, RebuildTarget, AUTOSTART_ARG, START_URL,
+    WINDOW_LABEL,
 };
 use crate::{
     hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks, zoom,
