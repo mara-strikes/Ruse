@@ -52,7 +52,7 @@ jobs:
 
       - name: Build the NSIS installer
         shell: bash
-        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
 
       - name: Read the version
         id: version
