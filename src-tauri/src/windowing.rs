@@ -643,10 +643,13 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 crate::downloads::window_destroyed();
                 HOLD_LOGGED.store(false, Ordering::SeqCst);
                 if core.summon_pending.swap(false, Ordering::SeqCst) {
-                    log::info!("a summon waited for this destroy, rebuilding once the window is gone");
+                    log::info!(
+                        "a summon waited for this destroy, rebuilding once the window is gone"
+                    );
                     // Building here would find the closing window still
                     // registered and return without a window (B12, N1).
-                    *core.rebuild_target.lock().expect("rebuild lock") = Some(RebuildTarget::Visible);
+                    *core.rebuild_target.lock().expect("rebuild lock") =
+                        Some(RebuildTarget::Visible);
                     core.rebuild_pending.store(true, Ordering::SeqCst);
                     *core.phase.lock().expect("phase lock") = Phase::Destroying;
                 }

@@ -212,7 +212,10 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 if crate::navigation::new_window_opens_in_browser(&url) {
                     open_blocked(&hook_app, &url);
                 } else {
-                    log::info!("new window request left alone origin={}", origin_label(&url));
+                    log::info!(
+                        "new window request left alone origin={}",
+                        origin_label(&url)
+                    );
                 }
                 Ok(())
             }));

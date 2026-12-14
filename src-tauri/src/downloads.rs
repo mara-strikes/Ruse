@@ -465,6 +465,9 @@ mod tests {
         download_started();
         assert!(downloads_in_flight());
         window_destroyed();
-        assert!(!downloads_in_flight(), "a destroyed window drops every mark");
+        assert!(
+            !downloads_in_flight(),
+            "a destroyed window drops every mark"
+        );
     }
 }
