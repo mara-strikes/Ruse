@@ -1,12 +1,12 @@
-# Testing Muse 1.1.1
+# Testing Muse 1.1.2
 
 This is the acceptance script. Anyone can run it on their own Windows machine:
 do the steps in order, write the result in the table at the end, and compare
 weight against the frozen bar below. It is written for a tester, not a developer:
 nothing here needs a command prompt except where it says so.
 
-Installer for this run: `Muse_1.1.1_x64-setup.exe`, attached to the GitHub
-release `v1.1.1`.
+Installer for this run: `Muse_1.1.2_x64-setup.exe`, attached to the GitHub
+release `v1.1.2`.
 
 ## Frozen v1 regression bar
 
@@ -52,9 +52,27 @@ together with that log line, not on its own (see Before you start).
   toast logging. Stage A gate passed; every bar above was measured on this build.
 - 1.0.0: Stage B. No behaviour proven at the gate may regress.
 
+## Owner machine tests for 1.1.2
+
+These are the findings from the full review that a unit test cannot prove. Each
+one is a two minute check on this machine; write pass or fail next to the number.
+
+| Check | How | Expected |
+| --- | --- | --- |
+| 1.1.2-A (B2, B3) | Delete the logs folder, start Muse | A fresh `muse.log` exists and starts with `Muse 1.1.2 starting`, before any setup line |
+| 1.1.2-B (B1) | Close the window to the tray once, then hide and show it five times, then restart | The "still running" toast appears once in total |
+| 1.1.2-C (B10) | Ctrl+click a muse.ai link in the page; then right click, Open in new window | The page you were on stays, and the browser opens the link |
+| 1.1.2-D (B12) | Set the threshold to 1 minute, hide the window, press Ctrl+Alt+M at 55 seconds | The window comes back and stays: it is not closed a second later |
+| 1.1.2-E (B20) | At a display scale above 100 percent, move the window to a corner, quit, start | The window returns to that corner, not the centre |
+| 1.1.2-F (B21) | Start Muse, then shut Windows down from the Start menu | Windows shuts down without waiting more than a few seconds |
+| 1.1.2-G (B22) | Click the tray icon while the window is visible but another app has focus | The window hides; clicking again brings it back |
+| 1.1.2-H (B24) | Restart Muse and click a github.com link within the first second of the page appearing | The browser opens the link |
+| 1.1.2-I (B23) | Start a large download, hide the window, wait past the threshold | The download finishes; the log says the threshold was held for the download |
+| 1.1.2-J (B17) | Download a file whose name contains `:` and a control character | The saved name has neither, and no character renders differently from its bytes |
+
 ## Before you start
 
-1. Install `Muse_1.1.1_x64-setup.exe`. If Windows shows the blue SmartScreen
+1. Install `Muse_1.1.2_x64-setup.exe`. If Windows shows the blue SmartScreen
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
 2. Turn notifications on: **Settings**, **System**, **Notifications**. Find
@@ -131,11 +149,42 @@ At the threshold the webview is destroyed: weight drops to the shell figure and
 the log says the webview was destroyed. Press `Ctrl+Alt+M`: the window returns in
 7 to 10 seconds, still signed in.
 
-### 9. Keep ready
+### 9. Enable destroy, both modes
 
-Turn on **Keep ready** in the tray menu. Repeat step 8's wait: the webview is
-never destroyed and the log shows no destruction. Turn it off again; the setting
-survives a restart.
+This replaces the retired **Keep ready** step. The tray menu now has one switch,
+**Enable destroy**, and a **Destroy now** item that is greyed out while the
+switch is off.
+
+- New install: **Enable destroy** is off. Hide the window, wait past the
+  threshold (step 8's shortcut), and confirm the log has no destruction line and
+  weight stays at the hidden and suspended level. Type a draft in a chat, attach
+  a file, hide the window, wait past the threshold, summon it: the draft text and
+  the attachment are exactly as left, and the page did not reload.
+- Tick **Enable destroy**. Then hide the window and wait again: at the threshold
+  the webview is destroyed and weight falls to the shell figure.
+- Untick it while the window is hidden and past the threshold: nothing more is
+  destroyed, and a summon brings the same page back.
+- Destroy the window (threshold or **Destroy now**), then untick and tick
+  **Enable destroy**: the shell stays destroyed either way and a summon still
+  rebuilds the window.
+- **Destroy now** while the switch is off: the item cannot be clicked. With the
+  switch on it destroys the window at once, and the log records the change.
+- Upgrade from 1.1.1: if **Keep ready** was on, the tray shows **Enable destroy**
+  off; if it was off, the tray shows it on. Check `destroy_enabled` in the config
+  file and confirm the retired `keep_ready` key is gone after the next write.
+- Minimize the window with the switch on and off: in both modes the taskbar
+  button stays, the page is suspended while minimized, and restoring it resumes
+  the page without a reload.
+
+### 9b. Windows notification settings
+
+**Settings**, **System**, **Notifications**: **Muse** is on, and **Focus assist**
+(now **Do not disturb**) is off. A toast from a finished download means the
+Windows channel works. If no toast ever appears on a machine, the app is still
+correct: the download dialog in step 5 is the completion proof and its
+**Open folder** button must work. The log has one line per notification attempt,
+either `accepted` or the Windows error code, which is what to read when a toast
+does not appear.
 
 ### 10. Downloads folder and Start with Windows
 
@@ -160,9 +209,12 @@ a **Retry** button, not a blank window. Re-enable the network and press
 ### 13. Config file
 
 Open `%LOCALAPPDATA%\com.samer.musewrapper\config.json`. Change
-`hidden_threshold_minutes` to `0`, restart, and open the file again: Muse wrote
-`1` back. Break the JSON on purpose (delete a brace), restart: Muse starts with
-defaults, still signed in, and the log says the file was not valid JSON.
+`hidden_threshold_minutes` to `0`, restart, and use the app once (hide it or use
+a tray toggle), then open the file again: Muse wrote `1` back. The clamped value
+reaches disk on the next config write, not at startup, so opening the file
+straight after a restart can still show `0`. Break the JSON on purpose (delete a
+brace), restart: Muse starts with defaults, still signed in, and the log says the
+file was not valid JSON.
 
 ### 14. Log rotation
 
@@ -188,7 +240,7 @@ result.
 
 Uninstall from **Settings**, **Apps**, **Installed apps**. The uninstaller asks
 whether to delete the application data; leave it unticked. Reinstall
-`Muse_1.1.1_x64-setup.exe` and start it: still signed in, window position and
+`Muse_1.1.2_x64-setup.exe` and start it: still signed in, window position and
 tray settings unchanged.
 
 ### 18. Automatic update prompt
@@ -263,7 +315,8 @@ range.
 | 6 | Screenshot to clipboard | | |
 | 7 | Hotkeys and fallbacks | | |
 | 8 | Hide, suspend, destroy, summon | | |
-| 9 | Keep ready | | |
+| 9 | Enable destroy, both modes | | |
+| 9b | Windows notification settings | | |
 | 10 | Downloads folder and Start with Windows | | |
 | 11 | Window geometry | | |
 | 12 | Offline page | | |

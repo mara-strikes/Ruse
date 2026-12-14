@@ -19,8 +19,12 @@ What that means in practice:
   sleeping tab. Past the threshold the WebView is destroyed completely and only a
   small Rust shell and the tray icon remain. Summoning brings it back signed in.
 - **Your session stays on your machine.** You sign in on muse.ai itself, inside
-  the window. The app never sees the password and never stores a credential. No
-  telemetry, no analytics, no update check, no accounts of its own.
+  the window. The app never sees the password and keeps no account of its own.
+  The WebView2 profile in your AppData holds the muse.ai session cookie, exactly
+  as a browser profile would. No telemetry, no analytics, no accounts. The only
+  network call Muse makes on its own is the update check against this project's
+  GitHub releases, once at startup and then at most once every 24 hours; a failed
+  check waits six hours before trying again.
 - **Per-user install, unsigned.** It installs into your own AppData with no
   administrator prompt, and Windows SmartScreen warns on first run because the
   installer has no code signing certificate.
@@ -36,7 +40,7 @@ Built with: Tauri 2, WebView2 and Rust.
 
 ## Install
 
-1. Download `Muse_1.1.1_x64-setup.exe` from the release page (or from the latest
+1. Download `Muse_1.1.2_x64-setup.exe` from the release page (or from the latest
    green Actions run, as a build artifact).
 2. Run it. If the blue SmartScreen box appears, choose **More info**, then
    **Run anyway**. It appears because the installer is unsigned, not because
@@ -85,9 +89,13 @@ Muse has four states, and they are the whole point of the project:
    expected.
 2. Hidden or minimized. The WebView2 controller is set invisible, the memory
    usage target is set low and the page is suspended, like a sleeping tab.
-3. Hidden past the threshold (30 minutes by default). The window and the WebView
-   are destroyed completely. Only the small Rust shell and the tray icon remain.
-   Summoning recreates the window and reloads muse.ai from the saved profile.
+3. Hidden past the threshold (30 minutes by default), with **Enable destroy**
+   ticked. The window and the WebView are destroyed completely. Only the small
+   Rust shell and the tray icon remain (7.4 MB measured). Summoning recreates the
+   window and reloads muse.ai from the saved profile.
+
+The threshold is `hidden_threshold_minutes` in the config file. Whether it can
+destroy at all is `destroy_enabled`, the tray **Enable destroy** checkmark.
 4. Quit. Nothing stays resident.
 
 The threshold is `hidden_threshold_minutes` in the config file.
@@ -104,18 +112,31 @@ differ with the page you have open and the machine you run it on.
 | Destroyed | 7.4 MB, the Rust shell only | 25 MB |
 | Summon from destroyed | 7 to 10 seconds, still signed in | 20 seconds |
 
-**Unsent drafts are at risk.** The shell cannot tell whether a voice recording
-is running, an upload is in flight or a draft is unsent, because detecting that
-would need page injection, which this project does not do. The threshold and the
-**Keep ready** toggle are the only protections. If you are about to leave a
-long recording or an unsent message, turn **Keep ready** on in the tray menu.
+**Unsent drafts are at risk in one mode only.** With **Enable destroy** ticked,
+the shell cannot tell whether a voice recording is running, an upload is in
+flight or a draft is unsent, because detecting that would need page injection,
+which this project does not do. Ticking it means a hidden window may be destroyed
+at the threshold and that work is lost. With **Enable destroy** unticked (the
+default) the WebView is never destroyed automatically, the chat, the draft text
+and the attachment stay exactly where they were, and the weight stays at the
+hidden and suspended level instead of falling to the 7.4 MB shell. That is the
+memory trade: 7.4 MB destroyed, about 310 MB suspended with the state preserved.
+Minimizing still suspends the page in both modes, and restoring it is instant.
+
+**Destroy now** in the tray menu does the same thing on demand. It is greyed out
+and unclickable while **Enable destroy** is unticked. **Enable destroy** is the
+only switch; the 1.1.x **Keep ready** toggle is gone, and an install that had it
+on is migrated to destroy off, so nothing starts destroying a draft that used to
+be kept.
 
 ## Tray menu
 
 - **Open Muse**: show and focus the window, recreating it if it was destroyed.
 - **Screenshot to clipboard**: same as the hotkey.
-- **Keep ready**: when on, the WebView is never destroyed while hidden. Off by
-  default.
+- **Enable destroy**: when on, a window hidden past the threshold is destroyed,
+  and **Destroy now** is clickable. Off by default, which keeps the chat, the
+  draft and any attachment alive in the suspended page while Muse sits in the
+  tray. Existing installs that had **Keep ready** on are migrated to off.
 - **Start with Windows**: when on, Muse starts in the tray at sign-in without
   creating a WebView until you summon it. Off by default.
 - **Check for updates**: a manual check, which runs even when automatic checks
@@ -184,7 +205,7 @@ defaults instead of failing.
 | `window.maximized` | boolean | `false` | Restore maximized. |
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView is destroyed. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `true` | Hardware acceleration. Off uses a separate profile, see below. |
-| `keep_ready` | boolean | `false` | Never destroy the WebView while hidden. |
+| `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready`, which meant the opposite. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
@@ -270,8 +291,10 @@ registered, and the script has one job, forwarding an off-allowlist click.
 Downloads land in your own Downloads folder, the path Windows gives the WebView,
 for example `D:\Downloads` if that is where your Downloads folder lives. Files
 keep the name the site sends, cleaned where Windows would refuse it: control
-characters and `\ / : * ? " < > |` are removed, Windows device names such as
-`CON` or `LPT1` become `download`, and a `Content-Disposition` header that only
+characters and `\ / : * ? " < > |` are removed, Unicode format characters such as
+the bidi overrides are removed too, and Windows device names such as `CON` or
+`LPT1` get a leading underscore (`_CON`), because a leading underscore is a real
+file name and `download` is not. A `Content-Disposition` header that only
 carries a bare token like `attachment` falls back to the name in the URL.
 An existing file is never overwritten: the second copy becomes `name (1).ext`, and
 names are reserved as soon as a download starts so two downloads can never share
@@ -290,7 +313,9 @@ off and it is on by default. That dialog is the one report Windows cannot refuse
   API to the page: uploads go through muse.ai's own file picker and drag and drop,
   and the site's browser-side uploader does the rest.
 - An unsent draft, a running recording or an upload in flight is lost if the
-  window is destroyed at the threshold. Keep ready is the only protection.
+  window is destroyed at the threshold, which only happens with **Enable
+  destroy** ticked. It is off by default and **Destroy now** is disabled while
+  it is off.
 - Turning GPU acceleration off switches to a separate profile, so sign in once in
   that mode; turning it back on returns to the normal, still signed in profile.
   Muse warns with a toast the first time the GPU off profile is created.

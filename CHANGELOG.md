@@ -2,6 +2,57 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.1.2] - review fixes, and a switch for destroy
+
+The full code review of 1.1.1 is worked through in this release. Everything
+below is a fix to behaviour that was already promised; the only new control is
+**Enable destroy**.
+
+- **Enable destroy replaces Keep ready.** One tray checkmark decides whether a
+  hidden window may be destroyed after the threshold. Ticked: the threshold
+  destroy runs and **Destroy now** is clickable. Unticked, and it is off on a new
+  install: no automatic destroy ever runs, **Destroy now** is greyed out, and the
+  chat, the draft text and any attachment stay alive in the suspended page while
+  Muse sits in the tray. The memory trade is explicit: 7.4 MB for the shell alone
+  when destroyed, or the suspended level with the state preserved. An install
+  that had Keep ready on is migrated to destroy off, and one that had it off is
+  migrated to destroy on, so nothing starts destroying work that used to be kept.
+- Minimizing no longer counts as hiding. The page is suspended while the window
+  sits on the taskbar, the taskbar button stays, and the destroy clock does not
+  start. Restoring resumes the same page instead of reloading it.
+- The offline page now appears only when it should. It was blocked by the app's
+  own allowlist, and any failed muse.ai navigation replaced the page; now it
+  loads for a first load that really failed at the network, never over a working
+  chat.
+- A minimized, hidden or rebuilt window no longer receives stray zoom changes.
+  AltGr characters (`Ctrl` plus `Alt` on Windows) are typed into the page again
+  instead of being read as zoom shortcuts.
+- Start with Windows failures reset the checkmark to what Windows actually has,
+  and the startup log line shows the new state rather than the old one.
+- A failed window destroy is retried after another full threshold instead of
+  never, and the phase it leaves behind is the one that matches the live window.
+- A download in flight holds the threshold destroy until it finishes, so a long
+  download is not lost to the memory saving.
+- A manual update check that fails no longer delays the next automatic check by
+  six hours, and a manual check can no longer leave the update path thinking a
+  check is still running.
+- Downloads keep the real file name more reliably: Unicode format characters,
+  including the bidi overrides that make Explorer show a different name from the
+  file on disk, are removed along with the characters Windows refuses.
+- The "still running" tray notice is recorded when it is shown, so it appears
+  once rather than on every close.
+- The logger and the panic hook start before any app setup, so a crash during
+  start-up is written to the log instead of vanishing.
+- Links from the page reach the default browser only for `http` and `https`. A
+  `file:` or registered custom scheme URI is ignored and logged.
+- The release workflow now refuses to publish when the tag and the three version
+  files disagree, and every CI and release build resolves dependencies from the
+  committed lock file with `--locked`. The updater crate is pinned exactly.
+- Documentation corrected where it described behaviour the code did not have:
+  update checks do happen, device names get a leading underscore, notifications
+  are granted to muse.ai, uninstall keeps only the profile, and the script count
+  includes Tauri's own bootstrap.
+
 ## [1.1.1] - zoom to 250 percent and reproducible builds
 
 - Zoom steps reach 250 percent. The tray **Zoom** menu now offers 80, 100, 110,

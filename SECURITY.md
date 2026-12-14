@@ -28,16 +28,20 @@ is useful, but read it first and remove anything personal.
   WebView2 runtime and cannot call into the Rust side. Update checks, the support
   log and every tray action run in the shell, so a compromised page cannot reach
   the updater.
-- Native permissions are narrower than the navigation allowlist. Microphone and
-  camera are granted to `muse.ai` only; `facebook.com`, `meta.com` and
-  `instagram.com` stay inside the window for sign in and receive no native
-  permission of any kind. Everything else, including geolocation and clipboard
-  reads, is denied.
-- One script is injected, and it does one thing: a capture-phase click listener
+- Native permissions are narrower than the navigation allowlist. Microphone,
+  camera and site notifications are granted to `muse.ai` only. The allowlist
+  explains the notification: muse.ai shows in-page notices through the Windows
+  notification channel. `facebook.com`, `meta.com` and `instagram.com` stay inside
+  the window for sign in and receive no native permission of any kind. Every other
+  permission kind, including geolocation and clipboard reads, is denied explicitly
+  rather than left at the WebView2 default.
+- The one script this project adds does one thing: a capture-phase click listener
   that forwards an off-allowlist link click to your default browser with
   `window.open`. It reads no page content, changes no DOM and sends nothing else.
   Its host list is generated from the same Rust constant the navigation check
-  uses, and a test fails if the two ever disagree.
+  uses, and a test fails if the two ever disagree. Tauri itself injects its own
+  bootstrap into every WebView2 it creates; that code belongs to Tauri, not to
+  Muse.
 - Updates are only installed when the signature on the installer matches the
   public key compiled into the app (`plugins.updater.pubkey` in
   `src-tauri/tauri.conf.json`). A tampered manifest, a tampered installer or a
