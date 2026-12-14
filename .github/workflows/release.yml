@@ -37,14 +37,28 @@ jobs:
       - name: Generate the icon set
         run: npx tauri icon src-tauri/icon-source.png
 
+      - name: Check the tag matches every version file
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./package.json').version")
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          crate=$(awk '/^\[package\]/{found=1; next} found && /^version *=/{gsub(/[" ]/, "", $3); print $3; exit}' src-tauri/Cargo.toml)
+          lock=$(awk '/^name = "muse-wrapper"$/{getline; gsub(/[" ]/, "", $3); print $3; exit}' src-tauri/Cargo.lock)
+          echo "tag=$tag package.json=$pkg tauri.conf.json=$conf Cargo.toml=$crate Cargo.lock=$lock"
+          if [ "$tag" != "$pkg" ] || [ "$tag" != "$conf" ] || [ "$tag" != "$crate" ] || [ "$tag" != "$lock" ]; then
+            echo "::error::the tag v$tag disagrees with the version files: package.json $pkg, tauri.conf.json $conf, Cargo.toml $crate, Cargo.lock $lock"
+            exit 1
+          fi
+
       - name: Format check
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
       - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
 
       - name: Unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
       - name: Build the NSIS installer and sign the update
         env:
