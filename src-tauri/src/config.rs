@@ -345,10 +345,18 @@ mod tests {
         let path = temp_config_path("migrate-keep-ready-true");
         fs::write(&path, r#"{"keep_ready": true}"#).expect("write 1.1 file");
         let config = load(&path);
-        assert!(!config.destroy_enabled, "keep_ready true meant never destroy");
-        assert_eq!(config.legacy_keep_ready, None, "the retired key is consumed");
         assert!(
-            !serde_json::to_string(&config).expect("serialise").contains("keep_ready"),
+            !config.destroy_enabled,
+            "keep_ready true meant never destroy"
+        );
+        assert_eq!(
+            config.legacy_keep_ready, None,
+            "the retired key is consumed"
+        );
+        assert!(
+            !serde_json::to_string(&config)
+                .expect("serialise")
+                .contains("keep_ready"),
             "the retired key must not be written back"
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
@@ -377,7 +385,10 @@ mod tests {
         let config = load(&path);
         save(&path, &config).expect("save migrated config");
         let text = fs::read_to_string(&path).expect("read back");
-        assert!(!text.contains("keep_ready"), "wrote back the retired key: {text}");
+        assert!(
+            !text.contains("keep_ready"),
+            "wrote back the retired key: {text}"
+        );
         assert!(text.contains("\"destroy_enabled\": true"));
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }

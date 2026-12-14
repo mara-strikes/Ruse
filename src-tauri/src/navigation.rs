@@ -155,13 +155,17 @@ mod new_window_tests {
 
     #[test]
     fn a_sign_in_partner_opens_in_the_window() {
-        assert!(new_window_opens_in_place(&parse("https://www.facebook.com/dialog")));
+        assert!(new_window_opens_in_place(&parse(
+            "https://www.facebook.com/dialog"
+        )));
         assert!(new_window_opens_in_place(&parse("https://www.meta.com/")));
     }
 
     #[test]
     fn a_muse_link_in_a_new_window_keeps_the_current_page() {
-        assert!(!new_window_opens_in_place(&parse("https://muse.ai/watch/abc")));
+        assert!(!new_window_opens_in_place(&parse(
+            "https://muse.ai/watch/abc"
+        )));
         assert!(!new_window_opens_in_place(&parse(
             "https://github.com/sameraskar/muse-windows-wrapper"
         )));

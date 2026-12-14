@@ -230,13 +230,7 @@ fn position_is_on_screen(x: i32, y: i32, app: &AppHandle) -> bool {
             let scale = monitor.scale_factor();
             let position = monitor.position();
             let size = monitor.size();
-            monitor_rect_in_logical(
-                position.x,
-                position.y,
-                size.width,
-                size.height,
-                scale,
-            )
+            monitor_rect_in_logical(position.x, position.y, size.width, size.height, scale)
         })
         .collect();
     bounds_are_on_screen(x, y, &screens)
@@ -285,10 +279,7 @@ pub fn toggle_from_tray(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         let visible = window.is_visible().unwrap_or(false);
         let minimized = window.is_minimized().unwrap_or(false);
-        if visible
-            && !minimized
-            && app.state::<AppCore>().phase_now() == Phase::Visible
-        {
+        if visible && !minimized && app.state::<AppCore>().phase_now() == Phase::Visible {
             hide_to_tray(app);
             return;
         }

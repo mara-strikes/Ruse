@@ -142,7 +142,9 @@ pub fn log_directory() -> Option<PathBuf> {
 /// lines written before setup and lines written after it land in one file.
 pub fn default_log_dir() -> PathBuf {
     match std::env::var_os("LOCALAPPDATA") {
-        Some(base) => PathBuf::from(base).join("com.samer.musewrapper").join("logs"),
+        Some(base) => PathBuf::from(base)
+            .join("com.samer.musewrapper")
+            .join("logs"),
         None => std::env::temp_dir().join("muse-logs"),
     }
 }

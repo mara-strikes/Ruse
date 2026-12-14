@@ -292,11 +292,20 @@ mod tests {
     #[test]
     fn ctrl_keys_map_to_the_zoom_commands() {
         assert_eq!(key_command(VK_PLUS, true, false), Some(KeyCommand::In));
-        assert_eq!(key_command(VK_NUMPAD_PLUS, true, false), Some(KeyCommand::In));
+        assert_eq!(
+            key_command(VK_NUMPAD_PLUS, true, false),
+            Some(KeyCommand::In)
+        );
         assert_eq!(key_command(VK_MINUS, true, false), Some(KeyCommand::Out));
-        assert_eq!(key_command(VK_NUMPAD_MINUS, true, false), Some(KeyCommand::Out));
+        assert_eq!(
+            key_command(VK_NUMPAD_MINUS, true, false),
+            Some(KeyCommand::Out)
+        );
         assert_eq!(key_command(VK_ZERO, true, false), Some(KeyCommand::Reset));
-        assert_eq!(key_command(VK_NUMPAD_ZERO, true, false), Some(KeyCommand::Reset));
+        assert_eq!(
+            key_command(VK_NUMPAD_ZERO, true, false),
+            Some(KeyCommand::Reset)
+        );
     }
 
     #[test]
