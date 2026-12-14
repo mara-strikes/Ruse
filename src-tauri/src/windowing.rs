@@ -73,6 +73,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }),
         hidden_since: Mutex::new(None),
         destroy_allowed: std::sync::atomic::AtomicBool::new(false),
+        summon_pending: std::sync::atomic::AtomicBool::new(false),
     };
     app.manage(core);
 
@@ -209,6 +210,12 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     zoom::apply(app, config.zoom_factor, "window created");
     window.show()?;
     window.set_focus()?;
+    // A window built during a rebuild is created while the phase still says
+    // Destroying; put the machine back in step with the live window.
+    let core = app.state::<AppCore>();
+    if matches!(core.phase_now(), Phase::Destroying | Phase::Destroyed) {
+        core.set_phase(Phase::Visible);
+    }
     log::info!(
         "window created and shown in {} ms",
         created_at.elapsed().as_millis()
