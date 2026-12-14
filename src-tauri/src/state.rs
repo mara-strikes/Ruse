@@ -270,7 +270,7 @@ mod tests {
         for _ in 0..5 {
             let (phase, _) = decide(Phase::Visible, Event::Hide, false);
             assert_eq!(phase, Phase::HiddenSuspended);
-            let (phase, _) = decide(phase, Event::Threshold, false);
+            let (phase, _) = decide(phase, Event::Threshold, true);
             assert_eq!(phase, Phase::Destroying);
             let (phase, _) = decide(phase, Event::Summon, false);
             assert_eq!(phase, Phase::Visible);
