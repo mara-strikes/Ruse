@@ -94,11 +94,10 @@ Muse has four states, and they are the whole point of the project:
    Rust shell and the tray icon remain (7.4 MB measured). Summoning recreates the
    window and reloads muse.ai from the saved profile.
 
-The threshold is `hidden_threshold_minutes` in the config file. Whether it can
-destroy at all is `destroy_enabled`, the tray **Enable destroy** checkmark.
 4. Quit. Nothing stays resident.
 
-The threshold is `hidden_threshold_minutes` in the config file.
+The threshold is `hidden_threshold_minutes` in the config file. Whether it can
+destroy at all is `destroy_enabled`, the tray **Enable destroy** checkmark.
 
 Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard
 disk, Radeon HD 6450) on 2026-12-11. These are the frozen v1 numbers, and
