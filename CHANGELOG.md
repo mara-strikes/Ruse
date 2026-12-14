@@ -36,6 +36,17 @@ below is a fix to behaviour that was already promised; the only new control is
 - A manual update check that fails no longer delays the next automatic check by
   six hours, and a manual check can no longer leave the update path thinking a
   check is still running.
+- Crash handling follows the kind of process that failed. A renderer failure
+  offers the reload dialog once rather than several stacked ones, a failure
+  WebView2 recovers from is left alone, and a dead browser process is rebuilt
+  instead of being asked to reload.
+- Summoning the window during an in-flight destroy keeps it: the summon is
+  replayed once the rebuild is done instead of hiding the window just asked for.
+- Closing Muse at a Windows shutdown, restart or logoff never holds the session
+  open. Only a window close with no system shutdown behind it keeps Muse in the
+  tray.
+- A tray click toggles by what the window is doing, not by whether it has focus,
+  so a click on a visible window hides it as the docs describe.
 - Downloads keep the real file name more reliably: Unicode format characters,
   including the bidi overrides that make Explorer show a different name from the
   file on disk, are removed along with the characters Windows refuses.
