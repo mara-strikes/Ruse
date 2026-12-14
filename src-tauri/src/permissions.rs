@@ -80,12 +80,9 @@ fn decide(
     {
         COREWEBVIEW2_PERMISSION_STATE_DENY
     } else {
-        log::info!(
-            "permission request kind={} origin={} left at default",
-            kind.0,
-            origin_label(url)
-        );
-        return None;
+        // Denied, not left to the WebView2 default, so the promise in
+        // SECURITY.md is what the code does (D3).
+        COREWEBVIEW2_PERMISSION_STATE_DENY
     };
 
     log::info!(
@@ -139,6 +136,25 @@ mod tests {
                 Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
             );
         }
+    }
+
+    #[test]
+    fn notification_permission_is_granted_on_muse_ai_too() {
+        let muse: tauri::Url = "https://muse.ai/chat".parse().expect("muse url");
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, &muse),
+            Some(COREWEBVIEW2_PERMISSION_STATE_ALLOW.0)
+        );
+    }
+
+    #[test]
+    fn an_unknown_permission_kind_is_denied_not_left_to_the_default() {
+        let muse: tauri::Url = "https://muse.ai/chat".parse().expect("muse url");
+        let unknown = COREWEBVIEW2_PERMISSION_KIND(99);
+        assert_eq!(
+            state(unknown, &muse),
+            Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
+        );
     }
 
     #[test]

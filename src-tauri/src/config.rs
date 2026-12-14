@@ -24,7 +24,14 @@ pub struct Config {
     pub window: WindowState,
     pub hidden_threshold_minutes: u32,
     pub gpu_acceleration: bool,
-    pub keep_ready: bool,
+    /// Whether a window left hidden may be destroyed once the threshold has
+    /// passed. Off by default: a hidden draft and its attachments survive until
+    /// the user asks for the memory back. The 1.1.x "Keep ready" switch meant
+    /// the opposite, and `legacy_keep_ready` carries it across one upgrade.
+    pub destroy_enabled: bool,
+    /// The retired 1.1.x switch. Read on load, never written back.
+    #[serde(default, skip_serializing, rename = "keep_ready")]
+    pub legacy_keep_ready: Option<bool>,
     pub start_with_windows: bool,
     pub first_hide_notice_shown: bool,
     /// Show the small completion dialog when a download finishes. On by
@@ -74,7 +81,8 @@ impl Default for Config {
             window: WindowState::default(),
             hidden_threshold_minutes: DEFAULT_THRESHOLD_MINUTES,
             gpu_acceleration: true,
-            keep_ready: false,
+            destroy_enabled: false,
+            legacy_keep_ready: None,
             start_with_windows: false,
             first_hide_notice_shown: false,
             download_complete_dialog: true,
@@ -89,6 +97,21 @@ impl Default for Config {
 }
 
 impl Config {
+    /// 1.1.x wrote `keep_ready` and had no `destroy_enabled`. The two switches
+    /// are opposites, so an upgraded install keeps the behaviour it had: a file
+    /// that kept the window ready still does, and one that let it destroy still
+    /// does. A file with neither key is a new install, which starts with the
+    /// work preserving default.
+    fn migrate_retired_switch(&mut self) {
+        if let Some(keep_ready) = self.legacy_keep_ready.take() {
+            self.destroy_enabled = !keep_ready;
+            log::info!(
+                "config: keep_ready {keep_ready} migrated to destroy_enabled {}",
+                self.destroy_enabled
+            );
+        }
+    }
+
     /// Keeps hand edited values inside ranges the app can survive.
     pub fn sanitize(&mut self) {
         self.hidden_threshold_minutes = self
@@ -124,6 +147,7 @@ pub fn load(path: &Path) -> Config {
         },
         Err(_) => Config::default(),
     };
+    config.migrate_retired_switch();
     config.sanitize();
     config
 }
@@ -194,7 +218,8 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.hidden_threshold_minutes, 30);
         assert!(config.gpu_acceleration);
-        assert!(!config.keep_ready);
+        assert!(!config.destroy_enabled);
+        assert_eq!(config.legacy_keep_ready, None);
         assert!(!config.start_with_windows);
         assert!(!config.first_hide_notice_shown);
         assert!(config.download_complete_dialog);
@@ -228,7 +253,10 @@ mod tests {
         .expect("write partial file");
         let config = load(&path);
         assert_eq!(config.hidden_threshold_minutes, 5);
-        assert!(config.keep_ready);
+        assert!(
+            !config.destroy_enabled,
+            "a 1.1 config that kept the window ready must not start destroying it"
+        );
         assert!(config.gpu_acceleration);
         assert!(
             config.download_complete_dialog,
@@ -313,10 +341,52 @@ mod tests {
     }
 
     #[test]
+    fn a_1_1_keep_ready_config_migrates_without_changing_behaviour() {
+        let path = temp_config_path("migrate-keep-ready-true");
+        fs::write(&path, r#"{"keep_ready": true}"#).expect("write 1.1 file");
+        let config = load(&path);
+        assert!(!config.destroy_enabled, "keep_ready true meant never destroy");
+        assert_eq!(config.legacy_keep_ready, None, "the retired key is consumed");
+        assert!(
+            !serde_json::to_string(&config).expect("serialise").contains("keep_ready"),
+            "the retired key must not be written back"
+        );
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn a_1_1_config_that_destroyed_keeps_destroying() {
+        let path = temp_config_path("migrate-keep-ready-false");
+        fs::write(&path, r#"{"keep_ready": false}"#).expect("write 1.1 file");
+        assert!(load(&path).destroy_enabled);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn a_config_without_either_switch_defaults_to_destroy_off() {
+        let path = temp_config_path("migrate-fresh");
+        fs::write(&path, "{}").expect("write empty file");
+        assert!(!load(&path).destroy_enabled);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn a_retired_key_is_dropped_by_the_next_save() {
+        let path = temp_config_path("migrate-write-back");
+        fs::write(&path, r#"{"keep_ready": false}"#).expect("write 1.1 file");
+        let config = load(&path);
+        save(&path, &config).expect("save migrated config");
+        let text = fs::read_to_string(&path).expect("read back");
+        assert!(!text.contains("keep_ready"), "wrote back the retired key: {text}");
+        assert!(text.contains("\"destroy_enabled\": true"));
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
     fn round_trip_save_and_load() {
         let path = temp_config_path("round-trip");
         let config = Config {
-            keep_ready: true,
+            destroy_enabled: true,
             download_complete_dialog: false,
             window: WindowState {
                 x: Some(-1200),

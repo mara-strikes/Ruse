@@ -20,8 +20,10 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let local = app.path().app_local_data_dir()?;
     std::fs::create_dir_all(&local)?;
     let log_dir = local.join("logs");
+    // main() has already pointed the logger at the per-user log directory. Init
+    // again now that the folder certainly exists; the same folder is used, so
+    // the start up lines and the setup lines are one file.
     logging::init(&log_dir);
-    log::info!("Muse {} starting", env!("CARGO_PKG_VERSION"));
 
     let config_file = local.join("config.json");
     let config = config::load(&config_file);
@@ -107,11 +109,23 @@ fn sync_autostart(app: &AppHandle, config: &Config) {
                 app.autolaunch().disable()
             };
             match result {
-                Ok(()) => log::info!("start with windows aligned to the config: {enabled}"),
-                Err(error) => log::warn!("could not align start with windows: {error}"),
+                Ok(()) => log::info!(
+                    "start with windows aligned to the config: {} (was {enabled})",
+                    config.start_with_windows
+                ),
+                Err(error) => log::warn!(
+                    "could not align start with windows to {}: {error}",
+                    config.start_with_windows
+                ),
             }
         }
         Err(error) => log::warn!("could not read the autostart state: {error}"),
+    }
+    // Whatever happened above, the menu shows what Windows actually has. A
+    // failed enable must not leave a tick on an entry that does not exist
+    // (B13).
+    if let Ok(actual) = app.autolaunch().is_enabled() {
+        crate::tray::sync_start_with_windows(app, actual);
     }
 }
 
@@ -148,10 +162,15 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
         )
         .visible(false)
         .data_directory(data_directory)
+        // The click forwarder is also set as the builder's initialization
+        // script, so it runs on the very first document rather than only after
+        // the WebView2 hook has installed it (B24). It is the same script, from
+        // the same template, never a second one.
+        .initialization_script(crate::webview_hooks::click_forward_script())
         // Tauri's own drag and drop handler has to be off for HTML5 file drops.
         .disable_drag_drop_handler()
         .on_navigation(move |url| {
-            if navigation::is_allowed(url) {
+            if navigation::is_allowed(url) || navigation::is_own_page(url) {
                 return true;
             }
             // A blocked navigation is only a log line. Opening the target in the
@@ -201,15 +220,44 @@ fn position_is_on_screen(x: i32, y: i32, app: &AppHandle) -> bool {
     let Ok(monitors) = app.available_monitors() else {
         return false;
     };
+    // Saved positions are logical pixels, monitor rects are physical. Divide
+    // each monitor's rect by its own scale factor before comparing, otherwise
+    // every good position on a display above 100 percent scale is rejected and
+    // the window gets centred (B20).
     let screens: Vec<(i32, i32, u32, u32)> = monitors
         .iter()
         .map(|monitor| {
+            let scale = monitor.scale_factor();
             let position = monitor.position();
             let size = monitor.size();
-            (position.x, position.y, size.width, size.height)
+            monitor_rect_in_logical(
+                position.x,
+                position.y,
+                size.width,
+                size.height,
+                scale,
+            )
         })
         .collect();
     bounds_are_on_screen(x, y, &screens)
+}
+
+/// One monitor's physical rect in the logical pixels window positions are saved
+/// in.
+pub fn monitor_rect_in_logical(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f64,
+) -> (i32, i32, u32, u32) {
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    (
+        (x as f64 / scale).round() as i32,
+        (y as f64 / scale).round() as i32,
+        (width as f64 / scale).round() as u32,
+        (height as f64 / scale).round() as u32,
+    )
 }
 
 /// The title bar corner plus a slice of the window must land on a real screen.
@@ -228,6 +276,24 @@ pub fn summon(app: &AppHandle) {
     for action in actions {
         apply(app, action);
     }
+}
+
+pub fn toggle_from_tray(app: &AppHandle) {
+    // A tray click moves focus before this runs, so a window that is visible is
+    // treated as shown even when it is not the focused one any more (B22). A
+    // minimized or hidden window is always summoned.
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        let visible = window.is_visible().unwrap_or(false);
+        let minimized = window.is_minimized().unwrap_or(false);
+        if visible
+            && !minimized
+            && app.state::<AppCore>().phase_now() == Phase::Visible
+        {
+            hide_to_tray(app);
+            return;
+        }
+    }
+    summon(app);
 }
 
 pub fn toggle(app: &AppHandle) {
@@ -259,14 +325,24 @@ fn apply(app: &AppHandle, action: Action) {
     match action {
         Action::Show => {
             if let Some(window) = &window {
-                let _ = window.show();
+                if let Err(error) = window.show() {
+                    log::warn!("could not show the window: {error}");
+                }
+            } else {
+                log::warn!("show asked for, but there is no window");
             }
         }
         Action::Focus => {
             if let Some(window) = &window {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+                if let Err(error) = window.unminimize() {
+                    log::warn!("could not unminimize the window: {error}");
+                }
+                if let Err(error) = window.show() {
+                    log::warn!("could not show the window: {error}");
+                }
+                if let Err(error) = window.set_focus() {
+                    log::warn!("could not focus the window: {error}");
+                }
             }
         }
         Action::Resume => {
@@ -281,7 +357,11 @@ fn apply(app: &AppHandle, action: Action) {
         }
         Action::HideWindow => {
             if let Some(window) = &window {
-                let _ = window.hide();
+                if let Err(error) = window.hide() {
+                    log::warn!("could not hide the window: {error}");
+                }
+            } else {
+                log::warn!("hide asked for, but there is no window");
             }
         }
         Action::Destroy => destroy_window(app),
@@ -304,17 +384,26 @@ fn destroy_window(app: &AppHandle) {
     log::info!("destroying the window after the hidden threshold");
     if let Err(error) = window.close() {
         // The window is alive and visible enough to be closed later, so the
-        // phase must not claim it is gone.
+        // phase must not claim it is gone, and the hidden clock starts again so
+        // the destroy is retried after another full threshold instead of on the
+        // next tick (B11).
         log::warn!("could not close the window: {error}");
         core.destroy_allowed.store(false, Ordering::SeqCst);
         core.set_phase(Phase::HiddenSuspended);
+        core.rearm_hidden();
     }
 }
 
-/// Tray: Destroy now. The same path as the hidden threshold, on demand.
+/// Tray: Destroy now. The same path as the hidden threshold, on demand. The
+/// tray greys this item out while destroy is disabled, and checks the flag
+/// again here, so a stale menu cannot destroy a protected window.
 pub fn destroy_now(app: &AppHandle) {
-    save_window_state(app);
     let core = app.state::<AppCore>();
+    if !core.config_snapshot().destroy_enabled {
+        log::info!("destroy now ignored: destroy is disabled");
+        return;
+    }
+    save_window_state(app);
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         crate::webview_windows::suspend(&window);
     }
@@ -322,19 +411,63 @@ pub fn destroy_now(app: &AppHandle) {
     destroy_window(app);
 }
 
-/// Creating a window inside a synchronous handler is a deadlock risk on
-/// Windows, so recreation is queued to the main thread from a separate thread.
-/// `create_window` checks for an existing window, so a summon that arrives
-/// while the destroy is still in flight shows the live window instead of
-/// building a second one.
+/// What to do with a window that still exists when a summon arrives.
+/// A healthy window is shown; a destroy already in flight is left to finish and
+/// the summon is replayed once the close has run, so the window the user sees
+/// can not be closed underneath them (B12).
+#[derive(Debug, PartialEq, Eq)]
+pub enum LiveWindowAction {
+    ShowIt,
+    QueueForRebuild,
+}
+
+pub fn action_for_live_window(phase: Phase) -> LiveWindowAction {
+    if phase == Phase::Destroying {
+        LiveWindowAction::QueueForRebuild
+    } else {
+        LiveWindowAction::ShowIt
+    }
+}
+
+/// WebView2's browser process died (failure kind 0). The window cannot show a
+/// page again, so it is destroyed and rebuilt on the same URL, with the window
+/// state saved first (B7).
+pub fn rebuild_after_process_failure(app: &AppHandle) {
+    let core = app.state::<AppCore>();
+    save_window_state(app);
+    core.destroy_allowed.store(false, Ordering::SeqCst);
+    core.summon_pending.store(false, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        if let Err(error) = window.destroy() {
+            log::warn!("could not destroy the failed window: {error}");
+        }
+    }
+    core.set_phase(Phase::Destroying);
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        if let Err(error) = create_window(&app) {
+            log::warn!("could not rebuild after a process failure: {error}");
+            app.state::<AppCore>().set_phase(Phase::Destroyed);
+        }
+    });
+}
+
+/// Shows the live window, or rebuilds it once an in flight destroy has finished.
 fn recreate_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        let core = app.state::<AppCore>();
+        if action_for_live_window(core.phase_now()) == LiveWindowAction::QueueForRebuild {
+            // Keep the window hidden and hand the summon to the close handler,
+            // which rebuilds the window as soon as it is really gone.
+            core.summon_pending.store(true, Ordering::SeqCst);
+            log::info!("a summon arrived while the destroy was in flight");
+            return;
+        }
         // A destroy may already be in flight for this window. Showing it without
         // clearing the flag would let that close land while the user is looking
         // at it.
-        app.state::<AppCore>()
-            .destroy_allowed
-            .store(false, Ordering::SeqCst);
+        core.destroy_allowed.store(false, Ordering::SeqCst);
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -432,6 +565,18 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 save_window_state(app);
                 *core.phase.lock().expect("phase lock") = Phase::Destroyed;
                 log::info!("window destroyed");
+                // A summon that arrived while this close was in flight gets its
+                // window back now that the old one is really gone (B12).
+                if core.summon_pending.swap(false, Ordering::SeqCst) {
+                    log::info!("rebuilding the window for the summon that waited");
+                    *core.phase.lock().expect("phase lock") = Phase::Destroying;
+                    let app = app.clone();
+                    thread::spawn(move || {
+                        if let Err(error) = create_window(&app) {
+                            log::warn!("could not rebuild the window after a summon: {error}");
+                        }
+                    });
+                }
                 return;
             }
             api.prevent_close();
@@ -442,7 +587,19 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             let core = app.state::<AppCore>();
             if core.phase_now() == Phase::Visible {
                 log::info!("window minimized, suspending the webview");
-                let actions = core.dispatch(Event::Hide);
+                let actions = core.dispatch(Event::Minimize);
+                for action in actions {
+                    apply(app, action);
+                }
+            }
+        }
+        WindowEvent::Resized(_) => {
+            // Restored from the taskbar without a summon: the webview was
+            // suspended on the way down and needs to come back (B8).
+            let core = app.state::<AppCore>();
+            if core.phase_now() == Phase::Minimized {
+                log::info!("window restored, resuming the webview");
+                let actions = core.dispatch(Event::Summon);
                 for action in actions {
                     apply(app, action);
                 }
@@ -457,6 +614,9 @@ fn first_hide_notice(app: &AppHandle) {
     if core.config_snapshot().first_hide_notice_shown {
         return;
     }
+    // Recorded before the toast so a failing notification channel cannot make
+    // the hint appear again on every close (B1).
+    change_config(app, |config| config.first_hide_notice_shown = true);
     notify::toast(
         app,
         "Muse is still running",
@@ -467,10 +627,23 @@ fn first_hide_notice(app: &AppHandle) {
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
     if let RunEvent::ExitRequested { api, code, .. } = event {
         save_window_state(app);
-        if code.is_none() {
+        if exit_is_prevented(code.is_none(), system_is_shutting_down()) {
             api.prevent_exit();
         }
     }
+}
+
+/// Windows is logging off, restarting or shutting down. Hiding to the tray then
+/// would make the shutdown wait on us, so the exit is allowed through (B21).
+fn system_is_shutting_down() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+/// The exit rule as a pure function, so the two reasons to let Windows have its
+/// way are covered by tests.
+pub fn exit_is_prevented(code_is_none: bool, system_shutting_down: bool) -> bool {
+    code_is_none && !system_shutting_down
 }
 
 fn start_threshold_watch(app: AppHandle) {
@@ -479,7 +652,7 @@ fn start_threshold_watch(app: AppHandle) {
         {
             let core = app.state::<AppCore>();
             let config = core.config_snapshot();
-            if config.keep_ready || core.phase_now() != Phase::HiddenSuspended {
+            if !config.destroy_enabled || core.phase_now() != Phase::HiddenSuspended {
                 continue;
             }
             let since = *core.hidden_since.lock().expect("hidden lock");
@@ -488,6 +661,13 @@ fn start_threshold_watch(app: AppHandle) {
             };
             let threshold = Duration::from_secs(u64::from(config.hidden_threshold_minutes) * 60);
             if since.elapsed() < threshold {
+                continue;
+            }
+            // A download in flight is a user waiting on the window that will
+            // run the page's completion callback. Destroying it loses the
+            // download (B23).
+            if crate::downloads::downloads_in_flight() {
+                log::info!("threshold reached, but a download is still running");
                 continue;
             }
             log::info!(
@@ -519,6 +699,44 @@ mod tests {
     fn a_second_screen_counts_too() {
         let screens = [(0, 0, 1680, 1050), (1680, 0, 1920, 1080)];
         assert!(bounds_are_on_screen(2000, 100, &screens));
+    }
+
+    #[test]
+    fn a_saved_position_on_a_scaled_display_is_still_on_screen() {
+        // A 1920 by 1080 screen at 150 percent is 1280 by 720 logical pixels.
+        // The old check compared the saved logical position with the physical
+        // rect and rejected a good position (B20).
+        let screen = monitor_rect_in_logical(0, 0, 1920, 1080, 1.5);
+        assert_eq!(screen, (0, 0, 1280, 720));
+        assert!(bounds_are_on_screen(900, 500, &[screen]));
+        assert!(!bounds_are_on_screen(1300, 500, &[screen]));
+        // A second screen to the right keeps its own scale.
+        let second = monitor_rect_in_logical(1920, 0, 2560, 1440, 1.0);
+        assert!(bounds_are_on_screen(2000, 300, &[screen, second]));
+    }
+
+    #[test]
+    fn a_summon_waits_for_a_destroy_in_flight() {
+        assert_eq!(
+            action_for_live_window(Phase::Destroying),
+            LiveWindowAction::QueueForRebuild
+        );
+        assert_eq!(
+            action_for_live_window(Phase::Visible),
+            LiveWindowAction::ShowIt
+        );
+        assert_eq!(
+            action_for_live_window(Phase::Minimized),
+            LiveWindowAction::ShowIt
+        );
+    }
+
+    #[test]
+    fn windows_shutdown_is_never_held_back() {
+        assert!(exit_is_prevented(true, false));
+        assert!(!exit_is_prevented(true, true));
+        assert!(!exit_is_prevented(false, false));
+        assert!(!exit_is_prevented(false, true));
     }
 
     #[test]

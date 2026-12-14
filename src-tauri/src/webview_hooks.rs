@@ -5,8 +5,10 @@
 //! blob-URL attachments arrived nameless), so the same jobs are done one layer
 //! down, where WebView2 reports every new window and every download with its
 //! suggested name. The Tauri on_navigation handler stays as a fallback for
-//! in-page navigations; clicks are deduplicated so one click can never open
-//! the browser twice. Every step fails soft: an interface that is missing at
+//! in-page navigations only: it logs and blocks, it never opens the browser
+//! itself. The browser is opened from the NewWindowRequested handler, and a
+//! short dedupe window stops the click script and that handler from forwarding
+//! the same click twice. Every step fails soft: an interface that is missing at
 //! runtime only loses the extra behaviour, never the page.
 
 use std::ffi::OsStr;
@@ -21,7 +23,7 @@ use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
     COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
-    COREWEBVIEW2_PROCESS_FAILED_KIND,
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_WEB_ERROR_STATUS,
 };
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
@@ -48,9 +50,17 @@ pub const DEDUPE_WINDOW: Duration = Duration::from_secs(2);
 /// comes back.
 const DOWNLOAD_NOTICE: Duration = Duration::from_secs(8);
 
-/// Set while the offline page is showing, so a second failed load does not send
+/// Set when the offline page is showing, so a second failed load does not send
 /// the window back to it again and again.
 static OFFLINE_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// Set on the first muse.ai load that completes. A failure before it is a first
+/// load that really failed; a failure after it must never replace a working
+/// chat with the offline page (B5).
+static MUSE_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// One crash dialog at a time, however many process failure events follow.
+static CRASH_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Samer explicitly approved this one narrow exception to the no-injection
 /// rule on 2026-12-11: on 0.1.2 a github.com click and a Ctrl+click did
@@ -130,10 +140,22 @@ fn should_open_externally(uri: &str, now: Instant) -> bool {
     true
 }
 
+/// Only these schemes are handed to the default browser. A `file:`, `ms-` or
+/// custom scheme URI from the page would otherwise start whatever handler is
+/// registered for it (B6).
+pub fn browser_can_open(scheme: &str) -> bool {
+    matches!(scheme, "http" | "https")
+}
+
 /// Opens a blocked URI in the default browser, once per click even when both
 /// the WebView2 handler and the Tauri fallback report it.
 pub fn open_blocked(app: &AppHandle, url: &Url) {
     let uri = url.as_str().to_string();
+    if !browser_can_open(url.scheme()) {
+        // A page cannot hand the shell a scheme handler to run (B6).
+        log::info!("ignored a {} uri from the page", url.scheme());
+        return;
+    }
     if !should_open_externally(&uri, Instant::now()) {
         log::info!("external link already opened origin={}", origin_label(url));
         return;
@@ -176,7 +198,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     return Ok(());
                 };
                 log::info!("new window requested origin={}", origin_label(&url));
-                if is_allowed(&url) {
+                if crate::navigation::new_window_opens_in_place(&url) {
                     if let Some(window) = hook_app.get_webview_window(WINDOW_LABEL) {
                         if let Err(error) = window.navigate(url) {
                             log::warn!("could not open the link in the window: {error}");
@@ -203,6 +225,8 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 };
                 let mut success = BOOL(1);
                 let _ = unsafe { args.IsSuccess(&mut success) };
+                let mut status = COREWEBVIEW2_WEB_ERROR_STATUS(0);
+                let _ = unsafe { args.WebErrorStatus(&mut status) };
                 let source = read_wide(|url| unsafe { sender.Source(url) }).unwrap_or_default();
                 let host = match Url::parse(&source) {
                     Ok(url) => url.host_str().unwrap_or_default().to_string(),
@@ -210,15 +234,24 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 };
                 if success.as_bool() {
                     if crate::navigation::is_muse_host(&host) {
+                        MUSE_LOADED.store(true, Ordering::SeqCst);
                         OFFLINE_SHOWN.store(false, Ordering::SeqCst);
                     }
                     return Ok(());
                 }
-                if !crate::navigation::is_muse_host(&host)
-                    || OFFLINE_SHOWN.swap(true, Ordering::SeqCst)
-                {
+                let loaded_before = MUSE_LOADED.load(Ordering::SeqCst);
+                if !crate::navigation::offline_fallback_allowed(
+                    status.0,
+                    loaded_before,
+                    OFFLINE_SHOWN.load(Ordering::SeqCst),
+                ) {
+                    log::warn!(
+                        "muse.ai did not load (status {}, loaded before: {loaded_before})",
+                        status.0
+                    );
                     return Ok(());
                 }
+                OFFLINE_SHOWN.store(true, Ordering::SeqCst);
                 log::warn!("muse.ai did not load, showing the offline page");
                 match crate::navigation::OFFLINE_PAGE.parse::<Url>() {
                     Ok(url) => {
@@ -239,31 +272,53 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
         }
 
         // A dead renderer process leaves a blank window with no clue. The panic
-        // hook covers the shell; this covers WebView2 itself.
+        // hook covers the shell; this covers WebView2. Kinds 1 and 2 are the
+        // renderer exits: one dialog, then a reload. Kind 0 is the whole browser
+        // process, which no reload can fix, so the window is rebuilt instead.
+        // Every other kind is a subprocess and only worth a log line (B7).
         let process_failed = ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
             let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(0);
             if let Some(args) = args.as_ref() {
                 let _ = unsafe { args.ProcessFailedKind(&mut kind) };
             }
             log::error!("the webview process failed (kind {})", kind.0);
-            let failed_app = failed_app.clone();
-            thread::spawn(move || {
-                if !crate::dialogs::ask_reload() {
-                    log::info!("the user kept the failed page as it is");
-                    return;
-                }
-                let reload_app = failed_app.clone();
-                let queued = failed_app.run_on_main_thread(move || {
-                    if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
-                        if let Err(error) = window.reload() {
-                            log::warn!("could not reload after a process failure: {error}");
-                        }
+            match crate::navigation::failure_response(kind.0) {
+                crate::navigation::FailureResponse::Ignore => {}
+                crate::navigation::FailureResponse::Rebuild => {
+                    let rebuild_app = failed_app.clone();
+                    if let Err(error) = failed_app.run_on_main_thread(move || {
+                        crate::windowing::rebuild_after_process_failure(&rebuild_app);
+                    }) {
+                        log::warn!("could not queue the rebuild: {error}");
                     }
-                });
-                if let Err(error) = queued {
-                    log::warn!("could not queue the reload: {error}");
                 }
-            });
+                crate::navigation::FailureResponse::OfferReload => {
+                    if CRASH_DIALOG_OPEN.swap(true, Ordering::SeqCst) {
+                        log::info!("a crash dialog is already open");
+                        return Ok(());
+                    }
+                    let failed_app = failed_app.clone();
+                    thread::spawn(move || {
+                        let accepted = crate::dialogs::ask_reload();
+                        CRASH_DIALOG_OPEN.store(false, Ordering::SeqCst);
+                        if !accepted {
+                            log::info!("the user kept the failed page as it is");
+                            return;
+                        }
+                        let reload_app = failed_app.clone();
+                        let queued = failed_app.run_on_main_thread(move || {
+                            if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
+                                if let Err(error) = window.reload() {
+                                    log::warn!("could not reload after a process failure: {error}");
+                                }
+                            }
+                        });
+                        if let Err(error) = queued {
+                            log::warn!("could not queue the reload: {error}");
+                        }
+                    });
+                }
+            }
             Ok(())
         }));
         let mut token = 0i64;
@@ -304,6 +359,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     log::warn!("could not mark the download handled: {error}");
                 }
                 log::info!("download starting, saving to {}", target.display());
+                crate::downloads::download_started();
                 notify::toast(
                     &download_app,
                     "Download started",
@@ -313,7 +369,11 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 if let Some(operation) = operation {
                     watch_download(&download_app, &operation, &name, target);
                 } else {
+                    // Nothing can report this download's end, so it must not hold
+                    // the window alive forever.
                     log::warn!("download has no operation to watch, its finish is not logged");
+                    crate::downloads::download_finished();
+                    release(&target);
                 }
                 Ok(())
             }));
@@ -412,6 +472,7 @@ fn watch_download(
         if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED.0 {
             log::info!("download finished: {name}");
             release(&target);
+            crate::downloads::download_finished();
             notify::toast(
                 &app,
                 "Download complete",
@@ -423,6 +484,7 @@ fn watch_download(
         } else if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED.0 {
             log::warn!("download failed: {name}");
             release(&target);
+            crate::downloads::download_finished();
             notify::toast(&app, "Download failed", &format!("{name} was not saved."));
             tray::set_tooltip(&app, &format!("Download failed: {name}"));
             tray::restore_tooltip_after(&app, DOWNLOAD_NOTICE);

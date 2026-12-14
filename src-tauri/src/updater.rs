@@ -151,7 +151,7 @@ fn check_automatic(app: &AppHandle) {
     let handle = app.clone();
     thread::spawn(move || {
         let look = look(&handle);
-        record(&handle, &look);
+        record(&handle, &look, CheckSource::Automatic);
         log_one_line(&look, "automatic");
         let kind = look.kind();
         if let Look::Available(update) = look {
@@ -178,16 +178,20 @@ fn check_manually(app: AppHandle) {
             let app = app.clone();
             thread::spawn(move || {
                 let look = look(&app);
-                record(&app, &look);
+                record(&app, &look, CheckSource::Manual);
                 log_one_line(&look, "manual");
                 let _ = done_tx.send(());
                 // The progress dialog needs a moment to go away, or the two
                 // would stack. The check is over either way.
                 let _ = ack_rx.recv_timeout(Duration::from_secs(60));
                 let retry = present(&app, look);
-                CHECK_RUNNING.store(false, Ordering::SeqCst);
                 if retry {
+                    // The running flag stays set across a Retry so the ten
+                    // minute tick cannot start a parallel check or a second
+                    // dialog (B14).
                     check_manually(app);
+                } else {
+                    CHECK_RUNNING.store(false, Ordering::SeqCst);
                 }
             })
         };
@@ -213,6 +217,10 @@ fn check_manually(app: AppHandle) {
                 let _ = ack_tx.send(());
             }
             Err(RecvTimeoutError::Disconnected) => {
+                // The worker is gone and with it the only code that cleared the
+                // flag. Clear it here so a dead manual check cannot block every
+                // later one, including the automatic cadence (B14).
+                CHECK_RUNNING.store(false, Ordering::SeqCst);
                 let _ = ack_tx.send(());
             }
         }
@@ -277,10 +285,33 @@ fn failure_reason(error: &str) -> String {
     format!("Could not reach the release server ({error})")
 }
 
-fn record(app: &AppHandle, look: &Look) {
+/// What a finished check means for the automatic cadence. A manual check is the
+/// user doing the work, so it never delays the next automatic one (B15).
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum CheckSource {
+    Automatic,
+    Manual,
+}
+
+/// Whether a finished look holds the next automatic check back. Only a failure
+/// of the automatic cadence itself does; a manual failure is the user watching
+/// the answer, and arming the backoff would make the next automatic check wait
+/// six hours for no reason (B15).
+pub fn arms_backoff(look: &Look, source: CheckSource) -> bool {
+    matches!(look, Look::Failed(_)) && source == CheckSource::Automatic
+}
+
+/// Updates the cadence stamps. A failed automatic check arms the six hour
+/// backoff; a failed manual check does not (B15).
+fn record(app: &AppHandle, look: &Look, source: CheckSource) {
     let now = now_epoch().to_string();
+    let arm = arms_backoff(look, source);
     windowing::change_config(app, |config| match look {
-        Look::Failed(_) => config.last_update_failure = Some(now),
+        Look::Failed(_) => {
+            if arm {
+                config.last_update_failure = Some(now);
+            }
+        }
         Look::UpToDate | Look::Available(_) => {
             config.last_update_check = Some(now);
             config.last_update_failure = None;
@@ -479,6 +510,15 @@ mod tests {
             failure_reason("timed out"),
             "Could not reach the release server (timed out)"
         );
+    }
+
+    #[test]
+    fn only_an_automatic_failure_arms_the_backoff() {
+        let failed = Look::Failed("offline".into());
+        assert!(arms_backoff(&failed, CheckSource::Automatic));
+        assert!(!arms_backoff(&failed, CheckSource::Manual));
+        assert!(!arms_backoff(&Look::UpToDate, CheckSource::Automatic));
+        assert!(!arms_backoff(&Look::UpToDate, CheckSource::Manual));
     }
 
     #[test]

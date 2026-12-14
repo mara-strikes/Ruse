@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tauri::Url;
@@ -31,6 +32,26 @@ pub fn next_free(dir: &Path, file_name: &str, taken: impl Fn(&Path) -> bool) -> 
         .map(|counter| numbered(dir, file_name, counter))
         .find(|candidate| !taken(candidate))
         .unwrap_or_else(|| numbered(dir, file_name, 10_000))
+}
+
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// Marks a download as running. The threshold destroy checks this before it
+/// closes a window whose page owns an unfinished download (B23).
+pub fn download_started() {
+    IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Clears the mark on every ending, a failure or a cancel included, so a failed
+/// download can never keep the window alive forever.
+pub fn download_finished() {
+    let _ = IN_FLIGHT.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+        Some(count.saturating_sub(1))
+    });
+}
+
+pub fn downloads_in_flight() -> bool {
+    IN_FLIGHT.load(Ordering::SeqCst) > 0
 }
 
 fn reserved() -> &'static Mutex<HashSet<PathBuf>> {
@@ -88,8 +109,10 @@ pub fn file_name_from_url(url: &Url) -> String {
 }
 
 /// Strips the characters Windows refuses in a file name, drops control
-/// characters, and trims leading and trailing dots and spaces so a name can
-/// never become `.` or `..` or end in a character Explorer hides.
+/// characters and Unicode format characters, and trims leading and trailing
+/// dots and spaces so a name can never become `.` or `..` or end in a character
+/// Explorer hides. Format characters include the bidi overrides that make the
+/// name Explorer shows differ from the name on disk (B17).
 pub fn clean_file_name(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
@@ -98,6 +121,7 @@ pub fn clean_file_name(raw: &str) -> String {
                 character,
                 '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
             ) && !character.is_control()
+                && !is_format_character(*character)
         })
         .collect();
     let trimmed = cleaned.trim().trim_matches('.');
@@ -106,6 +130,34 @@ pub fn clean_file_name(raw: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// Unicode general category Cf: zero width, bidi and shaping controls. A file
+/// name containing them renders as something other than its bytes.
+fn is_format_character(character: char) -> bool {
+    matches!(character as u32,
+        0x00AD
+        | 0x0600..=0x0605
+        | 0x061C
+        | 0x06DD
+        | 0x070F
+        | 0x0890..=0x0891
+        | 0x08E2
+        | 0x180E
+        | 0x200B..=0x200F
+        | 0x202A..=0x202E
+        | 0x2060..=0x2064
+        | 0x2066..=0x206F
+        | 0xFEFF
+        | 0xFFF9..=0xFFFB
+        | 0x110BD
+        | 0x110CD
+        | 0x13430..=0x1343F
+        | 0x1BCA0..=0x1BCA3
+        | 0x1D173..=0x1D17A
+        | 0xE0001
+        | 0xE0020..=0xE007F
+    )
 }
 
 /// CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9 name a device, not a file,

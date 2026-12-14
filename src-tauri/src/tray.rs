@@ -15,7 +15,9 @@ const TRAY_ID: &str = "muse-tray";
 pub const DEFAULT_TOOLTIP: &str = "Muse";
 
 pub struct TrayHandles {
-    pub keep_ready: Mutex<CheckMenuItem<Wry>>,
+    pub destroy_enabled: Mutex<CheckMenuItem<Wry>>,
+    /// Greyed out while destroy is disabled.
+    pub destroy_now: Mutex<MenuItem<Wry>>,
     pub start_with_windows: Mutex<CheckMenuItem<Wry>>,
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
     pub download_dialog: Mutex<CheckMenuItem<Wry>>,
@@ -34,12 +36,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let keep_ready = CheckMenuItem::with_id(
+    let destroy_enabled = CheckMenuItem::with_id(
         app,
-        "keep-ready",
-        "Keep ready",
+        "destroy-enabled",
+        "Enable destroy",
         true,
-        config.keep_ready,
+        config.destroy_enabled,
         None::<&str>,
     )?;
     let start_with_windows = CheckMenuItem::with_id(
@@ -81,7 +83,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let destroy_now = MenuItem::with_id(app, "destroy-now", "Destroy now", true, None::<&str>)?;
+    let destroy_now = MenuItem::with_id(
+        app,
+        "destroy-now",
+        "Destroy now",
+        config.destroy_enabled,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Quit Muse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
@@ -107,7 +115,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &open,
             &screenshot,
             &first_separator,
-            &keep_ready,
+            &destroy_enabled,
             &start_with_windows,
             &download_dialog,
             &zoom_menu,
@@ -135,7 +143,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                windowing::toggle(tray.app_handle());
+                windowing::toggle_from_tray(tray.app_handle());
             }
         });
 
@@ -145,7 +153,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     builder.build(app)?;
 
     app.manage(TrayHandles {
-        keep_ready: Mutex::new(keep_ready),
+        destroy_enabled: Mutex::new(destroy_enabled),
+        destroy_now: Mutex::new(destroy_now),
         start_with_windows: Mutex::new(start_with_windows),
         update_checks: Mutex::new(update_checks),
         download_dialog: Mutex::new(download_dialog),
@@ -209,16 +218,34 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "send-log" => report::save_support_log(app),
-        "destroy-now" => windowing::destroy_now(app),
-        "keep-ready" => {
+        "destroy-now" => {
+            if app.state::<AppCore>().config_snapshot().destroy_enabled {
+                windowing::destroy_now(app);
+            } else {
+                log::info!("destroy now ignored: destroy is disabled");
+            }
+        }
+        "destroy-enabled" => {
             let core = app.state::<AppCore>();
-            let wanted = !core.config_snapshot().keep_ready;
-            windowing::change_config(app, |config| config.keep_ready = wanted);
-            log::info!("keep ready set to {wanted}");
+            let wanted = !core.config_snapshot().destroy_enabled;
+            windowing::change_config(app, |config| config.destroy_enabled = wanted);
+            log::info!("destroy enabled set to {wanted}");
             if let Some(handles) = app.try_state::<TrayHandles>() {
-                if let Ok(item) = handles.keep_ready.lock() {
+                if let Ok(item) = handles.destroy_enabled.lock() {
                     let _ = item.set_checked(wanted);
                 }
+            }
+            // Destroy now follows the switch: greyed out and unclickable while
+            // the window is protected.
+            if let Some(handles) = app.try_state::<TrayHandles>() {
+                if let Ok(item) = handles.destroy_now.lock() {
+                    if let Err(error) = item.set_enabled(wanted) {
+                        log::warn!("could not update the Destroy now item: {error}");
+                    }
+                }
+            }
+            if wanted && core.phase_now() == crate::state::Phase::HiddenSuspended {
+                log::info!("destroy enabled; the threshold applies from its next tick");
             }
         }
         "start-with-windows" => {
@@ -241,6 +268,16 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
                 Err(error) => {
                     log::warn!("could not change start with windows: {error}");
+                    // muda may have already flipped the checkmark to match the
+                    // click. Put it back on the state Windows actually has, so
+                    // the menu does not promise an autostart that does not
+                    // exist (B13).
+                    let actual = app.autolaunch().is_enabled().unwrap_or(wanted);
+                    if let Some(handles) = app.try_state::<TrayHandles>() {
+                        if let Ok(item) = handles.start_with_windows.lock() {
+                            let _ = item.set_checked(actual);
+                        }
+                    }
                     crate::notify::toast(
                         app,
                         "Muse start with Windows",
@@ -282,5 +319,30 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "quit" => windowing::quit(app),
         _ => {}
+    }
+}
+
+/// Puts the Start with Windows checkmark on the state the registry actually
+/// has. Called after any autostart change, successful or not, so the menu can
+/// not end up promising an entry Windows refused to write.
+pub fn sync_start_with_windows(app: &AppHandle, enabled: bool) {
+    if let Some(handles) = app.try_state::<TrayHandles>() {
+        if let Ok(item) = handles.start_with_windows.lock() {
+            let _ = item.set_checked(enabled);
+        }
+    }
+}
+
+/// Moves the Enable destroy checkmark and the Destroy now greyed out state
+/// together. Called after the toggle and after any other config change that
+/// touches `destroy_enabled`.
+pub fn sync_destroy_items(app: &AppHandle, enabled: bool) {
+    if let Some(handles) = app.try_state::<TrayHandles>() {
+        if let Ok(item) = handles.destroy_enabled.lock() {
+            let _ = item.set_checked(enabled);
+        }
+        if let Ok(item) = handles.destroy_now.lock() {
+            let _ = item.set_enabled(enabled);
+        }
     }
 }

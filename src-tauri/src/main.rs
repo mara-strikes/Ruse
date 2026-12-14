@@ -20,6 +20,13 @@ mod windowing;
 mod zoom;
 
 fn main() {
+    // The logger and the panic hook come before anything that can fail or
+    // panic, so a broken start still leaves a log and a crash trace (B2, B3).
+    logging::install_panic_hook();
+    let log_dir = logging::default_log_dir();
+    logging::init(&log_dir);
+    log::info!("Muse {} starting", env!("CARGO_PKG_VERSION"));
+
     tauri::Builder::default()
         // The single instance plugin has to be first so a second launch reaches it.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -42,7 +49,6 @@ fn main() {
         .setup(|app| {
             app_identity::install(app.handle());
             windowing::setup(app.handle())?;
-            logging::install_panic_hook();
             updater::start(app.handle().clone());
             Ok(())
         })

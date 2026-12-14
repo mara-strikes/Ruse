@@ -15,7 +15,7 @@ use webview2_com::AcceleratorKeyPressedEventHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU};
 
 use crate::config::{DEFAULT_ZOOM_FACTOR, MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR};
 use crate::state::{AppCore, WINDOW_LABEL};
@@ -89,10 +89,13 @@ pub fn is_current(current: f64, step: f64) -> bool {
     percent(current) == percent(step)
 }
 
-/// Maps a virtual key plus the Ctrl state to a zoom command. Anything else is
-/// left to the page, which keeps typing, selects and page shortcuts untouched.
-pub fn key_command(virtual_key: u32, ctrl_down: bool) -> Option<KeyCommand> {
-    if !ctrl_down {
+/// Maps a virtual key plus the modifier state to a zoom command. Anything else
+/// is left to the page, which keeps typing, selects and page shortcuts
+/// untouched. Alt or AltGr pressed with Ctrl is not a zoom shortcut: on many
+/// layouts AltGr arrives as Ctrl plus Alt, and typing a bracket or an @ must
+/// never change the zoom (B9).
+pub fn key_command(virtual_key: u32, ctrl_down: bool, alt_down: bool) -> Option<KeyCommand> {
+    if !ctrl_down || alt_down {
         return None;
     }
     match virtual_key {
@@ -148,6 +151,12 @@ fn ctrl_down() -> bool {
     unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 }
 }
 
+/// Reads Alt from Windows. AltGr is reported as Ctrl plus Alt on Windows
+/// keyboards, and that pair must never change the zoom (B9).
+fn alt_down() -> bool {
+    unsafe { GetKeyState(VK_MENU.0 as i32) < 0 }
+}
+
 /// Installs the Ctrl key handler on the controller. Like the other WebView2
 /// hooks this fails soft: a missing callback leaves the tray menu working.
 pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
@@ -169,7 +178,7 @@ pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
                 log::warn!("could not read the zoom key: {error}");
                 return Ok(());
             }
-            let Some(command) = key_command(key, ctrl_down()) else {
+            let Some(command) = key_command(key, ctrl_down(), alt_down()) else {
                 return Ok(());
             };
             if let Err(error) = unsafe { args.SetHandled(true) } {
@@ -282,12 +291,12 @@ mod tests {
 
     #[test]
     fn ctrl_keys_map_to_the_zoom_commands() {
-        assert_eq!(key_command(VK_PLUS, true), Some(KeyCommand::In));
-        assert_eq!(key_command(VK_NUMPAD_PLUS, true), Some(KeyCommand::In));
-        assert_eq!(key_command(VK_MINUS, true), Some(KeyCommand::Out));
-        assert_eq!(key_command(VK_NUMPAD_MINUS, true), Some(KeyCommand::Out));
-        assert_eq!(key_command(VK_ZERO, true), Some(KeyCommand::Reset));
-        assert_eq!(key_command(VK_NUMPAD_ZERO, true), Some(KeyCommand::Reset));
+        assert_eq!(key_command(VK_PLUS, true, false), Some(KeyCommand::In));
+        assert_eq!(key_command(VK_NUMPAD_PLUS, true, false), Some(KeyCommand::In));
+        assert_eq!(key_command(VK_MINUS, true, false), Some(KeyCommand::Out));
+        assert_eq!(key_command(VK_NUMPAD_MINUS, true, false), Some(KeyCommand::Out));
+        assert_eq!(key_command(VK_ZERO, true, false), Some(KeyCommand::Reset));
+        assert_eq!(key_command(VK_NUMPAD_ZERO, true, false), Some(KeyCommand::Reset));
     }
 
     #[test]
@@ -300,8 +309,24 @@ mod tests {
             VK_NUMPAD_MINUS,
             VK_NUMPAD_ZERO,
         ] {
-            assert_eq!(key_command(key, false), None, "key {key:#x}");
+            assert_eq!(key_command(key, false, false), None, "key {key:#x}");
         }
-        assert_eq!(key_command(0x41, true), None, "Ctrl+A is not ours");
+        assert_eq!(key_command(0x41, true, false), None, "Ctrl+A is not ours");
+    }
+
+    #[test]
+    fn alt_gr_never_changes_the_zoom() {
+        // AltGr arrives as Ctrl plus Alt. Every zoom key with that pair pressed
+        // belongs to the page, which is where the typed character goes (B9).
+        for key in [
+            VK_PLUS,
+            VK_MINUS,
+            VK_ZERO,
+            VK_NUMPAD_PLUS,
+            VK_NUMPAD_MINUS,
+            VK_NUMPAD_ZERO,
+        ] {
+            assert_eq!(key_command(key, true, true), None, "key {key:#x}");
+        }
     }
 }

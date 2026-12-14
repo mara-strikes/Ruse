@@ -16,6 +16,9 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Visible,
+    /// Minimized to the taskbar: the webview is suspended but the window still
+    /// exists and is not hidden, so no destroy clock runs (B8).
+    Minimized,
     HiddenSuspended,
     /// The destroy has been asked for but the window may still exist. Kept
     /// separate from `Destroyed` so a summon in between can never race a
@@ -29,6 +32,7 @@ pub enum Event {
     Summon,
     Hide,
     Threshold,
+    Minimize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +48,7 @@ pub enum Action {
 
 /// The whole weight design is this function. It is pure so it can be tested
 /// without a WebView, and it is the only place that changes phase.
-pub fn decide(phase: Phase, event: Event, keep_ready: bool) -> (Phase, Vec<Action>) {
+pub fn decide(phase: Phase, event: Event, destroy_enabled: bool) -> (Phase, Vec<Action>) {
     use Action::*;
     use Event::*;
     use Phase::*;
@@ -55,13 +59,21 @@ pub fn decide(phase: Phase, event: Event, keep_ready: bool) -> (Phase, Vec<Actio
         // refuses to suspend a visible controller.
         (Visible, Hide) => (HiddenSuspended, vec![HideWindow, Suspend]),
         (Visible, Threshold) => (Visible, Vec::new()),
+        // Minimize is not hide: the window stays where the user left it, the
+        // taskbar button stays, and no destroy clock starts (B8).
+        (Visible, Minimize) => (Minimized, vec![Suspend]),
+        (Minimized, Minimize) => (Minimized, Vec::new()),
+        (Minimized, Summon) => (Visible, vec![Resume, Show, Focus]),
+        (Minimized, Hide) => (HiddenSuspended, vec![HideWindow, Suspend]),
+        (Minimized, Threshold) => (Minimized, Vec::new()),
+        (HiddenSuspended, Minimize) => (HiddenSuspended, Vec::new()),
         (HiddenSuspended, Summon) => (Visible, vec![Resume, Show, Focus]),
         (HiddenSuspended, Hide) => (HiddenSuspended, Vec::new()),
         (HiddenSuspended, Threshold) => {
-            if keep_ready {
-                (HiddenSuspended, Vec::new())
-            } else {
+            if destroy_enabled {
                 (Destroying, vec![Destroy])
+            } else {
+                (HiddenSuspended, Vec::new())
             }
         }
         // A summon while the destroy is in flight must not be lost. Recreate
@@ -70,9 +82,11 @@ pub fn decide(phase: Phase, event: Event, keep_ready: bool) -> (Phase, Vec<Actio
         (Destroying, Summon) => (Visible, vec![Recreate]),
         (Destroying, Hide) => (Destroying, Vec::new()),
         (Destroying, Threshold) => (Destroying, Vec::new()),
+        (Destroying, Minimize) => (Destroying, Vec::new()),
         (Destroyed, Summon) => (Visible, vec![Recreate]),
         (Destroyed, Hide) => (Destroyed, Vec::new()),
         (Destroyed, Threshold) => (Destroyed, Vec::new()),
+        (Destroyed, Minimize) => (Destroyed, Vec::new()),
     }
 }
 
@@ -90,6 +104,9 @@ pub struct AppCore {
     pub hidden_since: Mutex<Option<Instant>>,
     /// Set right before a deliberate window destroy so the close handler lets it through.
     pub destroy_allowed: AtomicBool,
+    /// A summon that arrived while a destroy was in flight. The close handler
+    /// rebuilds the window once the destroy has completed (B12).
+    pub summon_pending: AtomicBool,
 }
 
 impl AppCore {
@@ -118,17 +135,26 @@ impl AppCore {
         *self.phase.lock().expect("phase lock") = next;
     }
 
+    /// Puts the hidden clock back to now. A failed destroy uses this so the next
+    /// attempt waits another full threshold instead of firing on the next tick
+    /// (B11).
+    pub fn rearm_hidden(&self) {
+        *self.hidden_since.lock().expect("hidden lock") = Some(Instant::now());
+    }
+
     /// Runs one event through the state machine and returns the work to do.
     pub fn dispatch(&self, event: Event) -> Vec<Action> {
-        let keep_ready = self.config_snapshot().keep_ready;
+        let destroy_enabled = self.config_snapshot().destroy_enabled;
         let mut phase = self.phase.lock().expect("phase lock");
-        let (next, actions) = decide(*phase, event, keep_ready);
+        let (next, actions) = decide(*phase, event, destroy_enabled);
         *phase = next;
 
         let mut hidden_since = self.hidden_since.lock().expect("hidden lock");
         match event {
             Event::Hide => *hidden_since = Some(Instant::now()),
             Event::Summon => *hidden_since = None,
+            // Minimized is not hidden, so the clock stays where it is.
+            Event::Minimize => {}
             Event::Threshold => {
                 if next == Phase::Destroyed || next == Phase::Destroying {
                     *hidden_since = None;
@@ -159,17 +185,47 @@ mod tests {
     }
 
     #[test]
-    fn threshold_destroys_the_webview_when_keep_ready_is_off() {
-        let (phase, actions) = decide(Phase::HiddenSuspended, Event::Threshold, false);
+    fn threshold_destroys_the_webview_when_destroy_is_enabled() {
+        let (phase, actions) = decide(Phase::HiddenSuspended, Event::Threshold, true);
         assert_eq!(phase, Phase::Destroying);
         assert_eq!(actions, vec![Action::Destroy]);
     }
 
     #[test]
-    fn threshold_keeps_the_webview_when_keep_ready_is_on() {
-        let (phase, actions) = decide(Phase::HiddenSuspended, Event::Threshold, true);
+    fn threshold_never_destroys_when_destroy_is_disabled() {
+        let (phase, actions) = decide(Phase::HiddenSuspended, Event::Threshold, false);
         assert_eq!(phase, Phase::HiddenSuspended);
         assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn toggling_destroy_off_while_hidden_keeps_the_phase_and_state() {
+        // The window is hidden and suspended, then the owner unticks Enable
+        // destroy. The next threshold tick must not touch the phase, so the
+        // chat, the draft text and the attachment all stay where they were.
+        let (phase, actions) = decide(Phase::HiddenSuspended, Event::Threshold, false);
+        assert_eq!(phase, Phase::HiddenSuspended);
+        assert!(actions.is_empty());
+        // Ticking it again resumes the destroy without a fresh Hide.
+        let (phase, actions) = decide(phase, Event::Threshold, true);
+        assert_eq!(phase, Phase::Destroying);
+        assert_eq!(actions, vec![Action::Destroy]);
+    }
+
+    #[test]
+    fn toggling_destroy_while_destroyed_leaves_the_shell_destroyed() {
+        // Unchecked: no automatic destroy can fire from Destroyed either way.
+        for enabled in [false, true] {
+            let (phase, actions) = decide(Phase::Destroyed, Event::Threshold, enabled);
+            assert_eq!(phase, Phase::Destroyed);
+            assert!(actions.is_empty());
+        }
+        // And a summon recreates the window in both modes.
+        for enabled in [false, true] {
+            let (phase, actions) = decide(Phase::Destroyed, Event::Summon, enabled);
+            assert_eq!(phase, Phase::Visible);
+            assert_eq!(actions, vec![Action::Recreate]);
+        }
     }
 
     #[test]

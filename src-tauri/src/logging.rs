@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
+static LOGGER: OnceLock<&'static FileLogger> = OnceLock::new();
 
 pub const MAX_LOG_BYTES: u64 = 1_000_000;
 /// muse.log plus muse.1.log through muse.4.log.
@@ -13,31 +13,35 @@ pub const MAX_LOG_FILES: usize = 5;
 const LOG_NAME: &str = "muse.log";
 
 struct Sink {
+    dir: PathBuf,
     file: Option<File>,
     written: u64,
 }
 
 struct FileLogger {
-    dir: PathBuf,
     sink: Mutex<Sink>,
 }
 
-impl FileLogger {
-    fn open(&self) -> Sink {
-        let path = self.dir.join(LOG_NAME);
-        let written = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .ok();
-        Sink { file, written }
+fn open_sink(dir: &Path) -> Sink {
+    let path = dir.join(LOG_NAME);
+    let written = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok();
+    Sink {
+        dir: dir.to_path_buf(),
+        file,
+        written,
     }
+}
 
+impl FileLogger {
     fn rotate(&self, sink: &mut Sink) {
         sink.file = None;
-        rotate_files(&self.dir);
-        *sink = self.open();
+        rotate_files(&sink.dir);
+        *sink = open_sink(&sink.dir);
     }
 }
 
@@ -104,27 +108,43 @@ impl Log for FileLogger {
     }
 }
 
-/// Installs the one process wide logger. Called once, from setup.
+/// Installs the one process wide logger. Called once, from main, before any
+/// plugin or setup code runs. A second call re-points the sink at the given
+/// directory, which setup uses to move from the fallback location to the real
+/// per-user one; earlier lines stay where they were written.
 pub fn init(dir: &Path) {
     let _ = fs::create_dir_all(dir);
-    let _ = LOG_DIR.set(dir.to_path_buf());
-    let logger = FileLogger {
-        dir: dir.to_path_buf(),
-        sink: Mutex::new(Sink {
-            file: None,
-            written: 0,
-        }),
-    };
-    *logger.sink.lock().expect("log lock") = logger.open();
-    let logger: &'static FileLogger = Box::leak(Box::new(logger));
+    if let Some(logger) = LOGGER.get() {
+        // A second call moves the sink: main logs to a fallback directory until
+        // setup knows the per-user one.
+        let mut sink = logger.sink.lock().expect("log lock");
+        *sink = open_sink(dir);
+        return;
+    }
+    let logger: &'static FileLogger = Box::leak(Box::new(FileLogger {
+        sink: Mutex::new(open_sink(dir)),
+    }));
     if log::set_logger(logger).is_ok() {
         log::set_max_level(LevelFilter::Info);
+        let _ = LOGGER.set(logger);
     }
 }
 
 /// Where the rotating log files live, for the Send log report.
 pub fn log_directory() -> Option<PathBuf> {
-    LOG_DIR.get().cloned()
+    LOGGER
+        .get()
+        .and_then(|logger| logger.sink.lock().ok().map(|sink| sink.dir.clone()))
+}
+
+/// A log directory usable before Tauri's paths are up. It is the same per-user
+/// folder setup uses, computed from `LOCALAPPDATA` and the bundle identifier, so
+/// lines written before setup and lines written after it land in one file.
+pub fn default_log_dir() -> PathBuf {
+    match std::env::var_os("LOCALAPPDATA") {
+        Some(base) => PathBuf::from(base).join("com.samer.musewrapper").join("logs"),
+        None => std::env::temp_dir().join("muse-logs"),
+    }
 }
 
 /// The current UTC time as "YYYY-MM-DD HH:MM:SSZ", same shape as log lines.
