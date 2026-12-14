@@ -47,9 +47,14 @@ pub fn download_started() {
 pub fn download_finished() {
     // Saturating, so a finish without a start can never wrap the counter and
     // keep the threshold from ever running again.
-    let _ = IN_FLIGHT.try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
-        Some(count.saturating_sub(1))
-    });
+    let mut current = IN_FLIGHT.load(Ordering::SeqCst);
+    loop {
+        let next = current.saturating_sub(1);
+        match IN_FLIGHT.compare_exchange(current, next, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
 }
 
 pub fn downloads_in_flight() -> bool {
