@@ -2,6 +2,46 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.1.3] - audit fixes, and one migration correction
+
+The re-audit of 1.1.2 is worked through in this release. No new control; the
+only user visible change is that **Enable destroy** is now off for everyone after
+the upgrade, which is what 1.1.2 meant but did not deliver.
+
+- **Enable destroy is off for every install, upgraders included.** 1.1.1 wrote
+  Keep ready off into every config, and the 1.1.2 migration read that as "wants
+  destroy", so most upgraders ended up with destroy on and lost the state
+  preservation 1.1.2 promised. A one time migration now resets that converted
+  value to off and marks the config so a later tick is never reset again. Tick
+  **Enable destroy** yourself if you want the 7.4 MB shell and accept the risk to
+  an unsent draft.
+- Links that open a new window on facebook.com, meta.com or instagram.com now go
+  to your default browser like any other outside link, instead of replacing the
+  chat. Sign-in navigation inside Muse is unchanged, so the sign-in flow still
+  finishes in the window.
+- A summon that lands while a destroy is in flight now queues the window for a
+  rebuild instead of leaving the shell with no window.
+- A rebuilt window is shown or hidden where it was before the failure, waits for
+  the failed window to go away before it is created, and starts each window with
+  its own offline state.
+- Start with Windows is realigned after the tray is built, so the checkmark and
+  the startup log agree with Windows on first start.
+- A minimized window never saves its geometry or starts the destroy clock.
+- **A download in flight holds the destroy**, and the hold is logged once rather
+  than on every check.
+- A new window on muse.ai, and any non-web scheme such as `mailto:`, no longer
+  replaces the chat: the first opens in your browser like an outside link, the
+  second is dropped, so a mail link cannot take the window away from your draft.
+- The 1.1.2 changelog overstated one zoom fix: zoom steps do not skip a hidden
+  window. The line now says what the code does. The other 1.1.2 lines are
+  unchanged and backed by tests.
+- Docs and code comments corrected where they disagreed with the code: the
+  update check follows GitHub's redirect (the signature is the protection, not
+  redirect refusal), Muse also writes a registry key for its app identity and,
+  when ticked, an autostart Run entry, the issue form no longer claims paths are
+  never logged, and the top level docs describe destroy as depending on
+  **Enable destroy**.
+
 ## [1.1.2] - review fixes, and a switch for destroy
 
 The full code review of 1.1.1 is worked through in this release. Everything
@@ -24,8 +64,7 @@ below is a fix to behaviour that was already promised; the only new control is
   own allowlist, and any failed muse.ai navigation replaced the page; now it
   loads for a first load that really failed at the network, never over a working
   chat.
-- A minimized, hidden or rebuilt window no longer receives stray zoom changes.
-  AltGr characters (`Ctrl` plus `Alt` on Windows) are typed into the page again
+- AltGr characters (`Ctrl` plus `Alt` on Windows) are typed into the page again
   instead of being read as zoom shortcuts.
 - Start with Windows failures reset the checkmark to what Windows actually has,
   and the startup log line shows the new state rather than the old one.

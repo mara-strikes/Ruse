@@ -1,12 +1,12 @@
-# Testing Muse 1.1.2
+# Testing Muse 1.1.3
 
 This is the acceptance script. Anyone can run it on their own Windows machine:
 do the steps in order, write the result in the table at the end, and compare
 weight against the frozen bar below. It is written for a tester, not a developer:
 nothing here needs a command prompt except where it says so.
 
-Installer for this run: `Muse_1.1.2_x64-setup.exe`, attached to the GitHub
-release `v1.1.2`.
+Installer for this run: `Muse_1.1.3_x64-setup.exe`, attached to the GitHub
+release `v1.1.3`.
 
 ## Frozen v1 regression bar
 
@@ -23,7 +23,7 @@ them directly.
 | Visible, resting | 657.7 MB total working set | 780 MB | Task Manager, Details tab, add the Muse and every msedgewebview2 process, Working set column |
 | Hidden and suspended | 310.8 MB private total, 0% CPU | 400 MB, and CPU must read 0 | Same list, Private bytes column, wait 1 minute after hiding |
 | Destroyed, shell only | 7.4 MB | 25 MB | One Muse process left |
-| Summon from destroyed | 7 to 10 seconds, still signed in | 20 seconds | Ctrl+Alt+M with the threshold already elapsed |
+| Summon from destroyed | 7 to 10 seconds, still signed in | 20 seconds | Enable destroy ticked, Ctrl+Alt+M with the threshold already elapsed |
 | Hidden threshold | 30 minutes | must be 30 after any upgrade | `hidden_threshold_minutes` in the config file |
 
 Function that the bar also covers, all proven on 2026-12-11: sign-in inside the
@@ -51,6 +51,8 @@ together with that log line, not on its own (see Before you start).
 - 2026-12-11, 0.1.3: approved click-forwarding script, reserved download names,
   toast logging. Stage A gate passed; every bar above was measured on this build.
 - 1.0.0: Stage B. No behaviour proven at the gate may regress.
+- 1.1.3: re-audit closed. **Enable destroy** is off for every install, upgraders
+  included; the 12 residual machine tests above are the gate for this build.
 
 ## Owner machine tests for 1.1.2
 
@@ -62,17 +64,39 @@ one is a two minute check on this machine; write pass or fail next to the number
 | 1.1.2-A (B2, B3) | Delete the logs folder, start Muse | A fresh `muse.log` exists and starts with `Muse 1.1.2 starting`, before any setup line |
 | 1.1.2-B (B1) | Close the window to the tray once, then hide and show it five times, then restart | The "still running" toast appears once in total |
 | 1.1.2-C (B10) | Ctrl+click a muse.ai link in the page; then right click, Open in new window | The page you were on stays, and the browser opens the link |
-| 1.1.2-D (B12) | Set the threshold to 1 minute, hide the window, press Ctrl+Alt+M at 55 seconds | The window comes back and stays: it is not closed a second later |
+| 1.1.2-D (B12) | Tick **Enable destroy**, set the threshold to 1 minute, hide the window, press Ctrl+Alt+M at 55 seconds | The window comes back and stays: it is not closed a second later. The tighter version is 1.1.3-E |
 | 1.1.2-E (B20) | At a display scale above 100 percent, move the window to a corner, quit, start | The window returns to that corner, not the centre |
 | 1.1.2-F (B21) | Start Muse, then shut Windows down from the Start menu | Windows shuts down without waiting more than a few seconds |
 | 1.1.2-G (B22) | Click the tray icon while the window is visible but another app has focus | The window hides; clicking again brings it back |
 | 1.1.2-H (B24) | Restart Muse and click a github.com link within the first second of the page appearing | The browser opens the link |
-| 1.1.2-I (B23) | Start a large download, hide the window, wait past the threshold | The download finishes; the log says the threshold was held for the download |
+| 1.1.2-I (B23) | Tick **Enable destroy**, start a large download, hide the window, wait past the threshold | The download finishes; the log says the threshold was held for the download, once |
 | 1.1.2-J (B17) | Download a file whose name contains `:` and a control character | The saved name has neither, and no character renders differently from its bytes |
+
+## Owner machine tests for 1.1.3
+
+Run these after the steps. Each is two minutes; write pass or fail next to the
+number. A unit test cannot prove any of them, and the numbers in brackets are
+the audit items they close.
+
+| Check | How | Expected |
+| --- | --- | --- |
+| 1.1.3-A (migration) | On the 1.1.1 or 1.1.2 install you already have, open the config file before and after updating, and look at `destroy_enabled` | Before: `true`. After: `false`. `destroy_default_applied` is `true`, and **Enable destroy** in the tray is unticked |
+| 1.1.3-B (migration, tick kept) | After A, tick **Enable destroy**, quit, start again, and read the config | `destroy_enabled` is still `true`: the one time reset did not run twice |
+| 1.1.3-C (fresh install) | Install 1.1.3 on a machine that never ran Muse, then read the config | `destroy_enabled` is `false`, and the tray shows **Enable destroy** unticked |
+| 1.1.3-D (B10 remainder) | Start a draft in a chat, then click an `instagram.com` or `facebook.com` link that opens a new window | The browser opens the link, the chat and the draft stay, and the window shows no partner page |
+| 1.1.3-E (B12 race) | **Enable destroy** on and a 1 minute threshold. Watch the log for `destroying the webview`, then press `Ctrl+Alt+M` in that same second. Repeat about 20 times | Every time, a window comes back and stays; none of the attempts leaves you with only the tray icon |
+| 1.1.3-F (N2, B12 unreachable) | While Muse is hidden and destroy is on, end `msedgewebview2.exe` in Task Manager, then wait | No window pops up on its own. Summoning it afterwards brings back a window where you left it |
+| 1.1.3-G (N3) | Hide the window, end `msedgewebview2.exe`, then press `Ctrl+Alt+M` once | Exactly one window appears, not a flash of a window plus another |
+| 1.1.3-H (N6) | Minimize, quit from the tray, start Muse again | The size and position are the ones from before the minimize. The log does not say `saved geometry` while minimized |
+| 1.1.3-I (N8) | Start a large download, then **Destroy now**, then hide the window past the threshold | The log says the download held the destroy once, not once a minute. After the download ends, the destroy runs |
+| 1.1.3-J (B20) | Window on a secondary monitor at a different display scale, quit, start | It returns to that monitor, not the primary one |
+| 1.1.3-K (N4) | With **Start with Windows** off, start Muse and read the log | One `start with windows` line that matches the tick state in the tray; the checkmark does not flip on its own |
+| 1.1.3-L (DN3, destroy off) | With **Enable destroy** off, hide the window and wait past the threshold, then summon it | The page is still there, unsuspended, and no destroy line is in the log |
+| 1.1.3-N (weight) | With **Enable destroy** ticked, re-measure visible, suspended and destroyed, as in the bar | Within the bar limits. Write your figures in the table |
 
 ## Before you start
 
-1. Install `Muse_1.1.2_x64-setup.exe`. If Windows shows the blue SmartScreen
+1. Install `Muse_1.1.3_x64-setup.exe`. If Windows shows the blue SmartScreen
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
 2. Turn notifications on: **Settings**, **System**, **Notifications**. Find
@@ -142,12 +166,15 @@ owns a combination, Muse logs the fallback it took and the hotkey still works.
 
 ### 8. Hide, suspend, destroy, summon
 
-Hide the window and leave the machine alone for 31 minutes (or set
+Tick **Enable destroy** in the tray first: this step destroys the page at the
+threshold, and with the switch off (the default) nothing is destroyed. Hide the
+window and leave the machine alone for 31 minutes (or set
 `hidden_threshold_minutes` to 1, restart Muse, and wait 2 minutes, then set it
 back to 30). Within a minute of hiding, weight drops to the suspended figures.
 At the threshold the webview is destroyed: weight drops to the shell figure and
 the log says the webview was destroyed. Press `Ctrl+Alt+M`: the window returns in
-7 to 10 seconds, still signed in.
+7 to 10 seconds, still signed in. With the switch off, the suspended figures hold
+and no destroy line appears, whenever you wait.
 
 ### 9. Enable destroy, both modes
 
@@ -162,6 +189,9 @@ switch is off.
   the attachment are exactly as left, and the page did not reload.
 - Tick **Enable destroy**. Then hide the window and wait again: at the threshold
   the webview is destroyed and weight falls to the shell figure.
+- Tick **Enable destroy** while the window is already hidden and past the
+  threshold: the destroy runs within 15 seconds, without a restart. The log says
+  the switch turned it on and the destroy line follows.
 - Untick it while the window is hidden and past the threshold: nothing more is
   destroyed, and a summon brings the same page back.
 - Destroy the window (threshold or **Destroy now**), then untick and tick
@@ -293,8 +323,9 @@ one's sake.
 
 Pick 150 percent from the tray **Zoom** menu: the page grows at once and the
 checkmark moves to that item. Click into a text field and type; the page still
-takes input. Hide the window, wait past the destroy threshold (step 8), then press
-`Ctrl+Alt+M`: the window comes back at 150 percent, not at 100. Inside the
+takes input. With **Enable destroy** ticked, hide the window, wait past the
+destroy threshold (step 8), then press `Ctrl+Alt+M`: the window comes back at
+150 percent, not at 100. Inside the
 window, `Ctrl+=` steps up to 175 percent, `Ctrl+-` steps back to 150 and `Ctrl+0`
 returns to 100. The ladder ends at 250 percent: pick 250 and `Ctrl+=` holds
 there. The log holds one `zoom` line per change. Quit, start Muse again:

@@ -1,5 +1,6 @@
-# ML AI harness state, never committed
-/.mlai/
+# ML AI harness state, never committed, except the conventions file the team shares
+/.mlai/*
+!/.mlai/CONVENTIONS.md
 
 # Rust and Tauri build output
 /target/

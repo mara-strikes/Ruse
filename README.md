@@ -16,8 +16,10 @@ What that means in practice:
   runtime that Windows already ships, so there is no bundled Chromium and no
   second browser to update.
 - **Light when hidden.** Hide the window and the page is suspended like a
-  sleeping tab. Past the threshold the WebView is destroyed completely and only a
-  small Rust shell and the tray icon remain. Summoning brings it back signed in.
+  sleeping tab. Past the threshold, with **Enable destroy** ticked, the WebView is
+  destroyed completely and only a small Rust shell and the tray icon remain.
+  Summoning brings it back signed in. Left unticked, the default, nothing is
+  destroyed and the page keeps your chat, draft and attachment.
 - **Your session stays on your machine.** You sign in on muse.ai itself, inside
   the window. The app never sees the password and keeps no account of its own.
   The WebView2 profile in your AppData holds the muse.ai session cookie, exactly
@@ -115,7 +117,9 @@ differ with the page you have open and the machine you run it on.
 the shell cannot tell whether a voice recording is running, an upload is in
 flight or a draft is unsent, because detecting that would need page injection,
 which this project does not do. Ticking it means a hidden window may be destroyed
-at the threshold and that work is lost. With **Enable destroy** unticked (the
+at the threshold and that work is lost. The switch is read every 15 seconds, so
+ticking it while the window is already hidden and past the threshold destroys
+within 15 seconds, without a restart; unticking it stops the next destroy. With **Enable destroy** unticked (the
 default) the WebView is never destroyed automatically, the chat, the draft text
 and the attachment stay exactly where they were, and the weight stays at the
 hidden and suspended level instead of falling to the 7.4 MB shell. That is the
@@ -124,9 +128,12 @@ Minimizing still suspends the page in both modes, and restoring it is instant.
 
 **Destroy now** in the tray menu does the same thing on demand. It is greyed out
 and unclickable while **Enable destroy** is unticked. **Enable destroy** is the
-only switch; the 1.1.x **Keep ready** toggle is gone, and an install that had it
-on is migrated to destroy off, so nothing starts destroying a draft that used to
-be kept.
+only switch; the 1.1.x **Keep ready** toggle is gone. 1.1.1 wrote Keep ready off
+into every config, so 1.1.2's migration read that as "wants destroy" and turned
+destroy on for most upgraders. 1.1.3 resets it once, for new installs and for
+upgraders alike: after this update **Enable destroy** is off whatever your config
+said before, and a tick you make afterwards is kept. To get the 7.4 MB shell, tick
+it yourself.
 
 ## Tray menu
 
@@ -272,14 +279,19 @@ config and the logs together.
 
 Anything outside muse.ai and the Meta sign-in hosts opens in your default
 browser instead of inside the window, once per click even when the page opens it
-through a new window or a plain link. Muse registers one small script on the page
-that forwards an outside click to the browser when the site's own script would
-otherwise swallow it; it reads no page content, changes nothing on the page and
-sends nothing except that one `window.open` call. The window itself allows
-muse.ai, facebook.com, meta.com and instagram.com and their subdomains, so
-account sign-in finishes inside Muse. Every external request and blocked
-navigation is logged by origin only (scheme and host, never the path), so the
-allowlist can be completed from evidence if a flow ever needs one more host.
+through a new window or a plain link. A link that opens a new window on the
+sign-in hosts themselves (facebook.com, meta.com, instagram.com) also goes to
+your browser, so a partner page never replaces the chat you have open. Sign-in
+navigation inside the window is unchanged and still finishes in Muse. Muse
+registers one small script on the page that forwards an outside click to the
+browser when the site's own script would otherwise swallow it; it reads no page
+content, changes nothing on the page and sends nothing except that one
+`window.open` call. The window itself allows muse.ai, facebook.com, meta.com and
+instagram.com and their subdomains. A new window on muse.ai itself, and any
+non-web scheme such as `mailto:`, does not replace the chat either: the first goes
+to your browser, the second is dropped. Every external request and blocked navigation
+is logged by origin only (scheme and host, never the path), so the allowlist can
+be completed from evidence if a flow ever needs one more host.
 
 The click forwarding script is a deliberate, approved exception to this
 project's no-injection rule. The rule stands everywhere else: no other script is
@@ -340,11 +352,11 @@ installer to a GitHub release with the matching changelog section.
 
 Pinned versions: Tauri 2.13.0, tauri-build 2.8.0, Tauri CLI 2.13.0, the official
 plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0, opener
-2.7.3, webview2-com 0.39.1 and windows 0.62.2 (the versions Tauri 2.13.0 itself
-resolves; autostart 2.7.0 needs tauri ^2.12), plus notify-rust 4 for toasts and
-winreg 0.52 to read the app identity key. Toasts do not go through a Tauri
-notification plugin: its Windows backend discards the result of the call, so a
-refused toast still looked sent. The build steps and the rules a change must
+2.7.3, updater 2.14.1, webview2-com 0.39.1 and windows 0.62.2 (the versions Tauri
+2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12), plus notify-rust 4 for
+toasts and winreg 0.52 to read the app identity key. Toasts do not go through a
+Tauri notification plugin: its Windows backend discards the result of the call, so
+a refused toast still looked sent. The build steps and the rules a change must
 follow are in `AGENTS.md`.
 
 ## Licence

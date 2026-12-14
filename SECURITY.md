@@ -44,10 +44,18 @@ is useful, but read it first and remove anything personal.
   Muse.
 - Updates are only installed when the signature on the installer matches the
   public key compiled into the app (`plugins.updater.pubkey` in
-  `src-tauri/tauri.conf.json`). A tampered manifest, a tampered installer or a
-  redirect to another host is refused before anything runs. The private key
-  exists only as a GitHub Actions secret and is never written into the repository
-  or the installer.
+  `src-tauri/tauri.conf.json`). A tampered manifest or a tampered installer is
+  refused before anything runs. The manifest URL is a GitHub release asset, so
+  the request does follow GitHub's redirect to its download host; the signature,
+  not a redirect check, is what protects the update. The private key exists only
+  as a GitHub Actions secret and is never written into the repository or the
+  installer.
 - The only local data is the WebView2 profile (your muse.ai session), the config
   file, the log and any support zip you ask for, all under
-  `%LOCALAPPDATA%\com.samer.musewrapper`.
+  `%LOCALAPPDATA%\com.samer.musewrapper`. Outside that folder Muse writes two
+  things: its app identity key under
+  `HKCU\Software\Classes\AppUserModelId\com.samer.musewrapper`, which Windows
+  needs before it will show a notification from an unsigned per-user install, and
+  when **Start with Windows** is ticked, a `Run` entry under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Untick the option and the
+  `Run` entry is removed.
