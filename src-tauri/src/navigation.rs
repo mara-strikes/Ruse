@@ -218,14 +218,6 @@ mod new_window_tests {
         }
     }
 
-    #[test]
-    fn a_muse_link_in_a_new_window_keeps_the_current_page() {
-        // Covered by a_new_window_never_replaces_the_chat through the full
-        // handler decision; this stays as the direct read of the rule.
-        assert!(new_window_opens_in_browser(&parse(
-            "https://muse.ai/watch/abc"
-        )));
-    }
 
     #[test]
     fn a_partner_link_clicked_in_a_chat_leaves_for_the_browser() {

@@ -218,19 +218,8 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "send-log" => report::save_support_log(app),
-        "destroy-now" => {
-            let core = app.state::<AppCore>();
-            if destroy_now_allowed(
-                core.config_snapshot().destroy_enabled,
-                core.destroy_in_flight(),
-            ) {
-                windowing::destroy_now(app);
-            } else if !core.config_snapshot().destroy_enabled {
-                log::info!("destroy now ignored: destroy is disabled");
-            } else {
-                log::info!("destroy now ignored: a destroy is already closing the window");
-            }
-        }
+        // The gate lives in `windowing::destroy_now` (AppCore::destroy_now_refusal).
+        "destroy-now" => windowing::destroy_now(app),
         "destroy-enabled" => {
             let core = app.state::<AppCore>();
             let wanted = !core.config_snapshot().destroy_enabled;
@@ -339,31 +328,5 @@ pub fn sync_destroy_items(app: &AppHandle, enabled: bool) {
         if let Ok(item) = handles.destroy_now.lock() {
             let _ = item.set_enabled(enabled);
         }
-    }
-}
-
-/// Destroy now runs only while Enable destroy is ticked. The menu item is greyed
-/// out as well, so this covers a click that lands while it is disabled.
-/// Destroy now answers to two things, not one: Enable destroy has to be on, and
-/// no destroy may already be running. The second half is 1.1.4: a click that
-/// lands while a destroy is in flight used to start a second one on a window
-/// that was already closing.
-pub fn destroy_now_allowed(destroy_enabled: bool, destroy_in_flight: bool) -> bool {
-    destroy_enabled && !destroy_in_flight
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn destroy_now_is_refused_while_off_or_while_a_destroy_is_already_running() {
-        // Off: the item is greyed, a click must do nothing. On: it goes through.
-        assert!(!destroy_now_allowed(false, false));
-        assert!(destroy_now_allowed(true, false));
-        // In flight: a second click must not start a second close on a window
-        // that is already going away (M1, 1.1.4).
-        assert!(!destroy_now_allowed(true, true));
-        assert!(!destroy_now_allowed(false, true));
     }
 }

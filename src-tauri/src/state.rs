@@ -236,6 +236,19 @@ impl AppCore {
         self.destroy_allowed.store(false, Ordering::SeqCst);
     }
 
+    /// Why Destroy now must not run, or `None` when it may. Enable destroy has
+    /// to be on, and no destroy may already be closing the window (M1, 1.1.4).
+    /// This is the one gate the tray and `windowing::destroy_now` both use.
+    pub fn destroy_now_refusal(&self) -> Option<&'static str> {
+        if !self.config_snapshot().destroy_enabled {
+            return Some("destroy is disabled");
+        }
+        if self.destroy_in_flight() {
+            return Some("a destroy is already closing the window");
+        }
+        None
+    }
+
     /// Moves the phase to Destroying and raises `destroy_allowed` as one step,
     /// so a summon that reads the phase cannot miss the close that follows
     /// (B12, M1).
@@ -443,6 +456,18 @@ mod tests {
             rebuild_target: Mutex::new(None),
             rebuild_pending: AtomicBool::new(false),
         }
+    }
+
+    #[test]
+    fn destroy_now_is_refused_while_off_or_while_a_destroy_is_closing() {
+        let core = core_for_urls();
+        assert_eq!(core.destroy_now_refusal(), Some("destroy is disabled"));
+        core.config.lock().expect("config lock").destroy_enabled = true;
+        assert_eq!(core.destroy_now_refusal(), None);
+        core.begin_destroy();
+        assert_eq!(core.destroy_now_refusal(), Some("a destroy is already closing the window"));
+        core.clear_destroy_allowed();
+        assert_eq!(core.destroy_now_refusal(), None);
     }
 
     #[test]

@@ -498,8 +498,8 @@ fn destroy_window(app: &AppHandle) {
 /// again here, so a stale menu cannot destroy a protected window.
 pub fn destroy_now(app: &AppHandle) {
     let core = app.state::<AppCore>();
-    if !core.config_snapshot().destroy_enabled {
-        log::info!("destroy now ignored: destroy is disabled");
+    if let Some(reason) = core.destroy_now_refusal() {
+        log::info!("destroy now ignored: {reason}");
         return;
     }
     save_window_state(app);
