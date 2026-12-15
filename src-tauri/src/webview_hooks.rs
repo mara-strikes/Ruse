@@ -517,6 +517,9 @@ fn watch_download(
 ) {
     let app = app.clone();
     let name = name.to_string();
+    // The handler owns the target it is given, so the failed-registration
+    // branch below releases its own copy (N8, 1.1.4).
+    let reserved = target.clone();
     let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
         let Some(operation) = sender else {
             // The event fired, so this download is over either way. Without the
@@ -560,10 +563,9 @@ fn watch_download(
     let mut token = 0i64;
     if let Err(error) = unsafe { operation.add_StateChanged(&handler, &mut token) } {
         // Nothing can report this download's end, so it must not hold the
-        // window alive or keep its name reserved (N8, 1.1.4). The handler owns
-        // the target it was given, so the release here works on a copy.
+        // window alive or keep its name reserved (N8, 1.1.4).
         log::warn!("download state handler not installed: {error}");
-        release(&target.clone());
+        release(&reserved);
         crate::downloads::download_finished();
     }
 }
