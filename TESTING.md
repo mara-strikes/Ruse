@@ -55,9 +55,13 @@ together with that log line, not on its own (see Before you start).
   included.
 - 1.1.4: re-audit of 1.1.3 closed. Partner links inside a chat leave through
   clicks as well as new windows; a crash rebuild returns to the last muse.ai
-  page, not the home page; a rebuilt window is suspended as soon as it has
-  loaded, minimized or hidden; the download hold and the destroy decision are
-  race hardened. The machine tests below are the gate for this build.
+  page, not the home page; a rebuilt hidden window is suspended as soon as it
+  has loaded; the download hold and the destroy decision are race hardened.
+- 1.1.5: stable base. The address is recorded on every change, so a crash
+  rebuild and a summon after a destroy return to the chat on screen; the
+  minimized rebuild gets the suspend retry; the reload dialog waits while Muse
+  is out of sight; summon races closed; the log keeps scheme and host only. The
+  1.1.5 machine tests below are the gate for this build.
 
 ## Owner machine tests for 1.1.2
 
@@ -66,7 +70,7 @@ one is a two minute check on this machine; write pass or fail next to the number
 
 | Check | How | Expected |
 | --- | --- | --- |
-| 1.1.2-A (B2, B3) | Delete the logs folder, start Muse | A fresh `muse.log` exists and starts with `Muse 1.1.2 starting`, before any setup line |
+| 1.1.2-A (B2, B3) | Delete the logs folder, start Muse | A fresh `muse.log` exists and starts with `Muse <version> starting` (`Muse 1.1.5 starting` for this build), before any setup line |
 | 1.1.2-B (B1) | Close the window to the tray once, then hide and show it five times, then restart | The "still running" toast appears once in total |
 | 1.1.2-C (B10) | Ctrl+click a muse.ai link in the page; then right click, Open in new window | The page you were on stays, and the browser opens the link |
 | 1.1.2-D (B12) | Tick **Enable destroy**, set the threshold to 1 minute, hide the window, press Ctrl+Alt+M at 55 seconds | The window comes back and stays: it is not closed a second later. The tighter version is 1.1.3-E |
@@ -85,9 +89,9 @@ the audit items they close.
 
 | Check | How | Expected |
 | --- | --- | --- |
-| 1.1.3-A (migration) | On the 1.1.1 or 1.1.2 install you already have, open the config file before and after updating, and look at `destroy_enabled` | Before: on a 1.1.1 install there is no `destroy_enabled`, only the retired `keep_ready`; on a 1.1.2 install it may be `true`, because 1.1.2's migration wrote it from `keep_ready`. After updating to 1.1.4: `destroy_enabled` is `false`, `destroy_default_applied` is `true`, and **Enable destroy** in the tray is unticked |
+| 1.1.3-A (migration) | On the 1.1.1 or 1.1.2 install you already have, open the config file before and after updating, and look at `destroy_enabled` | Before: on a 1.1.1 install there is no `destroy_enabled`, only the retired `keep_ready`; on a 1.1.2 install it may be `true`, because 1.1.2's migration wrote it from `keep_ready`. After updating to 1.1.5: `destroy_enabled` is `false`, `destroy_default_applied` is `true`, and **Enable destroy** in the tray is unticked |
 | 1.1.3-B (migration, tick kept) | After A, tick **Enable destroy**, quit, start again, and read the config | `destroy_enabled` is still `true`: the one time reset did not run twice |
-| 1.1.3-C (fresh install) | Install 1.1.3 on a machine that never ran Muse, then read the config | `destroy_enabled` is `false`, and the tray shows **Enable destroy** unticked |
+| 1.1.3-C (fresh install) | Install the current version (1.1.5) on a machine that never ran Muse, then read the config | `destroy_enabled` is `false`, and the tray shows **Enable destroy** unticked |
 | 1.1.3-D (B10 remainder) | Start a draft in a chat, then click an `instagram.com` or `facebook.com` link that opens a new window | The browser opens the link, the chat and the draft stay, and the window shows no partner page |
 | 1.1.3-E (B12 race) | **Enable destroy** on and a 1 minute threshold. Watch the log for `destroying the webview`, then press `Ctrl+Alt+M` in that same second. Repeat about 20 times | Every time, a window comes back and stays; none of the attempts leaves you with only the tray icon |
 | 1.1.3-F (N2, B12 unreachable) | While Muse is hidden and destroy is on, end the `msedgewebview2.exe` **browser process** (the one using the most memory; a renderer child only produces the crash dialog) in Task Manager, then wait | No window pops up on its own. Summoning afterwards brings back the last muse.ai page it had finished loading, not the home page. If the crash lands before the first page finishes loading, the rebuild starts at the home page; that is the documented fallback |
@@ -103,12 +107,28 @@ the audit items they close.
 
 | Check | How | Expected |
 | --- | --- | --- |
-| 1.1.4-A (N2) | Open a specific chat, let it finish loading, hide the window, end the `msedgewebview2.exe` browser process, then summon | The window comes back on that chat, not the home page, and never takes focus while still hidden. If the crash lands before the first page finishes loading, the rebuild starts on the home page; that is the documented fallback |
+| 1.1.4-A (N2) | Open a specific chat from the chat list (a move inside the page, no full reload, is fine since 1.1.5), hide the window, end the `msedgewebview2.exe` browser process, then summon | The window comes back on that chat, not the home page, and never takes focus while still hidden. If the crash lands before the first page finishes loading, the rebuild starts on the home page; that is the documented fallback |
 | 1.1.4-B (M3) | Minimize the window, end the browser process, wait | The rebuilt window stays minimized and never jumps to the foreground |
 | 1.1.4-C (M4) | While hidden, end the browser process before the page has finished loading, then summon | The rebuilt window is suspended on the first load; the log shows the suspend for a page that had not finished loading |
 | 1.1.4-D (B10 remainder) | Start a draft in a chat, then click a plain `facebook.com` or `instagram.com` link in the chat body (no new window) | The default browser opens it, the chat and the draft stay, and the log names the host |
-| 1.1.4-E (M8) | In the page's DevTools console, run `window.open('https://github.com/')` programmatically | The log line reads `new window requested origin=github.com user_initiated=false`. 1.1.4 only records the flag; whether to ignore gesture-less opens is decided from this test before any behaviour change |
+| 1.1.4-E (M8) | In the page's DevTools console, run `window.open('https://github.com/')` programmatically | The log line reads `new window requested origin=https://github.com user_initiated=false`. 1.1.4 only records the flag; whether to ignore gesture-less opens is decided from this test before any behaviour change |
 | 1.1.4-F (B20, mixed scales) | With the 1.1.3-J setup, move the window between monitors of different scales, quit, start | The window returns to its last position on the right monitor at every scale; nothing recentres |
+
+## Owner machine tests for 1.1.5
+
+| Check | How | Expected |
+| --- | --- | --- |
+| 1.1.5-A (P1) | With **Enable destroy** ticked, open a side chat from the list, **Destroy now**, then summon | The window comes back on that side chat, not the main page |
+| 1.1.5-B (P1, crash) | Open a side chat, hide, end the `msedgewebview2.exe` browser process, summon | Back on that side chat; no focus was taken while hidden. The draft is lost, as documented |
+| 1.1.5-C (P7) | Hide Muse, end a renderer process, wait, then summon | No dialog appears while hidden; the reload question appears after the summon |
+| 1.1.5-D (P4) | Minimize, end the browser process before the page loads, wait | The log shows the suspend retry for the minimized rebuild |
+| 1.1.5-E (P10) | Use Muse for a while, open chats and a link, then read `muse.log` | No line contains a URL path, only scheme and host |
+
+### Excluded by the owner (accepted limits, untested)
+
+- Windows shutdown with Muse in the tray.
+- The offline page on real network loss (section 12 below is kept for reference but is not part of the gate).
+- The hotkey on an AltGr keyboard layout.
 
 ## Before you start
 
@@ -251,7 +271,7 @@ and maximised state come back. Then maximise, quit, and change the screen
 resolution to something smaller, or unplug the second screen; Muse opens fully
 on a visible screen instead of off the edge.
 
-### 12. Offline page
+### 12. Offline page (untested, accepted limit since 1.1.5)
 
 Disable the network adapter, quit and start Muse. You get the offline page with
 a **Retry** button, not a blank window. Re-enable the network and press

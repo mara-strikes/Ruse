@@ -2,6 +2,33 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.1.5] - stable base
+
+No new control. This release closes the 1.1.4 re-audit and is the base the
+beta branch starts from.
+
+- **Enable destroy stays off by default, upgraders included.** Nothing in this
+  release turns it on. With it off, Muse keeps the page, the chat, the draft and
+  any attachment while it sits in the tray. Tick it only if you want the 7.4 MB
+  tray shell instead of a suspended page; a summon after a destroy then reloads
+  the last chat, and the draft is gone.
+- A crash rebuild, and a summon after a destroy, go back to the chat on screen.
+  Muse now records the address on every change, including moves between chats
+  that never reload the page. Only https muse.ai addresses are kept.
+- A crash rebuild never takes focus while hidden, minimized, or on screen but
+  behind another window. A browser crash still loses the draft; see Known
+  limits in `README.md`.
+- A page that fails while Muse is in the tray no longer raises a dialog over
+  your work. The reload question waits for the next time you open Muse.
+- A minimized rebuild gets the same suspend retry as a hidden one.
+- A summon pressed during a crash rebuild is no longer lost, and a destroy
+  that fails to close the window no longer leaves a summon behind.
+- The log keeps only the scheme and host of any address, from Muse or from a
+  library, so chat and video paths never reach `muse.log`.
+- Docs corrected to match the code: the click script's scope, the update
+  manifest wording, the destroy marker default and its reset after a
+  downgrade, and stale test steps.
+
 ## [1.1.4] - re-audit of 1.1.3 closed
 
 No new control. The remaining findings from the re-audit are fixed, with unit
@@ -10,14 +37,16 @@ tests on the pure decision logic and machine tests listed in `TESTING.md`.
 - Partner links inside a chat leave through clicks as well as new windows: a
   plain `facebook.com`, `meta.com` or `instagram.com` link in the chat body
   opens in your default browser, and the chat, the draft and any attachment
-  stay in the window. The click script is unchanged in scope: it forwards
-  outside anchors, reads no page content and changes no DOM.
+  stay in the window. The click script now runs on muse.ai documents only and
+  forwards every anchor to a host outside muse.ai; it reads no page content and
+  changes no DOM.
 - A crash rebuild goes back to the last muse.ai page the window had finished
   loading, not the home page, and never takes focus while still hidden. If the
   crash lands before the first page finishes loading, the rebuild starts on the
   home page; the window never saw a page to go back to.
-- A rebuilt window is suspended as soon as its page has loaded, minimized or
-  hidden, so a page that never finished loading cannot stay awake.
+- A rebuilt hidden window is suspended again once its page has loaded, so a
+  page that never finished loading cannot stay awake (minimized followed in
+  1.1.5).
 - A destroy that is waiting for a download is no longer raced by a failing
   window: the decision is made under the same lock as the phase, and
   **Destroy now** clears the wait so the next hidden period destroys on time.

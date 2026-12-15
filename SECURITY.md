@@ -36,17 +36,20 @@ is useful, but read it first and remove anything personal.
   permission kind, including geolocation and clipboard reads, is denied explicitly
   rather than left at the WebView2 default.
 - The one script this project adds does one thing: a capture-phase click listener
-  that forwards an off-allowlist link click to your default browser with
-  `window.open`. It reads no page content, changes no DOM and sends nothing else.
-  Its host list is generated from the same Rust constant the navigation check
-  uses, and a test fails if the two ever disagree. Tauri itself injects its own
+  that, on muse.ai documents only, forwards a click on an http(s) link to any
+  host outside muse.ai to your default browser with `window.open`. It reads no
+  page content, changes no DOM and sends nothing else. Its host list is
+  generated from the Rust constant `MUSE_HOSTS`; the navigation check uses
+  `ALLOWED_HOSTS`. A test checks the Rust mirror of the click rule, not the
+  JavaScript itself. Tauri itself injects its own
   bootstrap into every WebView2 it creates; that code belongs to Tauri, not to
   Muse.
 - Updates are only installed when the signature on the installer matches the
   public key compiled into the app (`plugins.updater.pubkey` in
   `src-tauri/tauri.conf.json`). A tampered installer is refused before anything
   runs. The update manifest itself is not signed: tampering with it can only
-  make the app fetch a different file, which the signature check then refuses.
+  point the app at a file signed with the project key, which may be an older
+  release.
   The manifest URL is a GitHub release asset, so
   the request does follow GitHub's redirect to its download host; the signature,
   not a redirect check, is what protects the update. The private key exists only

@@ -32,15 +32,25 @@ muse.ai or Meta, and nothing here may suggest otherwise.
 - Edit source files with exact text replacement. Do not rewrite them with
   one-line scripts that corrupt quotes or braces.
 - The click forwarding script in `src-tauri/src/webview_hooks.rs` is the only
-  script this project injects into the page, and it exists for one job: sending
-  an off-allowlist link click to the default browser. Do not widen it, do not add
-  a second script, and do not give the page a native API.
+  script this project injects into the page. Its exact scope, approved by the
+  owner on 2026-12-11 and extended to partner hosts on 2026-12-15: it acts only
+  on a document whose host is muse.ai or a muse.ai subdomain, and only on a
+  plain left click on an `http` or `https` anchor whose target host is not
+  muse.ai. Such a click, partner hosts (facebook.com, meta.com, instagram.com)
+  included, is passed to `window.open`, which the shell sends to the default
+  browser. It leaves muse.ai anchors, same-page anchors, other schemes and
+  clicks without an anchor alone, does nothing on any non-muse.ai document
+  (so partner pages keep their own link handling), reads no page content,
+  writes nothing to the DOM, sends nothing anywhere else, and does nothing if
+  it runs twice. Its host list is `MUSE_HOSTS`. Do not widen it, do not add a
+  second script, and do not give the page a native API.
 - Keep the page untouched: it is muse.ai in the system WebView2 runtime.
 
 ## Releases
 
-- The version appears in three files and they must agree: `package.json`,
-  `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+- The version appears in four files and they must agree: `package.json`,
+  `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and the `muse-wrapper`
+  entry in `src-tauri/Cargo.lock`. The release workflow checks all four.
 - Every user facing change gets a `CHANGELOG.md` entry under its version.
 - A release is a `v<version>` tag push. The release workflow attaches
   `Muse_<version>_x64-setup.exe` to the GitHub release. Never upload a hand built

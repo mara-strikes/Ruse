@@ -190,7 +190,8 @@ manual checks still offer it.
 The installer signature is verified against a public key compiled into the app
 (`plugins.updater.pubkey` in `src-tauri/tauri.conf.json`), so a modified installer
 is refused. The update manifest itself is not signed: tampering with it can only
-make the app fetch a different file, which the signature check then refuses. The
+point the app at a file signed with the project key, which may be an older
+release. The
 update endpoint is
 `https://github.com/sameraskar/muse-windows-wrapper/releases/latest/download/latest.json`.
 
@@ -215,7 +216,7 @@ defaults instead of failing.
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `true` | Hardware acceleration. Off uses a separate profile, see below. |
 | `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready` and reset to off once during that migration, so the default is off for new installs and upgraders alike. |
-| `destroy_default_applied` | boolean | `false` | Set by Muse once the migration above has run. Deleting this key from the config resets `destroy_enabled` to off the next time Muse starts. |
+| `destroy_default_applied` | boolean | `true` on a fresh install, `false` when the key is missing | Set by Muse once the migration above has run. Deleting this key resets `destroy_enabled` to off the next time Muse starts; so does a downgrade to 1.1.2 and back, once. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
@@ -281,14 +282,21 @@ config and the logs together.
 
 ## External links
 
-Anything outside muse.ai and the Meta sign-in hosts opens in your default
-browser instead of inside the window, once per click even when the page opens it
-through a new window or a plain link. A link that opens a new window on the
-sign-in hosts themselves (facebook.com, meta.com, instagram.com) also goes to
-your browser, so a partner page never replaces the chat you have open. Sign-in
-navigation inside the window is unchanged and still finishes in Muse. Muse
-registers one small script on the page that forwards an outside click to the
-browser when the site's own script would otherwise swallow it; it reads no page
+On a muse.ai page, any link to another host opens in your default browser
+instead of inside the window, once per click, whether the page opens it through
+a new window or a plain link. That includes facebook.com, meta.com and
+instagram.com links in a chat, so a partner page never replaces the chat you
+have open. On a partner page itself, its links behave as that site handles
+them; an outside link there opens your browser through the new window path.
+Sign-in navigation inside the window is unchanged and still finishes in Muse.
+
+Sign-in (email, confirmation code and authenticator) runs entirely inside the
+window and depends on muse.ai's own flow. If muse.ai changes that flow to a
+host Muse does not allow, the blocked host is logged by origin and the allowlist
+needs one more entry.
+
+Muse registers one small script on muse.ai pages only that forwards an outside
+click to the browser when the site's own script would otherwise swallow it; it reads no page
 content, changes nothing on the page and sends nothing except that one
 `window.open` call. The window itself allows muse.ai, facebook.com, meta.com and
 instagram.com and their subdomains. A new window on muse.ai itself, and any
@@ -299,7 +307,8 @@ be completed from evidence if a flow ever needs one more host.
 
 The click forwarding script is a deliberate, approved exception to this
 project's no-injection rule. The rule stands everywhere else: no other script is
-registered, and the script has one job, forwarding an off-allowlist click.
+registered, and the script has one job, forwarding a click on a muse.ai page to
+a link outside muse.ai. `AGENTS.md` states its exact scope.
 
 ## Downloads
 
@@ -331,6 +340,14 @@ off and it is on by default. That dialog is the one report Windows cannot refuse
   window is destroyed at the threshold, which only happens with **Enable
   destroy** ticked. It is off by default and **Destroy now** is disabled while
   it is off.
+- A WebView2 crash loses the draft even with destroy off. A browser process
+  crash rebuilds the window on the last chat, without focus while hidden; a
+  renderer crash asks before reloading, and the reload loses the draft too.
+- A left click on the tray icon opens Muse whenever it is hidden, minimized or
+  closed to the tray. Only a window that is already on screen and not minimized
+  is hidden to the tray by the same click.
+- Untested, accepted: Windows shutdown with Muse in the tray, the offline page
+  on real network loss, and the hotkey on an AltGr keyboard layout.
 - Turning GPU acceleration off switches to a separate profile, so sign in once in
   that mode; turning it back on returns to the normal, still signed in profile.
   Muse warns with a toast the first time the GPU off profile is created.
