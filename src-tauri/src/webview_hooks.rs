@@ -28,7 +28,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
     ExecuteScriptCompletedHandler, NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
-    ProcessFailedEventHandler, StateChangedEventHandler,
+    ProcessFailedEventHandler, SourceChangedEventHandler, StateChangedEventHandler,
 };
 use windows::core::{Interface, BOOL, PCWSTR, PWSTR};
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -79,13 +79,67 @@ fn maybe_suspend_after_load(app: &AppHandle) {
     if !SUSPEND_ON_FIRST_LOAD.swap(false, Ordering::SeqCst) {
         return;
     }
-    if app.state::<AppCore>().phase_now() != Phase::HiddenSuspended {
+    if !suspend_retry_applies(app.state::<AppCore>().phase_now()) {
         return;
     }
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
-        log::info!("hidden rebuild loaded, suspending the page");
+        log::info!("rebuilt window loaded out of sight, suspending the page");
         crate::webview_windows::suspend(&window);
     }
+}
+
+/// The first-load suspend retry runs for a rebuild that landed hidden or
+/// minimized, and only while it is still there: a summon that landed during
+/// the load must not be frozen (M4, P4 in 1.1.5).
+pub fn suspend_retry_applies(phase: Phase) -> bool {
+    matches!(phase, Phase::HiddenSuspended | Phase::Minimized)
+}
+
+/// Set when a renderer failed while the window was hidden or minimized. The
+/// reload question waits for the next summon instead of raising a topmost
+/// dialog over whatever the user is doing (P7, 1.1.5).
+static RELOAD_OWED: AtomicBool = AtomicBool::new(false);
+
+/// The reload dialog is asked straight away only while the window is on
+/// screen (P7, 1.1.5).
+pub fn reload_dialog_now(phase: Phase) -> bool {
+    phase == Phase::Visible
+}
+
+/// Called on every summon: asks the reload question a failure out of sight
+/// left owing (P7, 1.1.5).
+pub fn offer_owed_reload(app: &AppHandle) {
+    if RELOAD_OWED.swap(false, Ordering::SeqCst) {
+        log::info!("asking about the reload that waited for this summon");
+        offer_reload(app);
+    }
+}
+
+fn offer_reload(app: &AppHandle) {
+    if CRASH_DIALOG_OPEN.swap(true, Ordering::SeqCst) {
+        log::info!("a crash dialog is already open");
+        return;
+    }
+    let failed_app = app.clone();
+    thread::spawn(move || {
+        let accepted = crate::dialogs::ask_reload();
+        CRASH_DIALOG_OPEN.store(false, Ordering::SeqCst);
+        if !accepted {
+            log::info!("the user kept the failed page as it is");
+            return;
+        }
+        let reload_app = failed_app.clone();
+        let queued = failed_app.run_on_main_thread(move || {
+            if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
+                if let Err(error) = window.reload() {
+                    log::warn!("could not reload after a process failure: {error}");
+                }
+            }
+        });
+        if let Err(error) = queued {
+            log::warn!("could not queue the reload: {error}");
+        }
+    });
 }
 
 /// Samer approved this one narrow exception to the no-injection rule on
@@ -206,7 +260,9 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
     // the offline page and its first load all over again (N5).
     OFFLINE_SHOWN.store(false, Ordering::SeqCst);
     MUSE_LOADED.store(false, Ordering::SeqCst);
+    RELOAD_OWED.store(false, Ordering::SeqCst);
     let hook_app = app.clone();
+    let source_app = app.clone();
     let nav_app = app.clone();
     let failed_app = app.clone();
     let download_app = app.clone();
@@ -329,6 +385,23 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
             log::warn!("navigation handler not installed: {error}");
         }
 
+        // P1, 1.1.5: muse.ai moves between chats inside the page, which fires
+        // no NavigationCompleted. SourceChanged fires on every address change,
+        // in-page ones included, so the crash and recreate target is the chat
+        // on screen. Same filter as before: https muse.ai only (P9).
+        let source_handler = SourceChangedEventHandler::create(Box::new(move |sender, _args| {
+            let Some(sender) = sender else { return Ok(()) };
+            let source = read_wide(|url| unsafe { sender.Source(url) }).unwrap_or_default();
+            if let Ok(url) = source.parse::<Url>() {
+                source_app.state::<AppCore>().record_muse_url(&url);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(error) = unsafe { core.add_SourceChanged(&source_handler, &mut token) } {
+            log::warn!("source changed handler not installed: {error}");
+        }
+
         // A dead renderer process leaves a blank window with no clue. The panic
         // hook covers the shell; this covers WebView2. Kinds 1 and 2 are the
         // renderer exits: one dialog, then a reload. Kind 0 is the whole browser
@@ -351,30 +424,12 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     }
                 }
                 crate::navigation::FailureResponse::OfferReload => {
-                    if CRASH_DIALOG_OPEN.swap(true, Ordering::SeqCst) {
-                        log::info!("a crash dialog is already open");
-                        return Ok(());
+                    if reload_dialog_now(failed_app.state::<AppCore>().phase_now()) {
+                        offer_reload(&failed_app);
+                    } else {
+                        RELOAD_OWED.store(true, Ordering::SeqCst);
+                        log::info!("the page failed out of sight, the reload waits for a summon");
                     }
-                    let failed_app = failed_app.clone();
-                    thread::spawn(move || {
-                        let accepted = crate::dialogs::ask_reload();
-                        CRASH_DIALOG_OPEN.store(false, Ordering::SeqCst);
-                        if !accepted {
-                            log::info!("the user kept the failed page as it is");
-                            return;
-                        }
-                        let reload_app = failed_app.clone();
-                        let queued = failed_app.run_on_main_thread(move || {
-                            if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
-                                if let Err(error) = window.reload() {
-                                    log::warn!("could not reload after a process failure: {error}");
-                                }
-                            }
-                        });
-                        if let Err(error) = queued {
-                            log::warn!("could not queue the reload: {error}");
-                        }
-                    });
                 }
             }
             Ok(())
@@ -726,5 +781,30 @@ mod tests {
         assert_eq!(cleaned_or_default("clip.mp4"), "clip.mp4");
         assert_eq!(cleaned_or_default("  ..  "), "download");
         assert_eq!(cleaned_or_default("a/b\\c:d"), "abcd");
+    }
+
+    #[test]
+    fn the_first_load_suspend_retry_covers_hidden_and_minimized_only() {
+        // P4: a minimized rebuild gets the same retry as a hidden one, and a
+        // summon that landed during the load is never frozen.
+        assert!(suspend_retry_applies(Phase::HiddenSuspended));
+        assert!(suspend_retry_applies(Phase::Minimized));
+        assert!(!suspend_retry_applies(Phase::Visible));
+        assert!(!suspend_retry_applies(Phase::Destroying));
+        assert!(!suspend_retry_applies(Phase::Destroyed));
+    }
+
+    #[test]
+    fn the_reload_dialog_waits_while_the_window_is_out_of_sight() {
+        // P7: no topmost dialog over other work while Muse is in the tray.
+        assert!(reload_dialog_now(Phase::Visible));
+        for phase in [
+            Phase::Minimized,
+            Phase::HiddenSuspended,
+            Phase::Destroying,
+            Phase::Destroyed,
+        ] {
+            assert!(!reload_dialog_now(phase), "{phase:?} defers the dialog");
+        }
     }
 }

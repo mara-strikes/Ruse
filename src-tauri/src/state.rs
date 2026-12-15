@@ -15,6 +15,14 @@ pub const START_URL: &str = "https://muse.ai";
 const MAX_RECORDED_URLS: usize = 20;
 static LAST_MUSE_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// A page a crash or destroy rebuild may go back to: https on a muse.ai host
+/// only. Checked when a url is recorded and again before the rebuild opens it
+/// (P9, 1.1.5).
+pub fn is_restorable_muse_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && crate::navigation::is_muse_host(url.host_str().unwrap_or_default())
+}
+
 /// Passed by the autostart entry so a launch from the registry is known to be
 /// an automatic one.
 pub const AUTOSTART_ARG: &str = "--autostart";
@@ -182,12 +190,13 @@ impl AppCore {
 
     /// The last muse.ai URL the webview settled on, kept so a crash rebuild can
     /// go back to the chat the user was reading instead of the home page (N2,
-    /// 1.1.4). Only completed muse.ai loads are recorded. If the shell never
+    /// 1.1.4). Every address change on an https muse.ai page is recorded,
+    /// in-page chat moves included (P1, P9, 1.1.5). If the shell never
     /// saw one, the list is empty and the rebuild starts at the home page:
     /// WebView2 does not hand its session history to the host, so there is
     /// nothing else to go on, and the README and TESTING say so plainly.
     pub fn record_muse_url(&self, url: &Url) {
-        if !crate::navigation::is_muse_host(url.host_str().unwrap_or_default()) {
+        if !is_restorable_muse_url(url) {
             return;
         }
         let uri = url.as_str().to_string();
@@ -464,6 +473,25 @@ mod tests {
         assert_eq!(
             AppCore::last_muse_url().as_deref(),
             Some("https://muse.ai/v/kept")
+        );
+    }
+
+    #[test]
+    fn a_plain_http_muse_page_is_never_recorded_or_restored() {
+        // P9: the rebuild only ever opens an https muse.ai page.
+        let _guard = url_log_guard();
+        let core = core_for_urls();
+        let plain = Url::parse("http://muse.ai/v/plain").unwrap();
+        assert!(!is_restorable_muse_url(&plain));
+        core.record_muse_url(&plain);
+        assert_eq!(AppCore::last_muse_url(), None);
+        let secure = Url::parse("https://muse.ai/v/secure").unwrap();
+        assert!(is_restorable_muse_url(&secure));
+        core.record_muse_url(&secure);
+        core.record_muse_url(&plain);
+        assert_eq!(
+            AppCore::last_muse_url().as_deref(),
+            Some("https://muse.ai/v/secure")
         );
     }
 

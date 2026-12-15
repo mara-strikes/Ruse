@@ -6,8 +6,9 @@
 //!
 //! The transport, the signature check and the installer come from
 //! tauri-plugin-updater. The endpoint is the latest GitHub release manifest and
-//! the public key is pinned in tauri.conf.json, so a tampered manifest or
-//! installer is refused.
+//! the public key is pinned in tauri.conf.json, so a tampered installer is
+//! refused. A tampered manifest can only point at a file signed with that key,
+//! which may be an older release.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};

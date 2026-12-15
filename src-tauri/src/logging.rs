@@ -209,12 +209,42 @@ pub fn redact(text: &str) -> String {
     out
 }
 
+/// P10, 1.1.5: any URL in any log line, a third-party crate's included, keeps
+/// only its scheme and host. A chat or video path never reaches `muse.log`.
+fn mask_url_path(word: &str) -> String {
+    let Some(scheme_end) = word.find("://") else {
+        return word.to_string();
+    };
+    let host_start = scheme_end + 3;
+    let rest = &word[host_start..];
+    match rest.find('/') {
+        Some(slash) => {
+            let after = &rest[slash + 1..];
+            let mut masked = String::from(&word[..host_start + slash]);
+            if after.is_empty() {
+                masked.push('/');
+            } else if after.starts_with('?') {
+                masked.push('/');
+                masked.push_str(after);
+            } else {
+                masked.push_str("/[path]");
+                if let Some(question) = after.find('?') {
+                    masked.push_str(&after[question..]);
+                }
+            }
+            masked
+        }
+        None => word.to_string(),
+    }
+}
+
 fn redact_word(word: &str) -> String {
     if word.is_empty() {
         return String::new();
     }
     let mut cleaned = mask_profile(word);
     cleaned = mask_query(&cleaned);
+    cleaned = mask_url_path(&cleaned);
     if looks_like_secret(&cleaned) || looks_like_email(&cleaned) {
         return "[redacted]".to_string();
     }
@@ -304,7 +334,8 @@ mod tests {
         assert!(!clean.contains("samer@example.com"));
         assert!(!clean.contains("ghp_0123456789abcdefghijklmnop"));
         assert!(clean.contains("C:\\Users\\<user>\\AppData"));
-        assert!(clean.contains("https://muse.ai/auth?[redacted]"));
+        assert!(clean.contains("https://muse.ai/[path]?[redacted]"));
+        assert!(!clean.contains("/auth"));
     }
 
     #[test]
@@ -313,8 +344,10 @@ mod tests {
         assert_eq!(redact(line), line);
         assert_eq!(
             redact("open https://muse.ai/library"),
-            "open https://muse.ai/library"
+            "open https://muse.ai/[path]"
         );
+        assert_eq!(redact("open https://muse.ai/"), "open https://muse.ai/");
+        assert_eq!(redact("open https://muse.ai"), "open https://muse.ai");
     }
 
     #[test]

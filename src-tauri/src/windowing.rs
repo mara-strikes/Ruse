@@ -180,7 +180,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // land on the home page.
     let start = AppCore::last_muse_url()
         .and_then(|text| text.parse::<Url>().ok())
-        .filter(|url| navigation::is_muse_host(url.host_str().unwrap_or_default()))
+        .filter(crate::state::is_restorable_muse_url)
         .unwrap_or_else(|| START_URL.parse().expect("the start url is valid"));
     if start.as_str() == START_URL {
         log::info!("no recorded muse.ai page, starting at the home page");
@@ -262,7 +262,13 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         RebuildTarget::Visible => {
             crate::webview_windows::resume(&window);
             window.show()?;
-            window.set_focus()?;
+            // P8, 1.1.5: a crash rebuild of a window that was on screen but not
+            // focused comes back without taking focus. A summon clears this.
+            if REBUILD_WITHOUT_FOCUS.swap(false, Ordering::SeqCst) {
+                log::info!("rebuilt on screen without taking focus");
+            } else {
+                window.set_focus()?;
+            }
             core.set_phase(Phase::Visible);
         }
         // Minimize before showing, so the restored window never flashes on screen
@@ -271,6 +277,8 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         RebuildTarget::Minimized => {
             window.minimize()?;
             window.show()?;
+            // P4, 1.1.5: the same first-load retry as a hidden rebuild.
+            crate::webview_hooks::arm_hidden_suspend();
             crate::webview_windows::suspend(&window);
             core.set_phase(Phase::Minimized);
         }
@@ -342,11 +350,29 @@ pub fn bounds_are_on_screen(x: i32, y: i32, screens: &[(i32, i32, u32, u32)]) ->
     })
 }
 
+/// Set by a crash rebuild of a visible window that did not have focus (P8).
+static REBUILD_WITHOUT_FOCUS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The target a rebuild really builds: the one captured at the crash, unless a
+/// summon landed while the rebuild waited and moved the phase to Visible (P5,
+/// 1.1.5).
+pub fn effective_rebuild_target(captured: RebuildTarget, phase: Phase) -> RebuildTarget {
+    if phase == Phase::Visible {
+        RebuildTarget::Visible
+    } else {
+        captured
+    }
+}
+
 pub fn summon(app: &AppHandle) {
+    REBUILD_WITHOUT_FOCUS.store(false, Ordering::SeqCst);
     let actions = app.state::<AppCore>().dispatch(Event::Summon);
     for action in actions {
         apply(app, action);
     }
+    // P7: a renderer failure out of sight asks its reload question now.
+    crate::webview_hooks::offer_owed_reload(app);
 }
 
 pub fn toggle_from_tray(app: &AppHandle) {
@@ -459,6 +485,12 @@ fn destroy_window(app: &AppHandle) {
         core.clear_destroy_allowed();
         core.set_phase(Phase::HiddenSuspended);
         core.rearm_hidden();
+        // P6, 1.1.5: a summon that waited for this destroy is still owed, and
+        // must not make a later destroy rebuild a window nobody asked for.
+        if core.summon_pending.swap(false, Ordering::SeqCst) {
+            log::info!("the destroy failed, showing the window the summon asked for");
+            summon(app);
+        }
     }
 }
 
@@ -493,6 +525,8 @@ pub fn rebuild_after_process_failure(app: &AppHandle) {
     core.rebuild_pending.store(false, Ordering::SeqCst);
     downloads::window_destroyed();
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        let unfocused = previous == Phase::Visible && !window.is_focused().unwrap_or(true);
+        REBUILD_WITHOUT_FOCUS.store(unfocused, Ordering::SeqCst);
         if let Err(error) = window.destroy() {
             // The failed window may take itself away; the rebuild waits for it
             // either way.
@@ -522,6 +556,8 @@ fn rebuild_window(app: &AppHandle, target: RebuildTarget) {
             }
             let creator = handle.clone();
             let queued = handle.run_on_main_thread(move || {
+                let phase = creator.state::<AppCore>().phase_now();
+                let target = effective_rebuild_target(target, phase);
                 if let Err(error) = create_window_in(&creator, target) {
                     log::error!("could not rebuild the window: {error}");
                     creator.state::<AppCore>().set_phase(Phase::Destroyed);
@@ -886,6 +922,25 @@ mod tests {
         assert_eq!(core.phase_now(), Phase::Destroying);
         assert!(core.take_destroy_allowed());
         assert!(!core.destroy_in_flight());
+    }
+
+    #[test]
+    fn a_summon_during_a_crash_rebuild_wins_over_the_captured_target() {
+        // P5: the hotkey pressed while the rebuild waited is never lost.
+        for captured in [
+            RebuildTarget::Hidden,
+            RebuildTarget::Minimized,
+            RebuildTarget::Visible,
+        ] {
+            assert_eq!(
+                effective_rebuild_target(captured, Phase::Visible),
+                RebuildTarget::Visible
+            );
+            assert_eq!(
+                effective_rebuild_target(captured, Phase::Destroying),
+                captured
+            );
+        }
     }
 
     #[test]
