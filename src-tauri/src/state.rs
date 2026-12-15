@@ -408,4 +408,98 @@ mod tests {
             assert_eq!(phase, Phase::Visible);
         }
     }
+
+    static URL_LOG_LOCK: Mutex<()> = Mutex::new(());
+
+    fn url_log_guard() -> std::sync::MutexGuard<'static, ()> {
+        let guard = URL_LOG_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        LAST_MUSE_URLS.lock().expect("url log lock").clear();
+        guard
+    }
+
+    fn core_for_urls() -> AppCore {
+        AppCore {
+            paths: Paths {
+                profile_gpu_on: PathBuf::new(),
+                profile_gpu_off: PathBuf::new(),
+                config_file: PathBuf::new(),
+            },
+            downloads_dir: PathBuf::new(),
+            config: Mutex::new(Config::default()),
+            phase: Mutex::new(Phase::Visible),
+            hidden_since: Mutex::new(None),
+            destroy_allowed: AtomicBool::new(false),
+            summon_pending: AtomicBool::new(false),
+            rebuild_target: Mutex::new(None),
+            rebuild_pending: AtomicBool::new(false),
+        }
+    }
+
+    #[test]
+    fn a_completed_muse_page_becomes_the_rebuild_target() {
+        let _guard = url_log_guard();
+        let core = core_for_urls();
+        core.record_muse_url(&Url::parse("https://muse.ai/v/first-video").unwrap());
+        assert_eq!(
+            AppCore::last_muse_url().as_deref(),
+            Some("https://muse.ai/v/first-video")
+        );
+        core.record_muse_url(&Url::parse("https://muse.ai/v/second-video").unwrap());
+        assert_eq!(
+            AppCore::last_muse_url().as_deref(),
+            Some("https://muse.ai/v/second-video")
+        );
+    }
+
+    #[test]
+    fn an_off_allowlist_page_is_never_the_rebuild_target() {
+        let _guard = url_log_guard();
+        let core = core_for_urls();
+        core.record_muse_url(&Url::parse("https://example.com/watch").unwrap());
+        assert_eq!(AppCore::last_muse_url(), None);
+        core.record_muse_url(&Url::parse("https://muse.ai/v/kept").unwrap());
+        core.record_muse_url(&Url::parse("https://accounts.google.com/signin").unwrap());
+        assert_eq!(
+            AppCore::last_muse_url().as_deref(),
+            Some("https://muse.ai/v/kept")
+        );
+    }
+
+    #[test]
+    fn the_same_page_in_a_row_is_logged_once() {
+        let _guard = url_log_guard();
+        let core = core_for_urls();
+        let page = Url::parse("https://muse.ai/v/reloaded").unwrap();
+        for _ in 0..3 {
+            core.record_muse_url(&page);
+        }
+        let recorded = LAST_MUSE_URLS.lock().expect("url log lock").clone();
+        assert_eq!(recorded, vec!["https://muse.ai/v/reloaded".to_string()]);
+        core.record_muse_url(&Url::parse("https://muse.ai/v/other").unwrap());
+        core.record_muse_url(&page);
+        assert_eq!(
+            AppCore::last_muse_url().as_deref(),
+            Some("https://muse.ai/v/reloaded")
+        );
+    }
+
+    #[test]
+    fn only_the_newest_twenty_pages_are_kept() {
+        let _guard = url_log_guard();
+        let core = core_for_urls();
+        for index in 0..MAX_RECORDED_URLS + 5 {
+            let url = Url::parse(&format!("https://muse.ai/v/page-{index}")).unwrap();
+            core.record_muse_url(&url);
+        }
+        let recorded = LAST_MUSE_URLS.lock().expect("url log lock").clone();
+        assert_eq!(recorded.len(), MAX_RECORDED_URLS);
+        assert_eq!(
+            recorded.first().map(String::as_str),
+            Some("https://muse.ai/v/page-5")
+        );
+        let newest = format!("https://muse.ai/v/page-{}", MAX_RECORDED_URLS + 4);
+        assert_eq!(AppCore::last_muse_url().as_deref(), Some(newest.as_str()));
+    }
 }
