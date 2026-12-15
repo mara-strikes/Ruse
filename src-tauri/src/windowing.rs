@@ -479,30 +479,6 @@ pub fn destroy_now(app: &AppHandle) {
     destroy_window(app);
 }
 
-/// What to do with a window that still exists when a summon arrives, decided by
-/// the flag read under the phase lock (`AppCore::destroy_in_flight`), not the
-/// phase: the phase moves to Destroying a moment before the window is really
-/// gone and a close that fails puts it back, so the phase cannot tell a summon
-/// whether a close is in flight (B12, N1, M1).
-fn summon_on_live_window(core: &AppCore, app: &AppHandle) {
-    if core.destroy_in_flight() {
-        // Keep the window hidden, leave the flag set, and hand the summon to
-        // the destroyed event, which builds the window once the old one has
-        // really gone. Rebuilding here would find the closing window still
-        // registered and return without building anything (B12, N1).
-        core.summon_pending.store(true, Ordering::SeqCst);
-        log::info!("a summon arrived while the destroy was in flight");
-        return;
-    }
-    // A destroy may already be in flight for this window. Showing it without
-    // clearing the flag would let that close land while the user is looking
-    // at it. Cleared under the phase lock (B12).
-    core.clear_destroy_allowed();
-    if let Err(error) = create_window(app) {
-        log::error!("could not show the window: {error}");
-    }
-}
-
 /// WebView2's browser process died (failure kind 0). The window cannot show a
 /// page again, so it is destroyed and rebuilt on the last recorded muse.ai page
 /// (N2, 1.1.4), with the window state saved first (B7). The download counter and

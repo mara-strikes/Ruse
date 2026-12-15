@@ -74,6 +74,7 @@ pub fn origin_label(url: &Url) -> String {
 /// A muse.ai anchor stays, so the app's own navigation keeps working. On any
 /// other document, a sign in partner page included, the script does nothing at
 /// all, so the sign in flow is untouched.
+#[cfg(test)]
 pub fn click_opens_in_browser(document_host: &str, anchor: &Url) -> bool {
     if !is_muse_host(document_host) {
         return false;
