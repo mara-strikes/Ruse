@@ -869,7 +869,10 @@ mod tests {
         assert_eq!(screen, (0, 0, 1280, 720));
         assert!(bounds_are_on_screen(900, 500, &[screen]));
         assert!(!bounds_are_on_screen(1300, 500, &[screen]));
-        assert_eq!(monitor_rect_in_logical(0, 0, 1920, 1080, 0.0), (0, 0, 1920, 1080));
+        assert_eq!(
+            monitor_rect_in_logical(0, 0, 1920, 1080, 0.0),
+            (0, 0, 1920, 1080)
+        );
         // A second screen to the right keeps its own scale.
         let second = monitor_rect_in_logical(1920, 0, 2560, 1440, 1.0);
         assert!(bounds_are_on_screen(2000, 300, &[screen, second]));

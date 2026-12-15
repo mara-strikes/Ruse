@@ -262,8 +262,14 @@ mod new_window_tests {
 
     #[test]
     fn a_muse_anchor_and_non_web_schemes_stay_in_the_window() {
-        assert!(!click_opens_in_browser("muse.ai", &parse("https://muse.ai/watch/abc")));
-        assert!(!click_opens_in_browser("muse.ai", &parse("https://app.muse.ai/")));
+        assert!(!click_opens_in_browser(
+            "muse.ai",
+            &parse("https://muse.ai/watch/abc")
+        ));
+        assert!(!click_opens_in_browser(
+            "muse.ai",
+            &parse("https://app.muse.ai/")
+        ));
         assert!(!click_opens_in_browser("muse.ai", &parse("file:///C:/x")));
         assert!(!click_opens_in_browser("muse.ai", &parse("mailto:a@b.c")));
     }

@@ -675,7 +675,10 @@ mod tests {
             "the injected host list must be generated from the Rust constant"
         );
         for host in &rust {
-            assert!(script.contains(&format!("\"{host}\"")), "the script must keep {host} inside");
+            assert!(
+                script.contains(&format!("\"{host}\"")),
+                "the script must keep {host} inside"
+            );
         }
         assert!(script.contains("__museExternalLinks"));
         assert!(script.contains("window.open(anchor.href, \"_blank\")"));
