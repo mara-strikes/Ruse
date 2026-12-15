@@ -7,6 +7,17 @@ All user facing changes to Muse. Versions match the installer version.
 No new control. This release closes the 1.1.4 re-audit and is the base the
 beta branch starts from.
 
+Muse is an unofficial wrapper. It is not affiliated with, endorsed by or
+connected to muse.ai or Meta.
+
+- **Installing and updating.** Windows SmartScreen may warn on a fresh install
+  because the installer is not code signed with a publisher certificate; choose
+  More info, then Run anyway. An installed 1.1.x offers this version through its
+  own update dialog, so no manual download is needed.
+- Sign-in (email, confirmation code, authenticator) stays inside the app. A
+  partner link clicked in a chat opens in your default browser and leaves the
+  chat untouched.
+
 - **Enable destroy stays off by default, upgraders included.** Nothing in this
   release turns it on. With it off, Muse keeps the page, the chat, the draft and
   any attachment while it sits in the tray. Tick it only if you want the 7.4 MB
