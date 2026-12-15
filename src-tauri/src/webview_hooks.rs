@@ -238,12 +238,12 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 // M8: the request args say whether a user gesture is behind the
                 // window. A page opening windows on its own is a different
                 // symptom from a click the user made, so the log separates them.
-                let mut by_user = 0;
+                let mut by_user = BOOL(0);
                 let _ = unsafe { args.IsUserInitiated(&mut by_user) };
                 log::info!(
                     "new window requested origin={} user_initiated={}",
                     origin_label(&url),
-                    by_user != 0
+                    by_user.0 != 0
                 );
                 // A partner sign in page opened in a new window leaves for the
                 // browser like any other link: navigating the window in place
@@ -560,9 +560,10 @@ fn watch_download(
     let mut token = 0i64;
     if let Err(error) = unsafe { operation.add_StateChanged(&handler, &mut token) } {
         // Nothing can report this download's end, so it must not hold the
-        // window alive or keep its name reserved (N8, 1.1.4).
+        // window alive or keep its name reserved (N8, 1.1.4). The handler owns
+        // the target it was given, so the release here works on a copy.
         log::warn!("download state handler not installed: {error}");
-        release(&target);
+        release(&target.clone());
         crate::downloads::download_finished();
     }
 }
