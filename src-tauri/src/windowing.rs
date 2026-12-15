@@ -3,7 +3,9 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+};
 
 use crate::config::{self, Config};
 use crate::state::{
@@ -11,7 +13,8 @@ use crate::state::{
     WINDOW_LABEL,
 };
 use crate::{
-    hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks, zoom,
+    downloads, hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks,
+    zoom,
 };
 
 /// Wry's own default string. Any argument string replaces it, so it is repeated
@@ -170,7 +173,24 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // ran on this thread and pushed the first paint back by seconds on a slow
     // network. The window is built straight away on the real URL and a failed
     // first load is swapped for the offline page by the navigation handler.
-    let url = WebviewUrl::External(START_URL.parse().expect("the start url is valid"));
+    //
+    // N2: a rebuild goes back to the last muse.ai page the webview completed, so
+    // a crash while tray resident does not lose the chat. Only completed muse.ai
+    // loads are recorded, so a first start and a crash before any load honestly
+    // land on the home page.
+    let start = AppCore::last_muse_url()
+        .and_then(|text| text.parse::<Url>().ok())
+        .filter(|url| navigation::is_muse_host(url.host_str().unwrap_or_default()))
+        .unwrap_or_else(|| START_URL.parse().expect("the start url is valid"));
+    if start.as_str() == START_URL {
+        log::info!("no recorded muse.ai page, starting at the home page");
+    } else {
+        log::info!(
+            "starting on the last recorded page origin={}",
+            navigation::origin_label(&start)
+        );
+    }
+    let url = WebviewUrl::External(start);
 
     let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
         .title("Muse")
@@ -207,6 +227,12 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
             builder.additional_browser_args(&format!("--disable-gpu {WRYS_DEFAULT_BROWSER_ARGS}"));
     }
 
+    // N2: a rebuild that lands hidden or minimized must not take focus from
+    // whatever the user is doing.
+    if target != RebuildTarget::Visible {
+        builder = builder.focused(false);
+    }
+
     if let (Some(x), Some(y)) = (config.window.x, config.window.y) {
         if position_is_on_screen(x, y, app) {
             builder = builder.position(x as f64, y as f64);
@@ -231,20 +257,30 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // created while the phase still says Destroying.
     let core = app.state::<AppCore>();
     match target {
+        // A summon resumes before the window appears, so the page is not shown
+        // frozen for the frame or two a resume takes (M3).
         RebuildTarget::Visible => {
+            crate::webview_windows::resume(&window);
             window.show()?;
             window.set_focus()?;
             core.set_phase(Phase::Visible);
         }
+        // Minimize before showing, so the restored window never flashes on screen
+        // first, and suspend: a minimized shell is meant to be at the suspended
+        // level (M3, B8).
         RebuildTarget::Minimized => {
-            window.show()?;
             window.minimize()?;
+            window.show()?;
+            crate::webview_windows::suspend(&window);
             core.set_phase(Phase::Minimized);
         }
         // The window has to be hidden before TrySuspend is requested, and the
-        // hidden clock starts again from now, not from before the rebuild.
+        // hidden clock starts again from now, not from before the rebuild. The
+        // first TrySuspend can land while the page is still loading, so the
+        // navigation handler suspends again on the first completed load (M4).
         RebuildTarget::Hidden => {
             let _ = window.hide();
+            crate::webview_hooks::arm_hidden_suspend();
             crate::webview_windows::suspend(&window);
             core.set_phase(Phase::HiddenSuspended);
             core.rearm_hidden();
@@ -420,7 +456,7 @@ fn destroy_window(app: &AppHandle) {
         // the destroy is retried after another full threshold instead of on the
         // next tick (B11).
         log::warn!("could not close the window: {error}");
-        core.destroy_allowed.store(false, Ordering::SeqCst);
+        core.clear_destroy_allowed();
         core.set_phase(Phase::HiddenSuspended);
         core.rearm_hidden();
     }
@@ -439,42 +475,47 @@ pub fn destroy_now(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         crate::webview_windows::suspend(&window);
     }
-    core.set_phase(Phase::Destroying);
+    core.begin_destroy();
     destroy_window(app);
 }
 
-/// What to do with a window that still exists when a summon arrives.
-/// A healthy window is shown; a destroy already in flight is left to finish and
-/// the summon is replayed once the close has run, so the window the user sees
-/// can not be closed underneath them (B12).
-#[derive(Debug, PartialEq, Eq)]
-pub enum LiveWindowAction {
-    ShowIt,
-    QueueForRebuild,
-}
-
-/// Reads the flag, not the phase. The phase moves to Destroying a moment before
-/// the window is really gone, and a close that fails puts it back, so the phase
-/// cannot tell a summon whether a close is in flight (B12, N1). `destroy_allowed`
-/// is set for exactly the span in which one is.
-pub fn action_for_live_window(destroy_in_flight: bool) -> LiveWindowAction {
-    if destroy_in_flight {
-        LiveWindowAction::QueueForRebuild
-    } else {
-        LiveWindowAction::ShowIt
+/// What to do with a window that still exists when a summon arrives, decided by
+/// the flag read under the phase lock (`AppCore::destroy_in_flight`), not the
+/// phase: the phase moves to Destroying a moment before the window is really
+/// gone and a close that fails puts it back, so the phase cannot tell a summon
+/// whether a close is in flight (B12, N1, M1).
+fn summon_on_live_window(core: &AppCore, app: &AppHandle) {
+    if core.destroy_in_flight() {
+        // Keep the window hidden, leave the flag set, and hand the summon to
+        // the destroyed event, which builds the window once the old one has
+        // really gone. Rebuilding here would find the closing window still
+        // registered and return without building anything (B12, N1).
+        core.summon_pending.store(true, Ordering::SeqCst);
+        log::info!("a summon arrived while the destroy was in flight");
+        return;
+    }
+    // A destroy may already be in flight for this window. Showing it without
+    // clearing the flag would let that close land while the user is looking
+    // at it. Cleared under the phase lock (B12).
+    core.clear_destroy_allowed();
+    if let Err(error) = create_window(app) {
+        log::error!("could not show the window: {error}");
     }
 }
 
 /// WebView2's browser process died (failure kind 0). The window cannot show a
-/// page again, so it is destroyed and rebuilt on the same URL, with the window
-/// state saved first (B7).
+/// page again, so it is destroyed and rebuilt on the last recorded muse.ai page
+/// (N2, 1.1.4), with the window state saved first (B7). The download counter and
+/// reservations are cleared here: the page that owned them is gone and no
+/// completion callback can ever run (N8, 1.1.4).
 pub fn rebuild_after_process_failure(app: &AppHandle) {
     let core = app.state::<AppCore>();
     save_window_state(app);
     let previous = core.phase_now();
-    core.destroy_allowed.store(false, Ordering::SeqCst);
+    core.clear_destroy_allowed();
     core.summon_pending.store(false, Ordering::SeqCst);
     core.rebuild_pending.store(false, Ordering::SeqCst);
+    downloads::window_destroyed();
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         if let Err(error) = window.destroy() {
             // The failed window may take itself away; the rebuild waits for it
@@ -523,8 +564,7 @@ fn rebuild_window(app: &AppHandle, target: RebuildTarget) {
 fn recreate_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         let core = app.state::<AppCore>();
-        let in_flight = core.destroy_allowed.load(Ordering::SeqCst);
-        if action_for_live_window(in_flight) == LiveWindowAction::QueueForRebuild {
+        if core.destroy_in_flight() {
             // Keep the window hidden, leave the flag set, and hand the summon to
             // the destroyed event, which builds the window once the old one has
             // really gone. Rebuilding here would find the closing window still
@@ -535,8 +575,8 @@ fn recreate_window(app: &AppHandle) {
         }
         // A destroy may already be in flight for this window. Showing it without
         // clearing the flag would let that close land while the user is looking
-        // at it.
-        core.destroy_allowed.store(false, Ordering::SeqCst);
+        // at it. Cleared under the phase lock (B12).
+        core.clear_destroy_allowed();
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -635,7 +675,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let core = app.state::<AppCore>();
-            if core.destroy_allowed.swap(false, Ordering::SeqCst) {
+            if core.take_destroy_allowed() {
                 save_window_state(app);
                 *core.phase.lock().expect("phase lock") = Phase::Destroyed;
                 log::info!("window destroyed");
@@ -708,17 +748,33 @@ pub fn should_show_hide_notice(already_shown: bool) -> bool {
 
 fn first_hide_notice(app: &AppHandle) {
     let core = app.state::<AppCore>();
-    if !should_show_hide_notice(core.config_snapshot().first_hide_notice_shown) {
-        return;
-    }
-    // Recorded before the toast so a failing notification channel cannot make
-    // the hint appear again on every close (B1).
-    change_config(app, |config| config.first_hide_notice_shown = true);
-    notify::toast(
-        app,
-        "Muse is still running",
-        "Muse is in the notification area. Right click the tray icon and choose Quit Muse to close it.",
+    first_hide_notice_steps(
+        core.config_snapshot().first_hide_notice_shown,
+        || change_config(app, |config| config.first_hide_notice_shown = true),
+        || {
+            notify::toast(
+                app,
+                "Muse is still running",
+                "Muse is in the notification area. Right click the tray icon and choose Quit Muse to close it.",
+            );
+        },
     );
+}
+
+/// The two steps in the order they must run: the flag is recorded before the
+/// toast is sent, so a failing notification channel cannot make the hint
+/// appear again on every close (B1). Returns whether the hint fired.
+fn first_hide_notice_steps(
+    already_shown: bool,
+    record: impl FnOnce(),
+    toast: impl FnOnce(),
+) -> bool {
+    if !should_show_hide_notice(already_shown) {
+        return false;
+    }
+    record();
+    toast();
+    true
 }
 
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
@@ -807,11 +863,13 @@ mod tests {
     fn a_saved_position_on_a_scaled_display_is_still_on_screen() {
         // A 1920 by 1080 screen at 150 percent is 1280 by 720 logical pixels.
         // The old check compared the saved logical position with the physical
-        // rect and rejected a good position (B20).
+        // rect and rejected a good position (B20). A zero scale must not divide
+        // by zero: it falls back to 1.0.
         let screen = monitor_rect_in_logical(0, 0, 1920, 1080, 1.5);
         assert_eq!(screen, (0, 0, 1280, 720));
         assert!(bounds_are_on_screen(900, 500, &[screen]));
         assert!(!bounds_are_on_screen(1300, 500, &[screen]));
+        assert_eq!(monitor_rect_in_logical(0, 0, 1920, 1080, 0.0), (0, 0, 1920, 1080));
         // A second screen to the right keeps its own scale.
         let second = monitor_rect_in_logical(1920, 0, 2560, 1440, 1.0);
         assert!(bounds_are_on_screen(2000, 300, &[screen, second]));
@@ -819,13 +877,36 @@ mod tests {
 
     #[test]
     fn a_summon_waits_for_a_destroy_in_flight() {
-        // The flag, not the phase: a close that fails puts the phase back while
-        // the flag is what knows a close is really running (B12, N1).
-        assert_eq!(
-            action_for_live_window(true),
-            LiveWindowAction::QueueForRebuild
-        );
-        assert_eq!(action_for_live_window(false), LiveWindowAction::ShowIt);
+        // M1: the flag and the phase move together inside begin_destroy, so the
+        // window a summon takes back can no longer be closed underneath the
+        // user. The ordering property is what the test pins: after a threshold
+        // dispatch, a summon sees the flag before anything else can run.
+        let core = AppCore {
+            paths: crate::state::Paths {
+                profile_gpu_on: std::path::PathBuf::new(),
+                profile_gpu_off: std::path::PathBuf::new(),
+                config_file: std::path::PathBuf::new(),
+            },
+            downloads_dir: std::path::PathBuf::new(),
+            config: Mutex::new(Config {
+                destroy_enabled: true,
+                ..Config::default()
+            }),
+            phase: Mutex::new(Phase::HiddenSuspended),
+            hidden_since: Mutex::new(Some(std::time::Instant::now())),
+            destroy_allowed: AtomicBool::new(false),
+            summon_pending: AtomicBool::new(false),
+            rebuild_target: Mutex::new(None),
+            rebuild_pending: AtomicBool::new(false),
+        };
+        let actions = core.dispatch(Event::Threshold);
+        assert_eq!(actions, vec![Action::Destroy]);
+        // The flag is already up the instant dispatch returns. A summon at this
+        // point must queue instead of showing the closing window.
+        assert!(core.destroy_in_flight());
+        assert_eq!(core.phase_now(), Phase::Destroying);
+        assert!(core.take_destroy_allowed());
+        assert!(!core.destroy_in_flight());
     }
 
     #[test]
@@ -870,7 +951,25 @@ mod tests {
 
     #[test]
     fn the_still_running_hint_fires_once_per_profile() {
-        assert!(should_show_hide_notice(false));
-        assert!(!should_show_hide_notice(true));
+        use std::cell::RefCell;
+        let order = RefCell::new(Vec::new());
+        let fired = first_hide_notice_steps(
+            false,
+            || order.borrow_mut().push("record"),
+            || order.borrow_mut().push("toast"),
+        );
+        assert!(fired);
+        assert_eq!(
+            order.borrow().as_slice(),
+            ["record", "toast"] as [&str; 2],
+            "a failing notification channel cannot repeat the hint on every close (B1)"
+        );
+        let calls = RefCell::new(0);
+        assert!(!first_hide_notice_steps(
+            true,
+            || *calls.borrow_mut() += 1,
+            || *calls.borrow_mut() += 1
+        ));
+        assert_eq!(*calls.borrow(), 0, "nothing runs when the hint was shown");
     }
 }

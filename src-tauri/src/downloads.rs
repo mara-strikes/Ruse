@@ -63,9 +63,12 @@ pub fn downloads_in_flight() -> bool {
 
 /// Drops every mark when the window that owned the downloads is gone. The page
 /// cannot run a completion callback once it is destroyed, so a counter left
-/// behind would hold the next destroy forever (N8).
+/// behind would hold the next destroy forever (N8). The reserved names go with
+/// it: nothing can complete a reservation released this way, and a set left
+/// behind would climb the copy numbers for the life of the process (N8, 1.1.4).
 pub fn window_destroyed() {
     IN_FLIGHT.store(0, Ordering::SeqCst);
+    reserved().lock().expect("download reservations").clear();
 }
 
 fn reserved() -> &'static Mutex<HashSet<PathBuf>> {
@@ -91,11 +94,6 @@ pub fn live_target(dir: &Path, file_name: &str) -> PathBuf {
 pub fn release(target: &Path) {
     let mut reserved = reserved().lock().expect("download reservations");
     reserved.remove(target);
-}
-
-#[cfg(test)]
-fn reserved_len() -> usize {
-    reserved().lock().expect("download reservations").len()
 }
 
 fn split_name(file_name: &str) -> (&str, Option<&str>) {
@@ -271,6 +269,27 @@ mod tests {
         dir
     }
 
+    // The counter and the reservation set are process wide, so the tests that
+    // touch them take turns instead of racing each other (M5, 1.1.4).
+    static GLOBAL_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn global_state_lock() -> std::sync::MutexGuard<'static, ()> {
+        GLOBAL_STATE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn is_reserved(path: &Path) -> bool {
+        reserved()
+            .lock()
+            .expect("download reservations")
+            .contains(path)
+    }
+
+    fn dir_for(name: &str) -> PathBuf {
+        temp_dir(name)
+    }
+
     #[test]
     fn free_name_is_used_as_is() {
         let dir = temp_dir("free");
@@ -294,6 +313,7 @@ mod tests {
 
     #[test]
     fn repeat_downloads_never_share_a_target() {
+        let _guard = global_state_lock();
         let dir = temp_dir("repeat-live");
         let first = live_target(&dir, "download-test.txt");
         let second = live_target(&dir, "download-test.txt");
@@ -302,6 +322,9 @@ mod tests {
         assert_ne!(second, third);
         assert_eq!(second, dir.join("download-test (1).txt"));
         assert_eq!(third, dir.join("download-test (2).txt"));
+        release(&first);
+        release(&second);
+        release(&third);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -414,22 +437,25 @@ mod tests {
 
     #[test]
     fn a_released_reservation_is_reused_by_the_next_download() {
-        let dir = temp_dir("release");
-        let started = reserved_len();
-        let first = live_target(&dir, "cancel-me.txt");
-        let second = live_target(&dir, "cancel-me.txt");
-        assert_eq!(reserved_len(), started + 2);
+        // M5: the old version compared global counts, so a test running in
+        // parallel could take a reservation between the snapshot and the
+        // assertion. This asserts on membership, which no other test can move.
+        let _guard = global_state_lock();
+        let first = live_target(&dir_for("release"), "cancel-me.txt");
+        let second = live_target(&dir_for("release"), "cancel-me.txt");
         assert_ne!(first, second);
+        assert!(is_reserved(&first) && is_reserved(&second));
 
         release(&first);
-        assert_eq!(reserved_len(), started + 1);
-        let reused = live_target(&dir, "cancel-me.txt");
+        assert!(!is_reserved(&first), "the released name is free again");
+        assert!(is_reserved(&second), "the other reservation is untouched");
+        let reused = live_target(&dir_for("release"), "cancel-me.txt");
         assert_eq!(reused, first, "the released name should be free again");
 
         release(&first);
         release(&second);
         release(&reused);
-        assert_eq!(reserved_len(), started);
+        assert!(!is_reserved(&reused));
     }
 
     #[test]
@@ -449,6 +475,7 @@ mod tests {
 
     #[test]
     fn the_download_counter_holds_a_destroy_until_every_download_ends() {
+        let _guard = global_state_lock();
         assert!(!downloads_in_flight());
         download_started();
         download_started();
@@ -469,5 +496,26 @@ mod tests {
             !downloads_in_flight(),
             "a destroyed window drops every mark"
         );
+    }
+
+    #[test]
+    fn a_destroyed_window_lets_go_of_its_reserved_names() {
+        let _guard = global_state_lock();
+        let dir = temp_dir("destroyed-reservations");
+        let first = live_target(&dir, "lost.txt");
+        let second = live_target(&dir, "lost.txt");
+        assert!(is_reserved(&first) && is_reserved(&second));
+        window_destroyed();
+        assert!(
+            !is_reserved(&first) && !is_reserved(&second),
+            "the page that owns them is gone, nothing can complete them (N8)"
+        );
+        let next = live_target(&dir, "lost.txt");
+        assert_eq!(
+            next, first,
+            "the numbering restarts instead of climbing forever"
+        );
+        release(&next);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -291,6 +291,52 @@ mod tests {
     }
 
     #[test]
+    fn the_exact_1_1_2_config_shape_migrates_destroy_to_off_once() {
+        // This is the JSON a 1.1.2 build wrote: `destroy_enabled` present,
+        // `destroy_default_applied` and `legacy_keep_ready` absent, plus the
+        // zoom and dialog keys that build knew. Both 1.1.2 outcomes (the ticked
+        // box written by the keep_ready conversion, and an off box) must come
+        // out off once, and a later save must pin the choice with the marker.
+        let path = temp_config_path("shape-1-1-2");
+        fs::write(
+            &path,
+            r#"{
+  "hidden_threshold_minutes": 30,
+  "gpu_acceleration": true,
+  "start_with_windows": false,
+  "first_hide_notice_shown": true,
+  "download_complete_dialog": true,
+  "destroy_enabled": true,
+  "zoom_factor": 1.5
+}"#,
+        )
+        .expect("write 1.1.2 file");
+        let config = load(&path);
+        assert!(
+            !config.destroy_enabled,
+            "the 1.1.2 on state resets to off exactly once"
+        );
+        assert!(
+            config.destroy_default_applied,
+            "the marker is written so a later tick is kept"
+        );
+        assert_eq!(config.legacy_keep_ready, None);
+        assert_eq!(config.zoom_factor, 1.5, "unrelated keys are untouched");
+        save(&path, &config).expect("save the migrated config");
+        let reloaded = load(&path);
+        assert!(
+            reloaded.destroy_default_applied,
+            "the marker survives the save"
+        );
+        // The one-time job is done: a tick after the migration is kept.
+        let mut ticked = reloaded;
+        ticked.destroy_enabled = true;
+        save(&path, &ticked).expect("save the ticked config");
+        assert!(load(&path).destroy_enabled, "a later tick is never reset");
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
     fn zoom_is_clamped_to_the_supported_range() {
         let path = temp_config_path("zoom-clamp");
         for (written, expected) in [

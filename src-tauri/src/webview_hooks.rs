@@ -40,7 +40,7 @@ use crate::downloads::{
 };
 use crate::navigation::origin_label;
 use crate::notify;
-use crate::state::{AppCore, WINDOW_LABEL};
+use crate::state::{AppCore, Phase, WINDOW_LABEL};
 use crate::tray;
 
 /// Two clicks this far apart with the same URI count as one click.
@@ -62,25 +62,57 @@ static MUSE_LOADED: AtomicBool = AtomicBool::new(false);
 /// One crash dialog at a time, however many process failure events follow.
 static CRASH_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Samer explicitly approved this one narrow exception to the no-injection
-/// rule on 2026-12-11: on 0.1.2 a github.com click and a Ctrl+click did
-/// nothing and logged nothing, while right-click then open in new window
-/// reached the WebView2 handler, so muse.ai's own script swallows the click
-/// before WebView2 sees a navigation. The script only forwards a plain http(s)
-/// anchor click whose host is outside the allowlist to `window.open`, which the
-/// NewWindowRequested handler turns into the default browser. It reads no page
-/// content, writes nothing to the DOM, sends nothing anywhere else, ignores
-/// allowlisted hosts, same-page anchors, other schemes and clicks without an
-/// anchor, and does nothing if it runs twice.
+/// Set when a hidden rebuild creates its window: the first completed load
+/// suspends the page again, because the TrySuspend taken right after the build
+/// can land while the page is still loading and fail (M4, 1.1.4).
+static SUSPEND_ON_FIRST_LOAD: AtomicBool = AtomicBool::new(false);
+
+/// Arms the suspend-on-first-load retry for a hidden rebuild (M4).
+pub fn arm_hidden_suspend() {
+    SUSPEND_ON_FIRST_LOAD.store(true, Ordering::SeqCst);
+}
+
+/// Called from every NavigationCompleted. Suspends once after a hidden rebuild
+/// has loaded, and only while the window is still hidden: a summon that landed
+/// during the load must not be frozen (M4).
+fn maybe_suspend_after_load(app: &AppHandle) {
+    if !SUSPEND_ON_FIRST_LOAD.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    if app.state::<AppCore>().phase_now() != Phase::HiddenSuspended {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        log::info!("hidden rebuild loaded, suspending the page");
+        crate::webview_windows::suspend(&window);
+    }
+}
+
+/// Samer approved this one narrow exception to the no-injection rule on
+/// 2026-12-11, and its extension to partner hosts on 2026-12-15: on 0.1.2 a
+/// github.com click and a Ctrl+click did nothing and logged nothing, while
+/// right-click then open in new window reached the WebView2 handler, so
+/// muse.ai's own script swallows the click before WebView2 sees a navigation.
+/// The script only forwards a plain http(s) anchor click on a muse.ai document
+/// whose target is not muse.ai to `window.open`, which the NewWindowRequested
+/// handler turns into the default browser; partner links in a chat leave the
+/// same way, so the chat and the draft are never replaced (B10, 1.1.4). It
+/// reads no page content, only the document's own host, writes nothing to the
+/// DOM, sends nothing anywhere else, leaves muse.ai anchors, same-page anchors,
+/// other schemes and clicks without an anchor alone, does nothing on a sign in
+/// partner's own page, and does nothing if it runs twice.
 pub const CLICK_FORWARD_TEMPLATE: &str = r#"
 (() => {
   if (window.__museExternalLinks) return;
   window.__museExternalLinks = true;
-  const allowed = [__MUSE_ALLOWED_HOSTS__];
-  const isAllowed = (host) => {
+  const museHosts = [__MUSE_HOSTS__];
+  const isMuse = (host) => {
     const name = host.toLowerCase().replace(/\.$/, "");
-    return allowed.some((base) => name === base || name.endsWith("." + base));
+    return museHosts.some((base) => name === base || name.endsWith("." + base));
   };
+  let here;
+  try { here = new URL(location.href).hostname; } catch (_) { return; }
+  if (!here || !isMuse(here)) return;
   document.addEventListener("click", (event) => {
     let anchor = null;
     const path = typeof event.composedPath === "function" ? event.composedPath() : [];
@@ -91,7 +123,7 @@ pub const CLICK_FORWARD_TEMPLATE: &str = r#"
     let url;
     try { url = new URL(anchor.href); } catch (_) { return; }
     if (url.protocol !== "http:" && url.protocol !== "https:") return;
-    if (isAllowed(url.hostname)) return;
+    if (isMuse(url.hostname)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     window.open(anchor.href, "_blank");
@@ -99,15 +131,15 @@ pub const CLICK_FORWARD_TEMPLATE: &str = r#"
 })();
 "#;
 
-/// The allowlist in the injected script is generated from the Rust constant, so
+/// The host list in the injected script is generated from the Rust constant, so
 /// the page and the shell can never disagree about which hosts stay inside.
 pub fn click_forward_script() -> String {
-    let hosts = crate::navigation::ALLOWED_HOSTS
+    let hosts = crate::navigation::MUSE_HOSTS
         .iter()
         .map(|host| format!("{host:?}"))
         .collect::<Vec<_>>()
         .join(", ");
-    CLICK_FORWARD_TEMPLATE.replace("__MUSE_ALLOWED_HOSTS__", &hosts)
+    CLICK_FORWARD_TEMPLATE.replace("__MUSE_HOSTS__", &hosts)
 }
 
 static LAST_EXTERNAL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -203,7 +235,16 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 let Ok(url) = text.parse::<Url>() else {
                     return Ok(());
                 };
-                log::info!("new window requested origin={}", origin_label(&url));
+                // M8: the request args say whether a user gesture is behind the
+                // window. A page opening windows on its own is a different
+                // symptom from a click the user made, so the log separates them.
+                let mut by_user = 0;
+                let _ = unsafe { args.IsUserInitiated(&mut by_user) };
+                log::info!(
+                    "new window requested origin={} user_initiated={}",
+                    origin_label(&url),
+                    by_user != 0
+                );
                 // A partner sign in page opened in a new window leaves for the
                 // browser like any other link: navigating the window in place
                 // would replace the chat and the draft being typed there (B10,
@@ -246,7 +287,12 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     if crate::navigation::is_muse_host(&host) {
                         MUSE_LOADED.store(true, Ordering::SeqCst);
                         OFFLINE_SHOWN.store(false, Ordering::SeqCst);
+                        // N2: this is the chat a crash rebuild goes back to.
+                        if let Ok(url) = source.parse::<Url>() {
+                            nav_app.state::<AppCore>().record_muse_url(&url);
+                        }
                     }
+                    maybe_suspend_after_load(&nav_app);
                     return Ok(());
                 }
                 let loaded_before = MUSE_LOADED.load(Ordering::SeqCst);
@@ -259,6 +305,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                         "muse.ai did not load (status {}, loaded before: {loaded_before})",
                         status.0
                     );
+                    maybe_suspend_after_load(&nav_app);
                     return Ok(());
                 }
                 OFFLINE_SHOWN.store(true, Ordering::SeqCst);
@@ -273,6 +320,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     }
                     Err(error) => log::warn!("the offline page address is invalid: {error}"),
                 }
+                maybe_suspend_after_load(&nav_app);
                 Ok(())
             }));
         let mut token = 0i64;
@@ -471,12 +519,20 @@ fn watch_download(
     let name = name.to_string();
     let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
         let Some(operation) = sender else {
-            log::warn!("download state changed without an operation, the finish is not logged");
+            // The event fired, so this download is over either way. Without the
+            // operation its state cannot be read, but the counter and the
+            // reservation must not stick (N8, 1.1.4).
+            log::warn!("download state changed without an operation, its finish is not logged");
+            release(&target);
+            crate::downloads::download_finished();
             return Ok(());
         };
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE(0);
         if let Err(error) = unsafe { operation.State(&mut state) } {
+            // Same: the end happened, only its kind is unknown (N8, 1.1.4).
             log::warn!("could not read the download state: {error}");
+            release(&target);
+            crate::downloads::download_finished();
             return Ok(());
         }
         if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED.0 {
@@ -503,7 +559,11 @@ fn watch_download(
     }));
     let mut token = 0i64;
     if let Err(error) = unsafe { operation.add_StateChanged(&handler, &mut token) } {
+        // Nothing can report this download's end, so it must not hold the
+        // window alive or keep its name reserved (N8, 1.1.4).
         log::warn!("download state handler not installed: {error}");
+        release(&target);
+        crate::downloads::download_finished();
     }
 }
 
@@ -587,13 +647,12 @@ mod tests {
         ));
     }
 
-    fn allowed_hosts_in_script(script: &str) -> Vec<String> {
-        let marker = "const allowed = [";
+    fn hosts_in_script(script: &str, marker: &str) -> Vec<String> {
         let start = script
             .find(marker)
-            .expect("the script declares its allowlist");
+            .expect("the script declares its host list");
         let rest = &script[start + marker.len()..];
-        let end = rest.find(']').expect("the allowlist ends");
+        let end = rest.find(']').expect("the host list ends");
         rest[..end]
             .split(',')
             .map(|entry| entry.trim().trim_matches('"').to_string())
@@ -602,10 +661,10 @@ mod tests {
     }
 
     #[test]
-    fn click_script_and_the_rust_allowlist_agree_in_both_directions() {
+    fn click_script_and_the_rust_muse_hosts_agree_in_both_directions() {
         let script = click_forward_script();
-        let mut generated = allowed_hosts_in_script(&script);
-        let mut rust: Vec<String> = crate::navigation::ALLOWED_HOSTS
+        let mut generated = hosts_in_script(&script, "const museHosts = [");
+        let mut rust: Vec<String> = crate::navigation::MUSE_HOSTS
             .iter()
             .map(|host| host.to_string())
             .collect();
@@ -613,16 +672,47 @@ mod tests {
         rust.sort();
         assert_eq!(
             generated, rust,
-            "the injected allowlist must be generated from the Rust constant"
+            "the injected host list must be generated from the Rust constant"
         );
         for host in &rust {
-            assert!(
-                script.contains(&format!("\"{host}\"")),
-                "the script must allow {host}"
-            );
+            assert!(script.contains(&format!("\"{host}\"")), "the script must keep {host} inside");
         }
         assert!(script.contains("__museExternalLinks"));
         assert!(script.contains("window.open(anchor.href, \"_blank\")"));
+        // The partner hosts are deliberately absent: they leave through the same
+        // forwarding as any other outside link (B10, 1.1.4).
+        for partner in ["facebook.com", "meta.com", "instagram.com"] {
+            assert!(
+                !crate::navigation::MUSE_HOSTS.contains(&partner),
+                "{partner} must not be a muse host"
+            );
+        }
+    }
+
+    #[test]
+    fn the_script_decision_matches_the_shell_decision() {
+        // Both sides of the parity: whatever the script forwards, the pure
+        // decision in navigation.rs also sends to the browser, and the reverse.
+        let script = click_forward_script();
+        assert!(script.contains("if (!here || !isMuse(here)) return;"));
+        for (document, target, forwarded) in [
+            ("muse.ai", "https://www.facebook.com/plan", true),
+            ("muse.ai", "https://facebook.com/", true),
+            ("muse.ai", "https://meta.com/", true),
+            ("muse.ai", "https://instagram.com/", true),
+            ("muse.ai", "https://github.com/x/y", true),
+            ("muse.ai", "https://muse.ai/watch/abc", false),
+            ("muse.ai", "https://sub.muse.ai/", false),
+            ("www.facebook.com", "https://www.facebook.com/help", false),
+            ("www.facebook.com", "https://github.com/x/y", false),
+            ("tauri.localhost", "https://github.com/x/y", false),
+        ] {
+            assert_eq!(
+                crate::navigation::click_opens_in_browser(document, &target.parse().unwrap()),
+                forwarded,
+                "{document} to {target}"
+            );
+        }
     }
 
     #[test]

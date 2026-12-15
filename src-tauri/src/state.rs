@@ -3,10 +3,17 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use tauri::Url;
+
 use crate::config::Config;
 
 pub const WINDOW_LABEL: &str = "main";
 pub const START_URL: &str = "https://muse.ai";
+
+/// How many completed muse.ai urls are kept for a crash rebuild (N2). The last
+/// entry is the rebuild target.
+const MAX_RECORDED_URLS: usize = 20;
+static LAST_MUSE_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Passed by the autostart entry so a launch from the registry is known to be
 /// an automatic one.
@@ -173,12 +180,75 @@ impl AppCore {
         *self.hidden_since.lock().expect("hidden lock") = Some(Instant::now());
     }
 
+    /// The last muse.ai URL the webview settled on, kept so a crash rebuild can
+    /// go back to the chat the user was reading instead of the home page (N2,
+    /// 1.1.4). Only completed muse.ai loads are recorded. If the shell never
+    /// saw one, the list is empty and the rebuild starts at the home page:
+    /// WebView2 does not hand its session history to the host, so there is
+    /// nothing else to go on, and the README and TESTING say so plainly.
+    pub fn record_muse_url(&self, url: &Url) {
+        if !crate::navigation::is_muse_host(url.host_str().unwrap_or_default()) {
+            return;
+        }
+        let uri = url.as_str().to_string();
+        let mut urls = LAST_MUSE_URLS.lock().expect("url log lock");
+        if urls.last().map(|last| last == &uri).unwrap_or(false) {
+            return;
+        }
+        urls.push(uri);
+        let keep = urls.len().saturating_sub(MAX_RECORDED_URLS);
+        urls.drain(..keep);
+    }
+
+    /// The rebuild target of a crashed window: the newest recorded muse.ai URL,
+    /// or `None` when nothing was recorded and the rebuild must use the home
+    /// page.
+    pub fn last_muse_url() -> Option<String> {
+        LAST_MUSE_URLS.lock().expect("url log lock").last().cloned()
+    }
+    /// Reads `destroy_allowed` under the phase lock, so the read cannot land
+    /// between the phase moving to Destroying and the flag being set (B12, M1).
+    pub fn destroy_in_flight(&self) -> bool {
+        let _phase = self.phase.lock().expect("phase lock");
+        self.destroy_allowed.load(Ordering::SeqCst)
+    }
+
+    /// Clears `destroy_allowed` under the phase lock and returns what it was.
+    /// The close handler uses this so a user close and a destroy starting on
+    /// another thread agree about who owns the close (B12).
+    pub fn take_destroy_allowed(&self) -> bool {
+        let _phase = self.phase.lock().expect("phase lock");
+        self.destroy_allowed.swap(false, Ordering::SeqCst)
+    }
+
+    /// Clears `destroy_allowed` under the phase lock, for a destroy that failed
+    /// to close the window or a summon that took the live window back (B12).
+    pub fn clear_destroy_allowed(&self) {
+        let _phase = self.phase.lock().expect("phase lock");
+        self.destroy_allowed.store(false, Ordering::SeqCst);
+    }
+
+    /// Moves the phase to Destroying and raises `destroy_allowed` as one step,
+    /// so a summon that reads the phase cannot miss the close that follows
+    /// (B12, M1).
+    pub fn begin_destroy(&self) {
+        let mut phase = self.phase.lock().expect("phase lock");
+        self.destroy_allowed.store(true, Ordering::SeqCst);
+        *phase = Phase::Destroying;
+    }
+
     /// Runs one event through the state machine and returns the work to do.
     pub fn dispatch(&self, event: Event) -> Vec<Action> {
         let destroy_enabled = self.config_snapshot().destroy_enabled;
         let mut phase = self.phase.lock().expect("phase lock");
         let (next, actions) = decide(*phase, event, destroy_enabled);
         *phase = next;
+        // Raised before the lock is released, so a summon that runs between this
+        // decision and the window actually closing cannot take the window back
+        // and then watch it close underneath the user (B12, M1).
+        if actions.contains(&Action::Destroy) {
+            self.destroy_allowed.store(true, Ordering::SeqCst);
+        }
 
         let mut hidden_since = self.hidden_since.lock().expect("hidden lock");
         match event {

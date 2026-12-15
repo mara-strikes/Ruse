@@ -66,6 +66,24 @@ pub fn origin_label(url: &Url) -> String {
     }
 }
 
+/// Whether the click script forwards a plain anchor click to the default
+/// browser. Only a click on a muse.ai document whose target is not muse.ai
+/// leaves: a partner link inside a chat (facebook.com, meta.com, instagram.com
+/// and subdomains) opens in the browser instead of navigating the window in
+/// place and replacing the chat and the draft being typed there (B10, 1.1.4).
+/// A muse.ai anchor stays, so the app's own navigation keeps working. On any
+/// other document, a sign in partner page included, the script does nothing at
+/// all, so the sign in flow is untouched.
+pub fn click_opens_in_browser(document_host: &str, anchor: &Url) -> bool {
+    if !is_muse_host(document_host) {
+        return false;
+    }
+    if !matches!(anchor.scheme(), "http" | "https") {
+        return false;
+    }
+    !anchor.host_str().map(is_muse_host).unwrap_or(false)
+}
+
 /// How the shell answers a WebView2 process failure kind.
 #[derive(Debug, PartialEq, Eq)]
 pub enum FailureResponse {
@@ -150,16 +168,39 @@ mod new_window_tests {
         Url::parse(text).expect("test url")
     }
 
+    /// The decision the NewWindowRequested handler actually makes, in its
+    /// order: the forwarding rule never consults the URL, and the scheme gate
+    /// inside `open_blocked` drops what the browser cannot open. Both gates
+    /// must agree with the handler for every request.
+    fn new_window_request_leaves(url: &Url) -> bool {
+        crate::webview_hooks::browser_can_open(url.scheme()) && new_window_opens_in_browser(url)
+    }
+
     #[test]
-    fn a_partner_new_window_goes_to_the_browser_without_touching_the_chat() {
+    fn a_new_window_never_replaces_the_chat() {
+        // Every web URL is forwarded, partner hosts, muse pages and bare
+        // addresses alike: the rule does not consult the URL, so a partner
+        // page can never land in the window.
         for text in [
             "https://www.facebook.com/dialog",
             "https://www.meta.com/",
-            "https://www.instagram.com/",
+            "https://www.instagram.com/p/abc",
             "https://muse.ai/watch/abc",
             "https://github.com/sameraskar/muse-windows-wrapper",
+            "http://127.0.0.1:8080/",
         ] {
-            assert!(new_window_opens_in_browser(&parse(text)));
+            assert!(
+                new_window_request_leaves(&parse(text)),
+                "{text} opens in the browser and the chat stays"
+            );
+        }
+        // Non-web schemes are dropped by the scheme gate, so a `mailto:` or a
+        // `file:` new window cannot take the window away either.
+        for text in ["mailto:a@b.c", "file:///C:/x", "ms-settings://display"] {
+            assert!(
+                !new_window_request_leaves(&parse(text)),
+                "{text} is dropped, not handed to the browser or the window"
+            );
         }
     }
 
@@ -178,12 +219,53 @@ mod new_window_tests {
 
     #[test]
     fn a_muse_link_in_a_new_window_keeps_the_current_page() {
+        // Covered by a_new_window_never_replaces_the_chat through the full
+        // handler decision; this stays as the direct read of the rule.
         assert!(new_window_opens_in_browser(&parse(
             "https://muse.ai/watch/abc"
         )));
-        assert!(new_window_opens_in_browser(&parse(
-            "https://github.com/sameraskar/muse-windows-wrapper"
-        )));
+    }
+
+    #[test]
+    fn a_partner_link_clicked_in_a_chat_leaves_for_the_browser() {
+        // B10, 1.1.4: the same-window remainder. An ordinary link to a sign in
+        // partner inside a chat must open the browser, never navigate the
+        // window in place, which would replace the chat and the draft.
+        for target in [
+            "https://www.facebook.com/somepage",
+            "https://facebook.com/",
+            "https://accounts.meta.com/",
+            "https://www.instagram.com/p/abc",
+        ] {
+            assert!(
+                click_opens_in_browser("muse.ai", &parse(target)),
+                "{target} clicked in a chat goes to the browser"
+            );
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_partner_page_never_leaves() {
+        // The sign in flow runs on the partner's own page. The script does
+        // nothing there, so sign in navigation is exactly what it was.
+        for (document, target) in [
+            ("www.facebook.com", "https://www.facebook.com/help"),
+            ("accounts.meta.com", "https://www.instagram.com/"),
+            ("www.instagram.com", "https://facebook.com/"),
+        ] {
+            assert!(
+                !click_opens_in_browser(document, &parse(target)),
+                "a click on {document} stays in the sign in flow"
+            );
+        }
+    }
+
+    #[test]
+    fn a_muse_anchor_and_non_web_schemes_stay_in_the_window() {
+        assert!(!click_opens_in_browser("muse.ai", &parse("https://muse.ai/watch/abc")));
+        assert!(!click_opens_in_browser("muse.ai", &parse("https://app.muse.ai/")));
+        assert!(!click_opens_in_browser("muse.ai", &parse("file:///C:/x")));
+        assert!(!click_opens_in_browser("muse.ai", &parse("mailto:a@b.c")));
     }
 
     #[test]
