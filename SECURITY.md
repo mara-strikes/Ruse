@@ -44,8 +44,10 @@ is useful, but read it first and remove anything personal.
   Muse.
 - Updates are only installed when the signature on the installer matches the
   public key compiled into the app (`plugins.updater.pubkey` in
-  `src-tauri/tauri.conf.json`). A tampered manifest or a tampered installer is
-  refused before anything runs. The manifest URL is a GitHub release asset, so
+  `src-tauri/tauri.conf.json`). A tampered installer is refused before anything
+  runs. The update manifest itself is not signed: tampering with it can only
+  make the app fetch a different file, which the signature check then refuses.
+  The manifest URL is a GitHub release asset, so
   the request does follow GitHub's redirect to its download host; the signature,
   not a redirect check, is what protects the update. The private key exists only
   as a GitHub Actions secret and is never written into the repository or the

@@ -1,12 +1,12 @@
-# Testing Muse 1.1.3
+# Testing Muse 1.1.4
 
 This is the acceptance script. Anyone can run it on their own Windows machine:
 do the steps in order, write the result in the table at the end, and compare
 weight against the frozen bar below. It is written for a tester, not a developer:
 nothing here needs a command prompt except where it says so.
 
-Installer for this run: `Muse_1.1.3_x64-setup.exe`, attached to the GitHub
-release `v1.1.3`.
+Installer for this run: `Muse_1.1.4_x64-setup.exe`, attached to the GitHub
+release `v1.1.4`.
 
 ## Frozen v1 regression bar
 
@@ -52,7 +52,12 @@ together with that log line, not on its own (see Before you start).
   toast logging. Stage A gate passed; every bar above was measured on this build.
 - 1.0.0: Stage B. No behaviour proven at the gate may regress.
 - 1.1.3: re-audit closed. **Enable destroy** is off for every install, upgraders
-  included; the 12 residual machine tests above are the gate for this build.
+  included.
+- 1.1.4: re-audit of 1.1.3 closed. Partner links inside a chat leave through
+  clicks as well as new windows; a crash rebuild returns to the last muse.ai
+  page, not the home page; a rebuilt window is suspended as soon as it has
+  loaded, minimized or hidden; the download hold and the destroy decision are
+  race hardened. The machine tests below are the gate for this build.
 
 ## Owner machine tests for 1.1.2
 
@@ -80,23 +85,34 @@ the audit items they close.
 
 | Check | How | Expected |
 | --- | --- | --- |
-| 1.1.3-A (migration) | On the 1.1.1 or 1.1.2 install you already have, open the config file before and after updating, and look at `destroy_enabled` | Before: `true`. After: `false`. `destroy_default_applied` is `true`, and **Enable destroy** in the tray is unticked |
+| 1.1.3-A (migration) | On the 1.1.1 or 1.1.2 install you already have, open the config file before and after updating, and look at `destroy_enabled` | Before: on a 1.1.1 install there is no `destroy_enabled`, only the retired `keep_ready`; on a 1.1.2 install it may be `true`, because 1.1.2's migration wrote it from `keep_ready`. After updating to 1.1.4: `destroy_enabled` is `false`, `destroy_default_applied` is `true`, and **Enable destroy** in the tray is unticked |
 | 1.1.3-B (migration, tick kept) | After A, tick **Enable destroy**, quit, start again, and read the config | `destroy_enabled` is still `true`: the one time reset did not run twice |
 | 1.1.3-C (fresh install) | Install 1.1.3 on a machine that never ran Muse, then read the config | `destroy_enabled` is `false`, and the tray shows **Enable destroy** unticked |
 | 1.1.3-D (B10 remainder) | Start a draft in a chat, then click an `instagram.com` or `facebook.com` link that opens a new window | The browser opens the link, the chat and the draft stay, and the window shows no partner page |
 | 1.1.3-E (B12 race) | **Enable destroy** on and a 1 minute threshold. Watch the log for `destroying the webview`, then press `Ctrl+Alt+M` in that same second. Repeat about 20 times | Every time, a window comes back and stays; none of the attempts leaves you with only the tray icon |
-| 1.1.3-F (N2, B12 unreachable) | While Muse is hidden and destroy is on, end `msedgewebview2.exe` in Task Manager, then wait | No window pops up on its own. Summoning it afterwards brings back a window where you left it |
+| 1.1.3-F (N2, B12 unreachable) | While Muse is hidden and destroy is on, end the `msedgewebview2.exe` **browser process** (the one using the most memory; a renderer child only produces the crash dialog) in Task Manager, then wait | No window pops up on its own. Summoning afterwards brings back the last muse.ai page it had finished loading, not the home page. If the crash lands before the first page finishes loading, the rebuild starts at the home page; that is the documented fallback |
 | 1.1.3-G (N3) | Hide the window, end `msedgewebview2.exe`, then press `Ctrl+Alt+M` once | Exactly one window appears, not a flash of a window plus another |
-| 1.1.3-H (N6) | Minimize, quit from the tray, start Muse again | The size and position are the ones from before the minimize. The log does not say `saved geometry` while minimized |
-| 1.1.3-I (N8) | Start a large download, then **Destroy now**, then hide the window past the threshold | The log says the download held the destroy once, not once a minute. After the download ends, the destroy runs |
+| 1.1.3-H (N6) | Minimize, quit from the tray, start Muse again | The size and position are the ones from before the minimize; repeat once with a maximized window, which comes back maximized |
+| 1.1.3-I (N8) | Start a large download, then **Destroy now**, then hide the window past the threshold | The log says the download held the destroy once, not once a minute. **Destroy now** ends the download wait, so the next hidden period destroys on time and the held count does not carry into it |
 | 1.1.3-J (B20) | Window on a secondary monitor at a different display scale, quit, start | It returns to that monitor, not the primary one |
-| 1.1.3-K (N4) | With **Start with Windows** off, start Muse and read the log | One `start with windows` line that matches the tick state in the tray; the checkmark does not flip on its own |
+| 1.1.3-K (N4) | Flip **Start with Windows** in the tray, quit, start Muse and read the log | The log prints a `start with windows` line only when the tick state and the registry disagreed, and the checkmark never flips on its own |
 | 1.1.3-L (DN3, destroy off) | With **Enable destroy** off, hide the window and wait past the threshold, then summon it | The page is still there, unsuspended, and no destroy line is in the log |
 | 1.1.3-N (weight) | With **Enable destroy** ticked, re-measure visible, suspended and destroyed, as in the bar | Within the bar limits. Write your figures in the table |
 
+## Owner machine tests for 1.1.4
+
+| Check | How | Expected |
+| --- | --- | --- |
+| 1.1.4-A (N2) | Open a specific chat, let it finish loading, hide the window, end the `msedgewebview2.exe` browser process, then summon | The window comes back on that chat, not the home page, and never takes focus while still hidden. If the crash lands before the first page finishes loading, the rebuild starts on the home page; that is the documented fallback |
+| 1.1.4-B (M3) | Minimize the window, end the browser process, wait | The rebuilt window stays minimized and never jumps to the foreground |
+| 1.1.4-C (M4) | While hidden, end the browser process before the page has finished loading, then summon | The rebuilt window is suspended on the first load; the log shows the suspend for a page that had not finished loading |
+| 1.1.4-D (B10 remainder) | Start a draft in a chat, then click a plain `facebook.com` or `instagram.com` link in the chat body (no new window) | The default browser opens it, the chat and the draft stay, and the log names the host |
+| 1.1.4-E (M8) | In the page's DevTools console, run `window.open('https://github.com/')` programmatically | The log line reads `new window requested origin=github.com user_initiated=false`. 1.1.4 only records the flag; whether to ignore gesture-less opens is decided from this test before any behaviour change |
+| 1.1.4-F (B20, mixed scales) | With the 1.1.3-J setup, move the window between monitors of different scales, quit, start | The window returns to its last position on the right monitor at every scale; nothing recentres |
+
 ## Before you start
 
-1. Install `Muse_1.1.3_x64-setup.exe`. If Windows shows the blue SmartScreen
+1. Install `Muse_1.1.4_x64-setup.exe`. If Windows shows the blue SmartScreen
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
 2. Turn notifications on: **Settings**, **System**, **Notifications**. Find
@@ -136,7 +152,9 @@ toast. Click the tray icon once: the window comes back.
 On a muse.ai page, click an ordinary external link (one that leaves muse.ai, for
 example a GitHub link in a shared note). The default browser opens it, Muse does
 not navigate away, and the log gains a line naming the host. Repeat with
-Ctrl+click.
+Ctrl+click. Then click a plain `facebook.com`, `meta.com` or `instagram.com`
+link inside a chat body: the browser opens it and the chat, the draft and any
+attachment stay untouched.
 
 ### 5. Downloads
 
@@ -199,9 +217,12 @@ switch is off.
   rebuilds the window.
 - **Destroy now** while the switch is off: the item cannot be clicked. With the
   switch on it destroys the window at once, and the log records the change.
-- Upgrade from 1.1.1: if **Keep ready** was on, the tray shows **Enable destroy**
-  off; if it was off, the tray shows it on. Check `destroy_enabled` in the config
-  file and confirm the retired `keep_ready` key is gone after the next write.
+- Upgrade from 1.1.1 or 1.1.2: **Enable destroy** comes up off either way,
+  because 1.1.2's migration could read the retired `keep_ready` as a yes. Check
+  `destroy_enabled` in the config file: it is `false` and
+  `destroy_default_applied` is `true` after the first start on this version. If
+  you want the 7.4 MB shell, tick **Enable destroy** yourself; that tick
+  survives every later restart.
 - Minimize the window with the switch on and off: in both modes the taskbar
   button stays, the page is suspended while minimized, and restoring it resumes
   the page without a reload.
@@ -270,7 +291,7 @@ result.
 
 Uninstall from **Settings**, **Apps**, **Installed apps**. The uninstaller asks
 whether to delete the application data; leave it unticked. Reinstall
-`Muse_1.1.2_x64-setup.exe` and start it: still signed in, window position and
+`Muse_1.1.4_x64-setup.exe` and start it: still signed in, window position and
 tray settings unchanged.
 
 ### 18. Automatic update prompt

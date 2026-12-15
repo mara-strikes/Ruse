@@ -42,7 +42,7 @@ Built with: Tauri 2, WebView2 and Rust.
 
 ## Install
 
-1. Download `Muse_1.1.2_x64-setup.exe` from the release page (or from the latest
+1. Download `Muse_1.1.4_x64-setup.exe` from the release page (or from the latest
    green Actions run, as a build artifact).
 2. Run it. If the blue SmartScreen box appears, choose **More info**, then
    **Run anyway**. It appears because the installer is unsigned, not because
@@ -94,7 +94,8 @@ Muse has four states, and they are the whole point of the project:
 3. Hidden past the threshold (30 minutes by default), with **Enable destroy**
    ticked. The window and the WebView are destroyed completely. Only the small
    Rust shell and the tray icon remain (7.4 MB measured). Summoning recreates the
-   window and reloads muse.ai from the saved profile.
+   window on the last muse.ai page it had finished loading, or on the home page
+   if it never got that far.
 
 4. Quit. Nothing stays resident.
 
@@ -188,7 +189,9 @@ manual checks still offer it.
 
 The installer signature is verified against a public key compiled into the app
 (`plugins.updater.pubkey` in `src-tauri/tauri.conf.json`), so a modified installer
-or a tampered update manifest is refused. The update endpoint is
+is refused. The update manifest itself is not signed: tampering with it can only
+make the app fetch a different file, which the signature check then refuses. The
+update endpoint is
 `https://github.com/sameraskar/muse-windows-wrapper/releases/latest/download/latest.json`.
 
 ## Configuration
@@ -209,9 +212,10 @@ defaults instead of failing.
 | `window.x` | number or null | `null` | Restored left position. Ignored if it would be off screen. |
 | `window.y` | number or null | `null` | Restored top position. Ignored if it would be off screen. |
 | `window.maximized` | boolean | `false` | Restore maximized. |
-| `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView is destroyed. Clamped to 1 to 1440. |
+| `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `true` | Hardware acceleration. Off uses a separate profile, see below. |
-| `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready`, which meant the opposite. |
+| `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready` and reset to off once during that migration, so the default is off for new installs and upgraders alike. |
+| `destroy_default_applied` | boolean | `false` | Set by Muse once the migration above has run. Deleting this key from the config resets `destroy_enabled` to off the next time Muse starts. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
@@ -354,7 +358,8 @@ Pinned versions: Tauri 2.13.0, tauri-build 2.8.0, Tauri CLI 2.13.0, the official
 plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0, opener
 2.7.3, updater 2.14.1, webview2-com 0.39.1 and windows 0.62.2 (the versions Tauri
 2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12), plus notify-rust 4 for
-toasts and winreg 0.52 to read the app identity key. Toasts do not go through a
+toasts and winreg 0.52 to write the app identity key that toasts need (and read
+it back to log it). Toasts do not go through a
 Tauri notification plugin: its Windows backend discards the result of the call, so
 a refused toast still looked sent. The build steps and the rules a change must
 follow are in `AGENTS.md`.

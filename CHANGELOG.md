@@ -2,6 +2,33 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.1.4] - re-audit of 1.1.3 closed
+
+No new control. The remaining findings from the re-audit are fixed, with unit
+tests on the pure decision logic and machine tests listed in `TESTING.md`.
+
+- Partner links inside a chat leave through clicks as well as new windows: a
+  plain `facebook.com`, `meta.com` or `instagram.com` link in the chat body
+  opens in your default browser, and the chat, the draft and any attachment
+  stay in the window. The click script is unchanged in scope: it forwards
+  outside anchors, reads no page content and changes no DOM.
+- A crash rebuild goes back to the last muse.ai page the window had finished
+  loading, not the home page, and never takes focus while still hidden. If the
+  crash lands before the first page finishes loading, the rebuild starts on the
+  home page; the window never saw a page to go back to.
+- A rebuilt window is suspended as soon as its page has loaded, minimized or
+  hidden, so a page that never finished loading cannot stay awake.
+- A destroy that is waiting for a download is no longer raced by a failing
+  window: the decision is made under the same lock as the phase, and
+  **Destroy now** clears the wait so the next hidden period destroys on time.
+- New-window requests now log whether the gesture was user initiated, so a
+  gesture-less `window.open` can be judged from the log. Behaviour is
+  unchanged pending that machine test.
+- Window positions survive a monitor that reports an unusable scale factor.
+- The update manifest is not signed; `README.md` now says so, and a
+  `rust-version` of 1.82 in `Cargo.toml` matches the code the minimum toolchain
+  must compile.
+
 ## [1.1.3] - audit fixes, and one migration correction
 
 The re-audit of 1.1.2 is worked through in this release. No new control; the
