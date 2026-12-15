@@ -351,8 +351,7 @@ pub fn bounds_are_on_screen(x: i32, y: i32, screens: &[(i32, i32, u32, u32)]) ->
 }
 
 /// Set by a crash rebuild of a visible window that did not have focus (P8).
-static REBUILD_WITHOUT_FOCUS: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static REBUILD_WITHOUT_FOCUS: AtomicBool = AtomicBool::new(false);
 
 /// The target a rebuild really builds: the one captured at the crash, unless a
 /// summon landed while the rebuild waited and moved the phase to Visible (P5,

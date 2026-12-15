@@ -19,8 +19,7 @@ static LAST_MUSE_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// only. Checked when a url is recorded and again before the rebuild opens it
 /// (P9, 1.1.5).
 pub fn is_restorable_muse_url(url: &Url) -> bool {
-    url.scheme() == "https"
-        && crate::navigation::is_muse_host(url.host_str().unwrap_or_default())
+    url.scheme() == "https" && crate::navigation::is_muse_host(url.host_str().unwrap_or_default())
 }
 
 /// Passed by the autostart entry so a launch from the registry is known to be
