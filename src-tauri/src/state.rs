@@ -465,7 +465,10 @@ mod tests {
         core.config.lock().expect("config lock").destroy_enabled = true;
         assert_eq!(core.destroy_now_refusal(), None);
         core.begin_destroy();
-        assert_eq!(core.destroy_now_refusal(), Some("a destroy is already closing the window"));
+        assert_eq!(
+            core.destroy_now_refusal(),
+            Some("a destroy is already closing the window")
+        );
         core.clear_destroy_allowed();
         assert_eq!(core.destroy_now_refusal(), None);
     }

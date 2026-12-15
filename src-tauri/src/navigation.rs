@@ -218,7 +218,6 @@ mod new_window_tests {
         }
     }
 
-
     #[test]
     fn a_partner_link_clicked_in_a_chat_leaves_for_the_browser() {
         // B10, 1.1.4: the same-window remainder. An ordinary link to a sign in
