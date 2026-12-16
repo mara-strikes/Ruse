@@ -12,8 +12,8 @@ pub const MIN_ZOOM_FACTOR: f64 = 0.5;
 pub const MAX_ZOOM_FACTOR: f64 = 3.0;
 pub const DEFAULT_ZOOM_FACTOR: f64 = 1.0;
 
-pub const MIN_WINDOW_WIDTH: u32 = 900;
-pub const MIN_WINDOW_HEIGHT: u32 = 600;
+pub const MIN_WINDOW_WIDTH: u32 = 200;
+pub const MIN_WINDOW_HEIGHT: u32 = 120;
 pub const DEFAULT_WINDOW_WIDTH: u32 = 1400;
 pub const DEFAULT_WINDOW_HEIGHT: u32 = 900;
 

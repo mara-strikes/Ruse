@@ -16,6 +16,12 @@ Memory squeeze for low RAM machines:
 - The WebView memory usage target now stays at low while the window is
   visible, instead of returning to normal when the window is shown.
 
+Smaller minimum window size:
+
+- The window can now be shrunk to 200 by 120, down from 900 by 600, so it
+  can be tucked away at nearly nothing instead of stopping at a fixed
+  floor.
+
 ## [1.1.6] - Rusty Muse
 
 Muse is now Rusty Muse. The new name shows in the window title, the tray
