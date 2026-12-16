@@ -26,6 +26,15 @@ separate, independent project with its own focus:
   shortcut straight to the clipboard, downloads, and zoom that persists across
   restarts.
 
+### Companion use
+
+Rusty Muse and the official Muse app show the same account and the same
+chats. Keep the official app running minimized for paired computer use and
+file access, and use Rusty Muse as the light everyday window. A request you
+type in Rusty Muse reaches the same Muse, which can act on your PC through the
+official app while that app stays running and signed in. Rusty Muse itself
+asks for no file access and no PC control.
+
 ### Enable destroy
 
 **Enable destroy** is off by default, for new installs and for upgraders. Left
