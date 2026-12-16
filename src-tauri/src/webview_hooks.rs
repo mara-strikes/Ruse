@@ -196,6 +196,95 @@ pub fn click_forward_script() -> String {
     CLICK_FORWARD_TEMPLATE.replace("__MUSE_HOSTS__", &hosts)
 }
 
+/// Fork only, not upstream: the OLED black script. Upstream's rule is
+/// that the click forwarder is the only injected script and the page is
+/// never touched; this fork breaks that rule on purpose, for one
+/// switch, at the fork owner's request. When `oled_black` is on in the
+/// config, dark backgrounds the page paints (any colour whose channels
+/// are all at most 42, and not already pure black) are rewritten to
+/// true black, which is what an OLED panel actually turns off for.
+/// Lighter colours, text, images and gradients are left alone. It
+/// reads computed styles only, writes only background colours and its
+/// own marker attribute, and sends nothing anywhere.
+pub const OLED_BLACK_TEMPLATE: &str = r##"
+(() => {
+  if (window.__museOledBlack) return;
+  window.__museOledBlack = true;
+  const museHosts = [__MUSE_HOSTS__];
+  const isMuse = (host) => {
+    const name = host.toLowerCase().replace(/\.$/, "");
+    return museHosts.some((base) => name === base || name.endsWith("." + base));
+  };
+  let here;
+  try { here = new URL(location.href).hostname; } catch (_) { return; }
+  if (!here || !isMuse(here)) return;
+  const LIMIT = 42;
+  const paint = (el) => {
+    if (!el || el.nodeType !== 1 || el.dataset.museOled === "1") return;
+    let bg;
+    try { bg = getComputedStyle(el).backgroundColor; } catch (_) { return; }
+    const m = bg.match(/rgba?\(([^)]+)\)/);
+    if (!m) return;
+    const parts = m[1].split(",").map((p) => parseFloat(p));
+    const alpha = parts.length > 3 ? parts[3] : 1;
+    if (alpha === 0) return;
+    const [r, g, b] = parts;
+    if (r <= LIMIT && g <= LIMIT && b <= LIMIT) {
+      el.dataset.museOled = "1";
+      if (r + g + b > 0) el.style.backgroundColor = "#000";
+    }
+  };
+  const pending = new Set();
+  let scheduled = false;
+  const flush = () => {
+    scheduled = false;
+    for (const el of pending) {
+      paint(el);
+      if (el.querySelectorAll) for (const child of el.querySelectorAll("*")) paint(child);
+    }
+    pending.clear();
+  };
+  const queue = (el) => {
+    pending.add(el);
+    if (!scheduled) { scheduled = true; setTimeout(flush, 100); }
+  };
+  const start = () => {
+    const style = document.createElement("style");
+    style.textContent = "html, body { background: #000 !important; }";
+    (document.head || document.documentElement).appendChild(style);
+    queue(document.documentElement);
+    new MutationObserver((records) => {
+      for (const rec of records) {
+        if (rec.type === "attributes") queue(rec.target);
+        for (const node of rec.addedNodes) if (node.nodeType === 1) queue(node);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+"##;
+
+pub fn oled_black_script() -> String {
+    let hosts = crate::navigation::MUSE_HOSTS
+        .iter()
+        .map(|host| format!("{host:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    OLED_BLACK_TEMPLATE.replace("__MUSE_HOSTS__", &hosts)
+}
+
+/// The one script the shell injects: the click forwarder, plus the
+/// OLED black script appended when the fork's `oled_black` switch is
+/// on. Both halves are generated from the same host list.
+pub fn page_script(oled_black: bool) -> String {
+    let mut script = click_forward_script();
+    if oled_black {
+        script.push_str(&oled_black_script());
+    }
+    script
+}
+
 static LAST_EXTERNAL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
 /// True when the same URI was already opened for the browser inside
@@ -254,7 +343,7 @@ pub fn open_blocked(app: &AppHandle, url: &Url) {
 }
 
 /// Installs the handlers on every created window, recreations included.
-pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
+pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, oled_black: bool) {
     // Both flags belong to the page that just went away, not to the process. A
     // rebuild starts a fresh page that has loaded nothing, so it must be allowed
     // the offline page and its first load all over again (N5).
@@ -279,7 +368,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
         };
 
         log::info!("downloads folder: {}", downloads_dir.display());
-        install_click_forwarding(&core);
+        install_click_forwarding(&core, oled_black);
 
         let new_window_handler =
             NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
@@ -508,8 +597,8 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
     }
 }
 
-fn install_click_forwarding(core: &ICoreWebView2) {
-    let script: Vec<u16> = click_forward_script()
+fn install_click_forwarding(core: &ICoreWebView2, oled_black: bool) {
+    let script: Vec<u16> = page_script(oled_black)
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -748,6 +837,20 @@ mod tests {
                 "{partner} must not be a muse host"
             );
         }
+    }
+
+    #[test]
+    fn oled_black_stays_out_of_the_script_unless_switched_on() {
+        let off = page_script(false);
+        assert!(off.contains("__museExternalLinks"));
+        assert!(
+            !off.contains("__museOledBlack"),
+            "no recolouring script may ship while the switch is off"
+        );
+        let on = page_script(true);
+        assert!(on.contains("__museExternalLinks"));
+        assert!(on.contains("__museOledBlack"));
+        assert!(on.contains("backgroundColor = \"#000\""));
     }
 
     #[test]
