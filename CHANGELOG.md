@@ -1,13 +1,29 @@
 # Changelog
 
-All user facing changes to Muse. Versions match the installer version.
+All user facing changes to Rusty Muse. Versions match the installer version.
+
+## [1.1.6] - Rusty Muse
+
+The app is now called Rusty Muse wherever you see a name: the window title,
+the tray tooltip and menu, dialogs, toasts and the offline page. The project
+repository moved to https://github.com/sameraskar/rusty-muse; GitHub redirects
+the old address, and the update check keeps working for installed copies.
+
+- The README opening now explains what Rusty Muse is, how it differs from the
+  official Muse app on the Microsoft Store, what Enable destroy does (off by
+  default, for new installs and upgraders) and that development is paused
+  until mid January 2027.
+- Kept on purpose: the installer file name, install folder, Start Menu
+  shortcut, binary name and bundle identifier. Renaming them would make an
+  update install a second copy, break toasts and lose sign-in, settings and
+  zoom.
 
 ## [1.1.5] - stable base
 
 No new control. This release closes the 1.1.4 re-audit and is the base the
 beta branch starts from.
 
-Muse is an unofficial wrapper. It is not affiliated with, endorsed by or
+Rusty Muse is an unofficial wrapper. It is not affiliated with, endorsed by or
 connected to muse.ai or Meta.
 
 - **Installing and updating.** Windows SmartScreen may warn on a fresh install
@@ -19,22 +35,22 @@ connected to muse.ai or Meta.
   chat untouched.
 
 - **Enable destroy stays off by default, upgraders included.** Nothing in this
-  release turns it on. With it off, Muse keeps the page, the chat, the draft and
+  release turns it on. With it off, Rusty Muse keeps the page, the chat, the draft and
   any attachment while it sits in the tray. Tick it only if you want the 7.4 MB
   tray shell instead of a suspended page; a summon after a destroy then reloads
   the last chat, and the draft is gone.
 - A crash rebuild, and a summon after a destroy, go back to the chat on screen.
-  Muse now records the address on every change, including moves between chats
+  Rusty Muse now records the address on every change, including moves between chats
   that never reload the page. Only https muse.ai addresses are kept.
 - A crash rebuild never takes focus while hidden, minimized, or on screen but
   behind another window. A browser crash still loses the draft; see Known
   limits in `README.md`.
-- A page that fails while Muse is in the tray no longer raises a dialog over
-  your work. The reload question waits for the next time you open Muse.
+- A page that fails while Rusty Muse is in the tray no longer raises a dialog over
+  your work. The reload question waits for the next time you open Rusty Muse.
 - A minimized rebuild gets the same suspend retry as a hidden one.
 - A summon pressed during a crash rebuild is no longer lost, and a destroy
   that fails to close the window no longer leaves a summon behind.
-- The log keeps only the scheme and host of any address, from Muse or from a
+- The log keeps only the scheme and host of any address, from Rusty Muse or from a
   library, so chat and video paths never reach `muse.log`.
 - Docs corrected to match the code: the click script's scope, the update
   manifest wording, the destroy marker default and its reset after a
@@ -84,7 +100,7 @@ the upgrade, which is what 1.1.2 meant but did not deliver.
   an unsent draft.
 - Links that open a new window on facebook.com, meta.com or instagram.com now go
   to your default browser like any other outside link, instead of replacing the
-  chat. Sign-in navigation inside Muse is unchanged, so the sign-in flow still
+  chat. Sign-in navigation inside Rusty Muse is unchanged, so the sign-in flow still
   finishes in the window.
 - A summon that lands while a destroy is in flight now queues the window for a
   rebuild instead of leaving the shell with no window.
@@ -104,7 +120,7 @@ the upgrade, which is what 1.1.2 meant but did not deliver.
   unchanged and backed by tests.
 - Docs and code comments corrected where they disagreed with the code: the
   update check follows GitHub's redirect (the signature is the protection, not
-  redirect refusal), Muse also writes a registry key for its app identity and,
+  redirect refusal), Rusty Muse also writes a registry key for its app identity and,
   when ticked, an autostart Run entry, the issue form no longer claims paths are
   never logged, and the top level docs describe destroy as depending on
   **Enable destroy**.
@@ -120,7 +136,7 @@ below is a fix to behaviour that was already promised; the only new control is
   destroy runs and **Destroy now** is clickable. Unticked, and it is off on a new
   install: no automatic destroy ever runs, **Destroy now** is greyed out, and the
   chat, the draft text and any attachment stay alive in the suspended page while
-  Muse sits in the tray. The memory trade is explicit: 7.4 MB for the shell alone
+  Rusty Muse sits in the tray. The memory trade is explicit: 7.4 MB for the shell alone
   when destroyed, or the suspended level with the state preserved. An install
   that had Keep ready on is migrated to destroy off, and one that had it off is
   migrated to destroy on, so nothing starts destroying work that used to be kept.
@@ -148,8 +164,8 @@ below is a fix to behaviour that was already promised; the only new control is
   instead of being asked to reload.
 - Summoning the window during an in-flight destroy keeps it: the summon is
   replayed once the rebuild is done instead of hiding the window just asked for.
-- Closing Muse at a Windows shutdown, restart or logoff never holds the session
-  open. Only a window close with no system shutdown behind it keeps Muse in the
+- Closing Rusty Muse at a Windows shutdown, restart or logoff never holds the session
+  open. Only a window close with no system shutdown behind it keeps Rusty Muse in the
   tray.
 - A tray click toggles by what the window is doing, not by whether it has focus,
   so a click on a visible window hides it as the docs describe.
@@ -188,7 +204,7 @@ release.
 
 - Automatic updates. A native dialog offers Update now, Later or View release
   notes. Update now installs a signed NSIS installer in passive mode. The shell
-  checks shortly after startup and then at most every 24 hours while Muse is
+  checks shortly after startup and then at most every 24 hours while Rusty Muse is
   resident, including when the window is destroyed and only the tray remains.
   Later records that version so automatic checks stop offering it; manual checks
   still do. The tray gains Check for updates, Check for updates automatically
@@ -204,7 +220,7 @@ release.
   line per attempt.
 - Crash visibility. A panic in the shell now writes its location and message to
   the same rotating log, instead of disappearing. When the WebView2 process
-  itself dies, the failure is logged and Muse offers to reload the page.
+  itself dies, the failure is logged and Rusty Muse offers to reload the page.
 - Save log for support. The tray action zips the log files, opens the support
   folder and opens a prefilled GitHub issue, so a report arrives with the
   version and the log attached by hand.
@@ -218,7 +234,7 @@ release.
   the plain tooltip.
 - Toast delivery. Windows shows a toast only when the AppUserModelID resolves to
   a registered app, and the notification plugin discarded the result of that
-  call, so a refused toast still logged as shown. Muse now sets its process app
+  call, so a refused toast still logged as shown. Rusty Muse now sets its process app
   id, writes the `HKCU` AppUserModelId key with the display name and the icon,
   and checks for the Start Menu shortcut at startup, logging which part is
   missing. The toast call goes straight to the Windows API and logs every
@@ -227,7 +243,7 @@ release.
   including an update or a silent install.
 - Download complete dialog. A small native dialog names the finished file and
   offers **Open folder** and **Close**, on its own thread, so it appears even
-  while Muse is in the tray. The tray gains **Download complete dialog**, on by
+  while Rusty Muse is in the tray. The tray gains **Download complete dialog**, on by
   default. The update dialog wording is now **Could not reach the release
   server.**
 - Permissions. Microphone and camera are granted to muse.ai only. The sign-in
@@ -262,7 +278,7 @@ remaining Stage B gaps and freezes the measured numbers as the regression bar.
   The chain now fills every archive slot, and two unit tests pin the plan and the
   files actually left on disk.
 - GPU off sign-in warning. Turning `gpu_acceleration` off starts a separate
-  WebView2 profile, which begins signed out. Muse now logs that fact on every
+  WebView2 profile, which begins signed out. Rusty Muse now logs that fact on every
   start in that mode and shows one toast the first time the profile is created,
   so the fresh sign-in is expected rather than surprising. On by default, so
   nothing changes for anyone who leaves the setting alone.
@@ -334,7 +350,7 @@ Changed:
 
 - Navigation allowlist now includes `facebook.com`, `meta.com` and
   `instagram.com` and their subdomains, so the Meta account sign-in completes
-  inside the Muse window. `facebook.com` came from the blocked origin in the
+  inside the Rusty Muse window. `facebook.com` came from the blocked origin in the
   0.1.0 log (`https://www.facebook.com`); `meta.com` and `instagram.com` are the
   account pages the same flow can reach after the Facebook step. Every other
   host still opens in the default browser and blocked origins are still logged
@@ -352,10 +368,10 @@ Added:
 
 - Tauri 2 shell (Rust) around muse.ai in the system WebView2 runtime, one window,
   standard Windows title bar, minimum size 900x600.
-- Tray icon with Open Muse, Screenshot to clipboard, Keep ready, Start with
-  Windows, Open Downloads folder and Quit Muse. Left click toggles show and hide.
+- Tray icon with Open Rusty Muse, Screenshot to clipboard, Keep ready, Start with
+  Windows, Open Downloads folder and Quit Rusty Muse. Left click toggles show and hide.
   Closing with X hides to the tray and shows a one time notification explaining
-  where Muse went and how to quit.
+  where Rusty Muse went and how to quit.
 - Show and hide hotkey `Ctrl+Alt+M`, falling back to `Ctrl+Shift+M` and then
   `Ctrl+Alt+Space`, and a notification naming the combination that registered.
 - Screenshot hotkey `Ctrl+Alt+S`, falling back to `Ctrl+Shift+S`, capturing the

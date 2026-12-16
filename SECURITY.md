@@ -1,12 +1,12 @@
 # Security
 
-Muse is an unofficial, MIT licensed project. It is not made by, endorsed by or
+Rusty Muse is an unofficial, MIT licensed project. It is not made by, endorsed by or
 connected to muse.ai or Meta.
 
 ## Reporting a security issue
 
 Open an issue at
-https://github.com/sameraskar/muse-windows-wrapper/issues and say in the title
+https://github.com/sameraskar/rusty-muse/issues and say in the title
 that it is a security report. If the details would put other users at risk,
 describe the impact first and leave out the step-by-step exploit until a fix is
 planned. There is no bug bounty and no guaranteed response time.
@@ -18,8 +18,8 @@ is useful, but read it first and remove anything personal.
 
 - No telemetry, no analytics, no crash reporting service. A panic is written to
   the local log only.
-- The only network requests Muse makes on its own are update checks against
-  `https://github.com/sameraskar/muse-windows-wrapper/releases`, once shortly
+- The only network requests Rusty Muse makes on its own are update checks against
+  `https://github.com/sameraskar/rusty-muse/releases`, once shortly
   after startup and then at most once every 24 hours, and only when automatic
   update checks are on. Nothing about you is sent: the request carries no
   identifiers, and the response is a public release manifest.
@@ -43,7 +43,7 @@ is useful, but read it first and remove anything personal.
   `ALLOWED_HOSTS`. A test checks the Rust mirror of the click rule, not the
   JavaScript itself. Tauri itself injects its own
   bootstrap into every WebView2 it creates; that code belongs to Tauri, not to
-  Muse.
+  Rusty Muse.
 - Updates are only installed when the signature on the installer matches the
   public key compiled into the app (`plugins.updater.pubkey` in
   `src-tauri/tauri.conf.json`). A tampered installer is refused before anything
@@ -57,7 +57,7 @@ is useful, but read it first and remove anything personal.
   installer.
 - The only local data is the WebView2 profile (your muse.ai session), the config
   file, the log and any support zip you ask for, all under
-  `%LOCALAPPDATA%\com.samer.musewrapper`. Outside that folder Muse writes two
+  `%LOCALAPPDATA%\com.samer.musewrapper`. Outside that folder Rusty Muse writes two
   things: its app identity key under
   `HKCU\Software\Classes\AppUserModelId\com.samer.musewrapper`, which Windows
   needs before it will show a notification from an unsigned per-user install, and

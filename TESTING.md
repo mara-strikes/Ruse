@@ -1,4 +1,4 @@
-# Testing Muse 1.1.4
+# Testing Rusty Muse 1.1.4
 
 This is the acceptance script. Anyone can run it on their own Windows machine:
 do the steps in order, write the result in the table at the end, and compare
@@ -20,9 +20,9 @@ them directly.
 
 | Measure | v1 measured | Limit (fail above this) | How to read it |
 | --- | --- | --- | --- |
-| Visible, resting | 657.7 MB total working set | 780 MB | Task Manager, Details tab, add the Muse and every msedgewebview2 process, Working set column |
+| Visible, resting | 657.7 MB total working set | 780 MB | Task Manager, Details tab, add the Rusty Muse and every msedgewebview2 process, Working set column |
 | Hidden and suspended | 310.8 MB private total, 0% CPU | 400 MB, and CPU must read 0 | Same list, Private bytes column, wait 1 minute after hiding |
-| Destroyed, shell only | 7.4 MB | 25 MB | One Muse process left |
+| Destroyed, shell only | 7.4 MB | 25 MB | One Rusty Muse process left |
 | Summon from destroyed | 7 to 10 seconds, still signed in | 20 seconds | Enable destroy ticked, Ctrl+Alt+M with the threshold already elapsed |
 | Hidden threshold | 30 minutes | must be 30 after any upgrade | `hidden_threshold_minutes` in the config file |
 
@@ -36,7 +36,7 @@ real names and numbered copies.
 
 One item was still unconfirmed on the reference machine: **toast appearance**.
 A toast needs a Windows app identity, which an upgraded install can be missing,
-so Muse now logs the real result of every attempt and shows the download
+so Rusty Muse now logs the real result of every attempt and shows the download
 completion as a native dialog whatever the toast does. Read a missing toast
 together with that log line, not on its own (see Before you start).
 
@@ -59,7 +59,7 @@ together with that log line, not on its own (see Before you start).
   has loaded; the download hold and the destroy decision are race hardened.
 - 1.1.5: stable base. The address is recorded on every change, so a crash
   rebuild and a summon after a destroy return to the chat on screen; the
-  minimized rebuild gets the suspend retry; the reload dialog waits while Muse
+  minimized rebuild gets the suspend retry; the reload dialog waits while Rusty Muse
   is out of sight; summon races closed; the log keeps scheme and host only. The
   1.1.5 machine tests below are the gate for this build.
 
@@ -70,14 +70,14 @@ one is a two minute check on this machine; write pass or fail next to the number
 
 | Check | How | Expected |
 | --- | --- | --- |
-| 1.1.2-A (B2, B3) | Delete the logs folder, start Muse | A fresh `muse.log` exists and starts with `Muse <version> starting` (`Muse 1.1.5 starting` for this build), before any setup line |
+| 1.1.2-A (B2, B3) | Delete the logs folder, start Rusty Muse | A fresh `muse.log` exists and starts with `Rusty Muse <version> starting` (`Rusty Muse 1.1.5 starting` for this build), before any setup line |
 | 1.1.2-B (B1) | Close the window to the tray once, then hide and show it five times, then restart | The "still running" toast appears once in total |
 | 1.1.2-C (B10) | Ctrl+click a muse.ai link in the page; then right click, Open in new window | The page you were on stays, and the browser opens the link |
 | 1.1.2-D (B12) | Tick **Enable destroy**, set the threshold to 1 minute, hide the window, press Ctrl+Alt+M at 55 seconds | The window comes back and stays: it is not closed a second later. The tighter version is 1.1.3-E |
 | 1.1.2-E (B20) | At a display scale above 100 percent, move the window to a corner, quit, start | The window returns to that corner, not the centre |
-| 1.1.2-F (B21) | Start Muse, then shut Windows down from the Start menu | Windows shuts down without waiting more than a few seconds |
+| 1.1.2-F (B21) | Start Rusty Muse, then shut Windows down from the Start menu | Windows shuts down without waiting more than a few seconds |
 | 1.1.2-G (B22) | Click the tray icon while the window is visible but another app has focus | The window hides; clicking again brings it back |
-| 1.1.2-H (B24) | Restart Muse and click a github.com link within the first second of the page appearing | The browser opens the link |
+| 1.1.2-H (B24) | Restart Rusty Muse and click a github.com link within the first second of the page appearing | The browser opens the link |
 | 1.1.2-I (B23) | Tick **Enable destroy**, start a large download, hide the window, wait past the threshold | The download finishes; the log says the threshold was held for the download, once |
 | 1.1.2-J (B17) | Download a file whose name contains `:` and a control character | The saved name has neither, and no character renders differently from its bytes |
 
@@ -91,15 +91,15 @@ the audit items they close.
 | --- | --- | --- |
 | 1.1.3-A (migration) | On the 1.1.1 or 1.1.2 install you already have, open the config file before and after updating, and look at `destroy_enabled` | Before: on a 1.1.1 install there is no `destroy_enabled`, only the retired `keep_ready`; on a 1.1.2 install it may be `true`, because 1.1.2's migration wrote it from `keep_ready`. After updating to 1.1.5: `destroy_enabled` is `false`, `destroy_default_applied` is `true`, and **Enable destroy** in the tray is unticked |
 | 1.1.3-B (migration, tick kept) | After A, tick **Enable destroy**, quit, start again, and read the config | `destroy_enabled` is still `true`: the one time reset did not run twice |
-| 1.1.3-C (fresh install) | Install the current version (1.1.5) on a machine that never ran Muse, then read the config | `destroy_enabled` is `false`, and the tray shows **Enable destroy** unticked |
+| 1.1.3-C (fresh install) | Install the current version (1.1.5) on a machine that never ran Rusty Muse, then read the config | `destroy_enabled` is `false`, and the tray shows **Enable destroy** unticked |
 | 1.1.3-D (B10 remainder) | Start a draft in a chat, then click an `instagram.com` or `facebook.com` link that opens a new window | The browser opens the link, the chat and the draft stay, and the window shows no partner page |
 | 1.1.3-E (B12 race) | **Enable destroy** on and a 1 minute threshold. Watch the log for `destroying the webview`, then press `Ctrl+Alt+M` in that same second. Repeat about 20 times | Every time, a window comes back and stays; none of the attempts leaves you with only the tray icon |
-| 1.1.3-F (N2, B12 unreachable) | While Muse is hidden and destroy is on, end the `msedgewebview2.exe` **browser process** (the one using the most memory; a renderer child only produces the crash dialog) in Task Manager, then wait | No window pops up on its own. Summoning afterwards brings back the last muse.ai page it had finished loading, not the home page. If the crash lands before the first page finishes loading, the rebuild starts at the home page; that is the documented fallback |
+| 1.1.3-F (N2, B12 unreachable) | While Rusty Muse is hidden and destroy is on, end the `msedgewebview2.exe` **browser process** (the one using the most memory; a renderer child only produces the crash dialog) in Task Manager, then wait | No window pops up on its own. Summoning afterwards brings back the last muse.ai page it had finished loading, not the home page. If the crash lands before the first page finishes loading, the rebuild starts at the home page; that is the documented fallback |
 | 1.1.3-G (N3) | Hide the window, end `msedgewebview2.exe`, then press `Ctrl+Alt+M` once | Exactly one window appears, not a flash of a window plus another |
-| 1.1.3-H (N6) | Minimize, quit from the tray, start Muse again | The size and position are the ones from before the minimize; repeat once with a maximized window, which comes back maximized |
+| 1.1.3-H (N6) | Minimize, quit from the tray, start Rusty Muse again | The size and position are the ones from before the minimize; repeat once with a maximized window, which comes back maximized |
 | 1.1.3-I (N8) | **Enable destroy** on and a 1 minute threshold. Start a large download, hide the window and wait 3 minutes. Then use **Destroy now**, summon the window, hide it again and wait past the threshold | While the download runs, the log has `threshold reached, but a download is still running` once, not every 15 seconds, and no destroy. **Destroy now** is not held by the download: it destroys at once and the unfinished download is lost. After the summon, the next hidden period destroys on time with no hold line, because the download counter went with the old window |
 | 1.1.3-J (B20) | Window on a secondary monitor at a different display scale, quit, start | It returns to that monitor, not the primary one |
-| 1.1.3-K (N4) | Flip **Start with Windows** in the tray, quit, start Muse and read the log | The log prints a `start with windows` line only when the tick state and the registry disagreed, and the checkmark never flips on its own |
+| 1.1.3-K (N4) | Flip **Start with Windows** in the tray, quit, start Rusty Muse and read the log | The log prints a `start with windows` line only when the tick state and the registry disagreed, and the checkmark never flips on its own |
 | 1.1.3-L (DN3, destroy off) | With **Enable destroy** off, hide the window and wait past the threshold, then summon it | The page is still there, unsuspended, and no destroy line is in the log |
 | 1.1.3-N (weight) | With **Enable destroy** ticked, re-measure visible, suspended and destroyed, as in the bar | Within the bar limits. Write your figures in the table |
 
@@ -120,13 +120,13 @@ the audit items they close.
 | --- | --- | --- |
 | 1.1.5-A (P1) | With **Enable destroy** ticked, open a side chat from the list, **Destroy now**, then summon | The window comes back on that side chat, not the main page |
 | 1.1.5-B (P1, crash) | Open a side chat, hide, end the `msedgewebview2.exe` browser process, summon | Back on that side chat; no focus was taken while hidden. The draft is lost, as documented |
-| 1.1.5-C (P7) | Hide Muse, end a renderer process, wait, then summon | No dialog appears while hidden; the reload question appears after the summon |
+| 1.1.5-C (P7) | Hide Rusty Muse, end a renderer process, wait, then summon | No dialog appears while hidden; the reload question appears after the summon |
 | 1.1.5-D (P4) | Minimize, end the browser process before the page loads, wait | The log shows the suspend retry for the minimized rebuild |
-| 1.1.5-E (P10) | Use Muse for a while, open chats and a link, then read `muse.log` | No line contains a URL path, only scheme and host |
+| 1.1.5-E (P10) | Use Rusty Muse for a while, open chats and a link, then read `muse.log` | No line contains a URL path, only scheme and host |
 
 ### Excluded by the owner (accepted limits, untested)
 
-- Windows shutdown with Muse in the tray.
+- Windows shutdown with Rusty Muse in the tray.
 - The offline page on real network loss (section 12 below is kept for reference but is not part of the gate).
 - The hotkey on an AltGr keyboard layout.
 
@@ -136,9 +136,9 @@ the audit items they close.
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
 2. Turn notifications on: **Settings**, **System**, **Notifications**. Find
-   **Muse** in the list and switch it on, then turn **Do not disturb** (Focus
+   **Rusty Muse** in the list and switch it on, then turn **Do not disturb** (Focus
    Assist) off. Without this a toast cannot appear, and that is a Windows
-   setting, not a Muse fault. If Muse is not in the list at all, the Start menu
+   setting, not a Rusty Muse fault. If Rusty Muse is not in the list at all, the Start menu
    shortcut is missing the app id the installer stamps on it: reinstall from the
    current installer and check the log line that names the shortcut. The
    download completion dialog does not depend on any of this.
@@ -152,25 +152,25 @@ the audit items they close.
 
 ### 1. First start and sign-in
 
-Start Muse from the Start menu. The window opens on the muse.ai home page. Sign
+Start Rusty Muse from the Start menu. The window opens on the muse.ai home page. Sign
 in. The whole flow, including the Facebook account step, stays inside the
 window and ends signed in.
 
 ### 2. Restart keeps the session
 
-Close Muse from the tray (**Quit Muse**), start it again. You are still signed in
+Close Rusty Muse from the tray (**Quit Rusty Muse**), start it again. You are still signed in
 with no prompt.
 
 ### 3. Close to tray, one time notice
 
-Click the window's X. The window disappears, Muse stays in the notification area,
+Click the window's X. The window disappears, Rusty Muse stays in the notification area,
 and a toast tells you it is still running. Hide it a second time: no second
 toast. Click the tray icon once: the window comes back.
 
 ### 4. External links
 
 On a muse.ai page, click an ordinary external link (one that leaves muse.ai, for
-example a GitHub link in a shared note). The default browser opens it, Muse does
+example a GitHub link in a shared note). The default browser opens it, Rusty Muse does
 not navigate away, and the log gains a line naming the host. Repeat with
 Ctrl+click. Then click a plain `facebook.com`, `meta.com` or `instagram.com`
 link inside a chat body: the browser opens it and the chat, the draft and any
@@ -183,10 +183,10 @@ Download two files with the same name from the site. The first saves as
 second as `name (1).ext`. No file is called `download`. Each finished download
 raises a small native dialog naming the file, with **Open folder** and
 **Close**; **Open folder** opens the folder that holds it.
-The dialog appears even when Muse is hidden in the tray, and turning **Download
+The dialog appears even when Rusty Muse is hidden in the tray, and turning **Download
 complete dialog** off in the tray menu stops it. A toast also reports the start
 and the result, the tray tooltip names the file while it downloads
-(`Downloading name.ext`) and goes back to `Muse` a few seconds after it ends,
+(`Downloading name.ext`) and goes back to `Rusty Muse` a few seconds after it ends,
 and the log has one line per download with the notification outcome, accepted
 or the Windows error. With **Download complete dialog** on, the dialog is what
 proves the download finished even if Windows drops the toast.
@@ -200,14 +200,14 @@ screenshot is there.
 
 Press `Ctrl+Alt+M` while the window is hidden: it comes back. Look in the log for
 the line that records which candidate was registered. If another program already
-owns a combination, Muse logs the fallback it took and the hotkey still works.
+owns a combination, Rusty Muse logs the fallback it took and the hotkey still works.
 
 ### 8. Hide, suspend, destroy, summon
 
 Tick **Enable destroy** in the tray first: this step destroys the page at the
 threshold, and with the switch off (the default) nothing is destroyed. Hide the
 window and leave the machine alone for 31 minutes (or set
-`hidden_threshold_minutes` to 1, restart Muse, and wait 2 minutes, then set it
+`hidden_threshold_minutes` to 1, restart Rusty Muse, and wait 2 minutes, then set it
 back to 30). Within a minute of hiding, weight drops to the suspended figures.
 At the threshold the webview is destroyed: weight drops to the shell figure and
 the log says the webview was destroyed. Press `Ctrl+Alt+M`: the window returns in
@@ -249,7 +249,7 @@ switch is off.
 
 ### 9b. Windows notification settings
 
-**Settings**, **System**, **Notifications**: **Muse** is on, and **Focus assist**
+**Settings**, **System**, **Notifications**: **Rusty Muse** is on, and **Focus assist**
 (now **Do not disturb**) is off. A toast from a finished download means the
 Windows channel works. If no toast ever appears on a machine, the app is still
 correct: the download dialog in step 5 is the completion proof and its
@@ -260,7 +260,7 @@ does not appear.
 ### 10. Downloads folder and Start with Windows
 
 Tray, **Open Downloads folder**: Explorer opens at your Downloads folder. Toggle
-**Start with Windows** on, restart Windows, and Muse starts hidden in the tray
+**Start with Windows** on, restart Windows, and Rusty Muse starts hidden in the tray
 with no window. Turn it back off and confirm the Registry entry is gone (the log
 records the change).
 
@@ -268,12 +268,12 @@ records the change).
 
 Move and resize the window, maximise it, quit, and start again: position, size
 and maximised state come back. Then maximise, quit, and change the screen
-resolution to something smaller, or unplug the second screen; Muse opens fully
+resolution to something smaller, or unplug the second screen; Rusty Muse opens fully
 on a visible screen instead of off the edge.
 
 ### 12. Offline page (untested, accepted limit since 1.1.5)
 
-Disable the network adapter, quit and start Muse. You get the offline page with
+Disable the network adapter, quit and start Rusty Muse. You get the offline page with
 a **Retry** button, not a blank window. Re-enable the network and press
 **Retry**: muse.ai loads.
 
@@ -281,28 +281,28 @@ a **Retry** button, not a blank window. Re-enable the network and press
 
 Open `%LOCALAPPDATA%\com.samer.musewrapper\config.json`. Change
 `hidden_threshold_minutes` to `0`, restart, and use the app once (hide it or use
-a tray toggle), then open the file again: Muse wrote `1` back. The clamped value
+a tray toggle), then open the file again: Rusty Muse wrote `1` back. The clamped value
 reaches disk on the next config write, not at startup, so opening the file
 straight after a restart can still show `0`. Break the JSON on purpose (delete a
-brace), restart: Muse starts with defaults, still signed in, and the log says the
+brace), restart: Rusty Muse starts with defaults, still signed in, and the log says the
 file was not valid JSON.
 
 ### 14. Log rotation
 
-With Muse running through a few long sessions, `muse.log` in the logs folder
+With Rusty Muse running through a few long sessions, `muse.log` in the logs folder
 never passes 1 MB. The folder holds at most `muse.log` plus `muse.1.log` to
 `muse.4.log`, and the oldest is dropped.
 
 ### 15. GPU acceleration off
 
-Quit Muse, set `"gpu_acceleration": false` in the config file, and start it. A
+Quit Rusty Muse, set `"gpu_acceleration": false` in the config file, and start it. A
 toast warns that this mode has its own profile and needs one sign-in; sign in
 once. Graphics should feel the same or better on the HD 6450. Set it back to
 `true` and your normal session is still signed in.
 
 ### 16. Single instance
 
-With Muse running, start Muse again from the Start menu. No second window
+With Rusty Muse running, start Rusty Muse again from the Start menu. No second window
 appears; the existing one comes to the front, and the log says a second launch
 was detected. Start it again from a shortcut with a long launch delay: same
 result.
@@ -316,27 +316,27 @@ tray settings unchanged.
 
 ### 18. Automatic update prompt
 
-With a newer release published, quit and start Muse and wait half a minute (the
+With a newer release published, quit and start Rusty Muse and wait half a minute (the
 first check waits 15 seconds). A native dialog appears with **Update now**,
 **Later** and **View release notes**.
 
-- Press **View release notes**: the browser opens the release page and Muse stays
+- Press **View release notes**: the browser opens the release page and Rusty Muse stays
   on the current version.
 - Press **Later**: the dialog closes, `dismissed_version` in the config file now
-  holds the newer version, and restarting Muse does not prompt again on its own.
+  holds the newer version, and restarting Rusty Muse does not prompt again on its own.
 - Right click the tray and press **Check for updates**: the same dialog appears
   even though the automatic prompt was dismissed.
 - Press **Update now**: the signed installer downloads and runs in passive mode,
-  Muse restarts on the new version.
+  Rusty Muse restarts on the new version.
 
 To test the failure path, disconnect the network and press **Check for updates**:
 a native dialog says **Could not check for updates** with a plain reason and offers
 **Retry** and **Close**. No toast is used for a manual check. Press **Retry** while
-still offline: the dialog comes back. Press **Close**: Muse keeps working.
+still offline: the dialog comes back. Press **Close**: Rusty Muse keeps working.
 
 - If the answer takes more than a second, a **Checking for updates** progress
   dialog appears first and closes itself when the answer arrives.
-- Leave Muse running offline for six hours: the automatic check stays quiet until
+- Leave Rusty Muse running offline for six hours: the automatic check stays quiet until
   that backoff has passed, then tries once more. The log holds one line per
   attempt, never a ten minute retry loop.
 
@@ -348,7 +348,7 @@ version and the zip name in the body. Open the zip: it holds the log files, and
 the log holds origins only, never page text, never full URLs, never anything you
 typed.
 
-If Muse ever crashes, the log gains a line `panic at <file>:<line>: <message>`
+If Rusty Muse ever crashes, the log gains a line `panic at <file>:<line>: <message>`
 instead of ending mid sentence. If the page itself stops responding, a dialog
 offers to reload it.
 
@@ -369,7 +369,7 @@ destroy threshold (step 8), then press `Ctrl+Alt+M`: the window comes back at
 150 percent, not at 100. Inside the
 window, `Ctrl+=` steps up to 175 percent, `Ctrl+-` steps back to 150 and `Ctrl+0`
 returns to 100. The ladder ends at 250 percent: pick 250 and `Ctrl+=` holds
-there. The log holds one `zoom` line per change. Quit, start Muse again:
+there. The log holds one `zoom` line per change. Quit, start Rusty Muse again:
 the last zoom is still there. Then edit `zoom_factor` to `2.1` in the config
 file and restart: the page opens at about 210 percent with no menu item checked.
 Edit it to `9` and restart: it opens at 300 percent, the top of the accepted
@@ -413,7 +413,7 @@ Weight, filled in from Task Manager:
 
 ## When something fails
 
-Write the test number, the pass or fail, and what you saw. Then, with Muse
+Write the test number, the pass or fail, and what you saw. Then, with Rusty Muse
 running, right click the tray and press **Save log for support**: a zip lands in
 the support folder and a prefilled GitHub issue opens in your browser. Attach the
 zip to that issue and send it. The log records origins only, never page text,

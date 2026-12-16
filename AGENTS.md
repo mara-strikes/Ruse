@@ -3,7 +3,7 @@
 These apply to anyone sending a change, human or automated. They are
 requirements, not advice.
 
-Muse is an unofficial project. It is not made by, endorsed by or connected to
+Rusty Muse is an unofficial project. It is not made by, endorsed by or connected to
 muse.ai or Meta, and nothing here may suggest otherwise.
 
 ## Builds and checks
@@ -67,5 +67,5 @@ muse.ai or Meta, and nothing here may suggest otherwise.
 
 ## Licence
 
-Muse is MIT licensed, see `LICENSE`. By contributing you agree that your change
+Rusty Muse is MIT licensed, see `LICENSE`. By contributing you agree that your change
 is released under the same licence.
