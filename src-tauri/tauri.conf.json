@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Muse",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "identifier": "com.samer.musewrapper",
   "build": {
     "frontendDist": "../ui"
@@ -38,7 +38,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwMzhDN0FDQTYzNDRDRDYKUldUV1REU21yTWM0VU9NU1hKTUVHaXdSS2Z2YmhRUEh5ZzM2amt6N044Rzh2SjlsQmg5U3pneEwK",
       "endpoints": [
-        "https://github.com/sameraskar/muse-windows-wrapper/releases/latest/download/latest.json"
+        "https://github.com/sameraskar/rusty-muse/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

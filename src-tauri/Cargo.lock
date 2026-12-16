@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "muse-wrapper"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "log",
  "notify-rust",
