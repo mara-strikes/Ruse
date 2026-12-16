@@ -206,7 +206,7 @@ pub fn click_forward_script() -> String {
 /// Lighter colours, text, images and gradients are left alone. It
 /// reads computed styles only, writes only background colours and its
 /// own marker attribute, and sends nothing anywhere.
-pub const OLED_BLACK_TEMPLATE: &str = r#"
+pub const OLED_BLACK_TEMPLATE: &str = r##"
 (() => {
   if (window.__museOledBlack) return;
   window.__museOledBlack = true;
@@ -263,7 +263,7 @@ pub const OLED_BLACK_TEMPLATE: &str = r#"
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
-"#;
+"##;
 
 pub fn oled_black_script() -> String {
     let hosts = crate::navigation::MUSE_HOSTS
