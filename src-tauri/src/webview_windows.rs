@@ -1,7 +1,6 @@
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
 };
 use webview2_com::TrySuspendCompletedHandler;
 use windows::core::Interface;
@@ -56,7 +55,13 @@ pub fn suspend(window: &WebviewWindow) {
     }
 }
 
-/// Brings the controller back, restores the memory target and resumes the page.
+/// Brings the controller back and resumes the page. The memory usage target
+/// is deliberately NOT restored to normal here: the low target set by
+/// suspend() is held while the window is visible, as a memory measure. If
+/// long streaming responses start to jank because of it, restoring normal in
+/// this function is the revert. Setting low again here also covers window
+/// creation, because create_window_in always calls resume() or suspend()
+/// straight after the build.
 /// The page must be resumed before the controller is shown: WebView2 treats a
 /// resume request on a visible controller as the wrong order.
 pub fn resume(window: &WebviewWindow) {
@@ -73,9 +78,9 @@ pub fn resume(window: &WebviewWindow) {
             };
             if let Ok(core) = core.cast::<ICoreWebView2_19>() {
                 if let Err(error) =
-                    core.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL)
+                    core.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
                 {
-                    log::warn!("could not restore the memory usage target: {error}");
+                    log::warn!("could not set the memory usage target to low: {error}");
                 }
             }
             if let Ok(core) = core.cast::<ICoreWebView2_3>() {

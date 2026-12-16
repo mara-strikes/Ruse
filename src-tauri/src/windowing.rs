@@ -17,10 +17,17 @@ use crate::{
     zoom,
 };
 
-/// Wry's own default string. Any argument string replaces it, so it is repeated
-/// here whenever a switch of our own is needed.
-const WRYS_DEFAULT_BROWSER_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+/// The browser arguments every window is built with. Any argument string
+/// replaces Wry's own default, so Wry's default disable-features list (the
+/// ms* entries) is repeated here in full, extended with switches of our own:
+/// the renderer process limit, which caps the extra renderers site isolation
+/// spawns for the sign in hosts (steady chat already runs in one renderer),
+/// SpareRendererForSitePerProcess off, because this shell never navigates
+/// cross site in the window, so a warm spare renderer is pure waste, and
+/// BackForwardCache off, because frozen copies of navigated away pages are
+/// memory this window does not need to keep.
+const BROWSER_ARGS: &str =
+    "--renderer-process-limit=1 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache";
 
 /// Set once the threshold has been held back by a running download, so that line
 /// appears once per hidden period instead of every fifteen seconds (N8).
@@ -220,12 +227,15 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
             false
         });
 
-    if !config.gpu_acceleration {
-        // Different browser arguments mean a different profile directory, which
-        // is why the GPU off switch uses its own folder.
-        builder =
-            builder.additional_browser_args(&format!("--disable-gpu {WRYS_DEFAULT_BROWSER_ARGS}"));
-    }
+    // Every window gets our browser arguments; GPU off mode only adds
+    // --disable-gpu on top. Different browser arguments mean a different
+    // profile directory, which is why the GPU off switch uses its own folder.
+    let browser_args = if config.gpu_acceleration {
+        BROWSER_ARGS.to_string()
+    } else {
+        format!("--disable-gpu {BROWSER_ARGS}")
+    };
+    builder = builder.additional_browser_args(&browser_args);
 
     // N2: a rebuild that lands hidden or minimized must not take focus from
     // whatever the user is doing.

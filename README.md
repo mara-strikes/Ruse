@@ -255,7 +255,7 @@ defaults instead of failing.
 | `window.y` | number or null | `null` | Restored top position. Ignored if it would be off screen. |
 | `window.maximized` | boolean | `false` | Restore maximized. |
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
-| `gpu_acceleration` | boolean | `true` | Hardware acceleration. Off uses a separate profile, see below. |
+| `gpu_acceleration` | boolean | `false` | Hardware acceleration. Off uses a separate profile, see below. |
 | `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready` and reset to off once during that migration, so the default is off for new installs and upgraders alike. |
 | `destroy_default_applied` | boolean | `true` on a fresh install, `false` when the key is missing | Set by Rusty Muse once the migration above has run. Deleting this key resets `destroy_enabled` to off the next time Rusty Muse starts; so does a downgrade to 1.1.2 and back, once. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
