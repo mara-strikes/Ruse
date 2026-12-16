@@ -16,6 +16,14 @@ Memory squeeze for low RAM machines:
 - The WebView memory usage target now stays at low while the window is
   visible, instead of returning to normal when the window is shown.
 
+True black OLED mode (fork only):
+
+- A new `oled_black` config switch, off by default and set in the
+  config file only. When it is on, the injected page script also
+  rewrites dark page backgrounds to true black (#000), which is the
+  colour an OLED panel switches off. This is a deliberate break with
+  the upstream untouched page rule, kept inside this fork.
+
 Smaller minimum window size:
 
 - The window can now be shrunk to 200 by 120, down from 900 by 600, so it

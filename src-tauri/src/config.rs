@@ -24,6 +24,12 @@ pub struct Config {
     pub window: WindowState,
     pub hidden_threshold_minutes: u32,
     pub gpu_acceleration: bool,
+    /// Fork only, not upstream: rewrite dark page backgrounds to true
+    /// black (#000) for OLED screens. Off by default and config file
+    /// only, there is no tray toggle yet. Turning it on is this fork's
+    /// one deliberate break with the untouched page rule: the page
+    /// script then also recolours the page, see webview_hooks.rs.
+    pub oled_black: bool,
     /// Whether a window left hidden may be destroyed once the threshold has
     /// passed. Off for every install, including an upgrade: 1.1.3 cleared the
     /// choice 1.1.2 carried over from the retired "Keep ready" switch, once, so
@@ -88,6 +94,7 @@ impl Default for Config {
             window: WindowState::default(),
             hidden_threshold_minutes: DEFAULT_THRESHOLD_MINUTES,
             gpu_acceleration: false,
+            oled_black: false,
             destroy_enabled: false,
             destroy_default_applied: true,
             legacy_keep_ready: None,
@@ -232,6 +239,7 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.hidden_threshold_minutes, 30);
         assert!(!config.gpu_acceleration);
+        assert!(!config.oled_black);
         assert!(!config.destroy_enabled);
         assert!(
             config.destroy_default_applied,
