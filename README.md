@@ -249,13 +249,14 @@ defaults instead of failing.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `window.width` | number | `1400` | Restored window width in logical pixels. Minimum 900. |
-| `window.height` | number | `900` | Restored window height in logical pixels. Minimum 600. |
+| `window.width` | number | `1400` | Restored window width in logical pixels. Minimum 200. |
+| `window.height` | number | `900` | Restored window height in logical pixels. Minimum 120. |
 | `window.x` | number or null | `null` | Restored left position. Ignored if it would be off screen. |
 | `window.y` | number or null | `null` | Restored top position. Ignored if it would be off screen. |
 | `window.maximized` | boolean | `false` | Restore maximized. |
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `false` | Hardware acceleration. Off uses a separate profile, see below. |
+| `oled_black` | boolean | `false` | Fork only: rewrite dark page backgrounds to true black (#000) for OLED screens. Config file only, no tray toggle yet. |
 | `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready` and reset to off once during that migration, so the default is off for new installs and upgraders alike. |
 | `destroy_default_applied` | boolean | `true` on a fresh install, `false` when the key is missing | Set by Rusty Muse once the migration above has run. Deleting this key resets `destroy_enabled` to off the next time Rusty Muse starts; so does a downgrade to 1.1.2 and back, once. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |

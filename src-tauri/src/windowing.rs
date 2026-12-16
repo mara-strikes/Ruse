@@ -208,11 +208,11 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         )
         .visible(false)
         .data_directory(data_directory)
-        // The click forwarder is also set as the builder's initialization
+        // The page script is also set as the builder's initialization
         // script, so it runs on the very first document rather than only after
         // the WebView2 hook has installed it (B24). It is the same script, from
-        // the same template, never a second one.
-        .initialization_script(crate::webview_hooks::click_forward_script())
+        // the same templates, never a separately built one.
+        .initialization_script(crate::webview_hooks::page_script(config.oled_black))
         // Tauri's own drag and drop handler has to be off for HTML5 file drops.
         .disable_drag_drop_handler()
         .on_navigation(move |url| {
@@ -257,7 +257,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     let window = builder.build()?;
     log::info!("window built in {} ms", created_at.elapsed().as_millis());
     permissions::install(&window);
-    webview_hooks::install(&window, app, &downloads_dir);
+    webview_hooks::install(&window, app, &downloads_dir, config.oled_black);
     // Before the first paint: a window rebuilt after a destroy comes back at the
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
