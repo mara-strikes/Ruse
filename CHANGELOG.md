@@ -4,19 +4,35 @@ All user facing changes to Rusty Muse. Versions match the installer version.
 
 ## [1.1.6] - Rusty Muse
 
-The app is now called Rusty Muse wherever you see a name: the window title,
-the tray tooltip and menu, dialogs, toasts and the offline page. The project
-repository moved to https://github.com/sameraskar/rusty-muse; GitHub redirects
-the old address, and the update check keeps working for installed copies.
+Muse is now Rusty Muse. The new name shows in the window title, the tray
+tooltip and menu, dialogs, toasts and the offline page. The repository moved
+to https://github.com/sameraskar/rusty-muse. GitHub redirects the old
+address, and installed copies keep finding updates.
 
-- The README opening now explains what Rusty Muse is, how it differs from the
-  official Muse app on the Microsoft Store, what Enable destroy does (off by
-  default, for new installs and upgraders) and that development is paused
-  until mid January 2027.
-- Kept on purpose: the installer file name, install folder, Start Menu
-  shortcut, binary name and bundle identifier. Renaming them would make an
-  update install a second copy, break toasts and lose sign-in, settings and
-  zoom.
+Rusty Muse is an unofficial open source wrapper for muse.ai. It is not made
+by, endorsed by or affiliated with muse.ai or Meta. An official Muse app for
+Windows is available on the Microsoft Store
+(https://apps.microsoft.com/detail/9ppfk9b2fp5m). Rusty Muse is a separate,
+independent project that focuses on privacy, a small Rust shell and fewer
+permissions.
+
+Enable destroy is off by default, for new installs and for upgraders. Left
+off, nothing is destroyed: while the app sits in the tray, the page keeps
+your chat, your draft and any attachment, and Destroy now in the tray menu is
+greyed out. Tick it if you want the hidden app to fall to a shell of about
+7.4 MB. After the hidden threshold, the WebView is destroyed and only the Rust
+shell and the tray icon remain. When you summon the app, it reloads the last
+chat and you are still signed in, but the draft is gone.
+
+Development is paused until mid January 2027. What happens after that depends
+heavily on adoption: if people use the app and ask for more, development
+continues. Bug reports are still welcome, and critical fixes will be
+considered.
+
+The installer file name, install folder, Start Menu shortcut, binary name and
+bundle identifier keep their old names on purpose. Renaming them would make
+an update install a second copy, break toasts and lose your sign-in, settings
+and zoom.
 
 ## [1.1.5] - stable base
 
