@@ -2,6 +2,20 @@
 
 All user facing changes to Rusty Muse. Versions match the installer version.
 
+## [Unreleased]
+
+Memory squeeze for low RAM machines:
+
+- The WebView renderer count is capped at one, the spare renderer Chromium
+  keeps warm is disabled, and the back forward cache is off. Sign in pages
+  no longer spawn extra renderer processes that stay resident.
+- GPU acceleration is off by default on a fresh install, which drops the
+  GPU process and stops the chat window holding the graphics card. It can
+  still be turned on in the config file, and each mode keeps its own
+  profile and sign in as before.
+- The WebView memory usage target now stays at low while the window is
+  visible, instead of returning to normal when the window is shown.
+
 ## [1.1.6] - Rusty Muse
 
 Muse is now Rusty Muse. The new name shows in the window title, the tray

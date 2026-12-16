@@ -87,7 +87,7 @@ impl Default for Config {
         Self {
             window: WindowState::default(),
             hidden_threshold_minutes: DEFAULT_THRESHOLD_MINUTES,
-            gpu_acceleration: true,
+            gpu_acceleration: false,
             destroy_enabled: false,
             destroy_default_applied: true,
             legacy_keep_ready: None,
@@ -231,7 +231,7 @@ mod tests {
     fn defaults_match_the_documented_values() {
         let config = Config::default();
         assert_eq!(config.hidden_threshold_minutes, 30);
-        assert!(config.gpu_acceleration);
+        assert!(!config.gpu_acceleration);
         assert!(!config.destroy_enabled);
         assert!(
             config.destroy_default_applied,
@@ -275,7 +275,7 @@ mod tests {
             !config.destroy_enabled,
             "a 1.1 config that kept the window ready must not start destroying it"
         );
-        assert!(config.gpu_acceleration);
+        assert!(!config.gpu_acceleration);
         assert!(
             config.download_complete_dialog,
             "a config file written before the option existed must keep the dialog on"
