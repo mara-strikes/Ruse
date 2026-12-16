@@ -187,7 +187,7 @@ mod new_window_tests {
             "https://www.meta.com/",
             "https://www.instagram.com/p/abc",
             "https://muse.ai/watch/abc",
-            "https://github.com/sameraskar/muse-windows-wrapper",
+            "https://github.com/sameraskar/rusty-muse",
             "http://127.0.0.1:8080/",
         ] {
             assert!(

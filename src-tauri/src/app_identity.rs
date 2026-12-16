@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
-pub const DISPLAY_NAME: &str = "Muse";
+pub const DISPLAY_NAME: &str = "Rusty Muse";
 
 /// Called once at startup, before any toast can be attempted.
 pub fn install(app: &AppHandle) {

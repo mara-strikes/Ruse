@@ -1,5 +1,5 @@
 //! The shell owns update checks, never the page. One check shortly after
-//! startup, then at most one every 24 hours while Muse sits in the tray or has
+//! startup, then at most one every 24 hours while Rusty Muse sits in the tray or has
 //! destroyed its window. A failed automatic check adds a six hour backoff, so a
 //! broken endpoint cannot turn the ten minute tick into a retry loop. A manual
 //! check from the tray always runs and always ends on a native dialog.
@@ -102,8 +102,8 @@ pub fn check_from_menu(app: &AppHandle) {
     if CHECK_RUNNING.swap(true, Ordering::SeqCst) {
         log::info!("a manual update check arrived while one is running");
         dialogs::tell(
-            "Muse updates",
-            "Muse is already checking for updates. The answer arrives on its own.",
+            "Rusty Muse updates",
+            "Rusty Muse is already checking for updates. The answer arrives on its own.",
         );
         return;
     }
@@ -208,9 +208,9 @@ fn check_manually(app: AppHandle) {
                     waiter_finished.store(true, Ordering::SeqCst);
                 });
                 dialogs::checking(
-                    "Muse updates",
+                    "Rusty Muse updates",
                     "Checking for updates",
-                    "Muse is asking the release server. The answer comes in a moment.",
+                    "Rusty Muse is asking the release server. The answer comes in a moment.",
                     &finished,
                 );
                 finished.store(true, Ordering::SeqCst);
@@ -235,9 +235,9 @@ fn present(app: &AppHandle, look: Look) -> bool {
     match manual_prompt(look.kind()) {
         ManualPrompt::UpToDate => {
             dialogs::tell(
-                "Muse updates",
+                "Rusty Muse updates",
                 &format!(
-                    "You are up to date. Muse {} is the newest version.",
+                    "You are up to date. Rusty Muse {} is the newest version.",
                     app.package_info().version
                 ),
             );
@@ -255,7 +255,7 @@ fn present(app: &AppHandle, look: Look) -> bool {
                 _ => "The release server did not answer.".to_string(),
             };
             let retry = dialogs::ask_retry(
-                "Muse updates",
+                "Rusty Muse updates",
                 &format!("Could not check for updates. {reason}"),
             );
             if retry {
@@ -348,7 +348,7 @@ fn offer(app: &AppHandle, update: Update) {
                     "The update could not be installed. {}",
                     plain(&error.to_string())
                 );
-                dialogs::tell("Muse updates", &message);
+                dialogs::tell("Rusty Muse updates", &message);
                 return;
             }
             // On Windows the plugin launches the installer and ends the
@@ -371,7 +371,7 @@ fn offer(app: &AppHandle, update: Update) {
                 log::warn!("could not open the release notes: {error}");
                 notify::toast(
                     app,
-                    "Muse updates",
+                    "Rusty Muse updates",
                     &format!("Could not open the notes: {error}"),
                 );
             }
@@ -385,7 +385,7 @@ fn put_off(app: &AppHandle, version: &str) -> bool {
 }
 
 fn release_notes_url(version: &str) -> String {
-    format!("https://github.com/sameraskar/muse-windows-wrapper/releases/tag/v{version}")
+    format!("https://github.com/sameraskar/rusty-muse/releases/tag/v{version}")
 }
 
 /// The first line of a technical error, capped, so a dialog stays readable.
@@ -526,7 +526,7 @@ mod tests {
     fn release_notes_point_at_the_release_tag() {
         assert_eq!(
             release_notes_url("1.1.0"),
-            "https://github.com/sameraskar/muse-windows-wrapper/releases/tag/v1.1.0"
+            "https://github.com/sameraskar/rusty-muse/releases/tag/v1.1.0"
         );
     }
 }

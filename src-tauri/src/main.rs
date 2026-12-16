@@ -25,7 +25,7 @@ fn main() {
     logging::install_panic_hook();
     let log_dir = logging::default_log_dir();
     logging::init(&log_dir);
-    log::info!("Muse {} starting", env!("CARGO_PKG_VERSION"));
+    log::info!("Rusty Muse {} starting", env!("CARGO_PKG_VERSION"));
 
     tauri::Builder::default()
         // The single instance plugin has to be first so a second launch reaches it.
@@ -56,7 +56,7 @@ fn main() {
             windowing::on_window_event(window, event);
         })
         .build(tauri::generate_context!())
-        .expect("failed to build the Muse application")
+        .expect("failed to build the Rusty Muse application")
         .run(|app, event| {
             windowing::on_run_event(app, &event);
         });
