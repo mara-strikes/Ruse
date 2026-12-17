@@ -10,7 +10,7 @@ release `v1.1.4`.
 
 ## Frozen v1 regression bar
 
-Reference measurements, taken on the project owner's test machine (Windows 11
+Reference measurements, taken on a maintainer's test machine (Windows 11
 Pro, Intel i5-2400, 8 GB DDR3, hard disk, Radeon HD 6450, 1680x1050) on
 2026-12-11 against 0.1.3, and frozen as the bar 1.0.0 must hold. A later run on
 that machine that is worse than the limit column is a fail, whatever else passes.
@@ -63,7 +63,7 @@ together with that log line, not on its own (see Before you start).
   is out of sight; summon races closed; the log keeps scheme and host only. The
   1.1.5 machine tests below are the gate for this build.
 
-## Owner machine tests for 1.1.2
+## Maintainer machine tests for 1.1.2
 
 These are the findings from the full review that a unit test cannot prove. Each
 one is a two minute check on this machine; write pass or fail next to the number.
@@ -81,7 +81,7 @@ one is a two minute check on this machine; write pass or fail next to the number
 | 1.1.2-I (B23) | Tick **Enable destroy**, start a large download, hide the window, wait past the threshold | The download finishes; the log says the threshold was held for the download, once |
 | 1.1.2-J (B17) | Download a file whose name contains `:` and a control character | The saved name has neither, and no character renders differently from its bytes |
 
-## Owner machine tests for 1.1.3
+## Maintainer machine tests for 1.1.3
 
 Run these after the steps. Each is two minutes; write pass or fail next to the
 number. A unit test cannot prove any of them, and the numbers in brackets are
@@ -103,7 +103,7 @@ the audit items they close.
 | 1.1.3-L (DN3, destroy off) | With **Enable destroy** off, hide the window and wait past the threshold, then summon it | The page is still there, unsuspended, and no destroy line is in the log |
 | 1.1.3-N (weight) | With **Enable destroy** ticked, re-measure visible, suspended and destroyed, as in the bar | Within the bar limits. Write your figures in the table |
 
-## Owner machine tests for 1.1.4
+## Maintainer machine tests for 1.1.4
 
 | Check | How | Expected |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ the audit items they close.
 | 1.1.4-E (M8) | In the page's DevTools console, run `window.open('https://github.com/')` programmatically | The log line reads `new window requested origin=https://github.com user_initiated=false`. 1.1.4 only records the flag; whether to ignore gesture-less opens is decided from this test before any behaviour change |
 | 1.1.4-F (B20, mixed scales) | With the 1.1.3-J setup, move the window between monitors of different scales, quit, start | The window returns to its last position on the right monitor at every scale; nothing recentres |
 
-## Owner machine tests for 1.1.5
+## Maintainer machine tests for 1.1.5
 
 | Check | How | Expected |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ the audit items they close.
 | 1.1.5-D (P4) | Minimize, end the browser process before the page loads, wait | The log shows the suspend retry for the minimized rebuild |
 | 1.1.5-E (P10) | Use Rusty Muse for a while, open chats and a link, then read `muse.log` | No line contains a URL path, only scheme and host |
 
-### Excluded by the owner (accepted limits, untested)
+### Excluded by the maintainers (accepted limits, untested)
 
 - Windows shutdown with Rusty Muse in the tray.
 - The offline page on real network loss (section 12 below is kept for reference but is not part of the gate).
