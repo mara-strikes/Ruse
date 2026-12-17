@@ -75,9 +75,8 @@ fn report_shortcut() {
         log::warn!("app identity: APPDATA is not set, the Start Menu shortcut cannot be checked");
         return;
     };
-    let found = candidate_paths(&app_data)
-        .into_iter()
-        .find(|path| path.exists());
+    let candidates = candidate_paths(&app_data);
+    let found = candidates.iter().find(|path| path.exists());
     if let Some(path) = found {
         log::info!(
             "app identity: Start Menu shortcut found at {}",
@@ -85,9 +84,11 @@ fn report_shortcut() {
         );
     } else {
         log::warn!(
-            "app identity: no Start Menu shortcut at {} or {}; Windows may drop every toast, the download dialog still reports",
-            nested.display(),
-            flat.display()
+            "app identity: no Start Menu shortcut at {}, {}, {} or {}; Windows may drop every toast, the download dialog still reports",
+            candidates[0].display(),
+            candidates[1].display(),
+            candidates[2].display(),
+            candidates[3].display()
         );
     }
 }
