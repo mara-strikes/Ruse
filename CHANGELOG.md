@@ -31,6 +31,16 @@ Memory squeeze for low RAM machines:
 - The WebView memory usage target now stays at low while the window is
   visible, instead of returning to normal when the window is shown.
 
+One shell palette around OLED black (fork only):
+
+- Shell colours now live in one palette module anchored on true
+  black. The offline page and the placeholder page sit on #000
+  instead of the old blue grey, the window background is black
+  before first paint when `oled_black` is on, and the OLED page
+  script paints the palette black. Native dialogs, toasts and
+  the tray menu stay in the Windows theme: the OS owns those
+  surfaces and offers no colour to set.
+
 True black OLED mode (fork only):
 
 - A new `oled_black` config switch, off by default and set in the
