@@ -33,33 +33,50 @@ let selected = -1;
 let renderQueued = false;
 let streamTimer = null;
 
-function esc(s) {
-  return s.replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[c]));
+/* Markdown-lite: paragraphs, fenced code, inline code. Nothing else.
+   Built with DOM nodes and textContent only, never innerHTML, so
+   fixture text can never become markup. */
+function appendInline(parent, text) {
+  const bits = text.split(/`([^`]+)`/);
+  bits.forEach((bit, i) => {
+    if (!bit) return;
+    if (i % 2 === 1) {
+      const code = document.createElement("code");
+      code.textContent = bit;
+      parent.appendChild(code);
+    } else {
+      bit.split("\n").forEach((line, j, arr) => {
+        if (line) parent.appendChild(document.createTextNode(line));
+        if (j < arr.length - 1) parent.appendChild(document.createElement("br"));
+      });
+    }
+  });
 }
 
-/* Markdown-lite: paragraphs, fenced code, inline code. Nothing else. */
-function renderBody(text) {
+function buildBody(text) {
+  const body = document.createElement("div");
+  body.className = "body";
   const parts = text.split(/```(\w*)\n?/);
-  let html = "";
   for (let i = 0; i < parts.length; i++) {
     if (i % 2 === 1) continue; // language tag
     const chunk = parts[i];
-    const isCode = i % 4 === 2;
-    if (isCode) {
-      html += "<pre><code>" + esc(chunk.replace(/\n$/, "")) + "</code></pre>";
+    if (i % 4 === 2) {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = chunk.replace(/\n$/, "");
+      pre.appendChild(code);
+      body.appendChild(pre);
     } else {
       for (const para of chunk.split(/\n{2,}/)) {
         const t = para.trim();
         if (!t) continue;
-        html += "<p>" + esc(t)
-          .replace(/`([^`]+)`/g, "<code>$1</code>")
-          .replace(/\n/g, "<br>") + "</p>";
+        const el = document.createElement("p");
+        appendInline(el, t);
+        body.appendChild(el);
       }
     }
   }
-  return html;
+  return body;
 }
 
 function estimateHeight(turn) {
@@ -107,17 +124,23 @@ function renderWindow(force) {
   renderWindow.start = start;
   renderWindow.end = end;
 
-  let html = "";
+  const frag = document.createDocumentFragment();
   for (let i = start; i < end; i++) {
     const t = turns[i];
-    html += '<article class="turn ' + t.role +
+    const article = document.createElement("article");
+    article.className = "turn " + t.role +
       (i === selected ? " selected" : "") +
-      (t.streaming ? " streaming" : "") +
-      '" data-index="' + i + '" tabindex="-1">' +
-      '<p class="who">' + (t.role === "user" ? "you" : "reply") + "</p>" +
-      '<div class="body">' + renderBody(t.text) + "</div></article>";
+      (t.streaming ? " streaming" : "");
+    article.dataset.index = String(i);
+    article.tabIndex = -1;
+    const who = document.createElement("p");
+    who.className = "who";
+    who.textContent = t.role === "user" ? "you" : "reply";
+    article.appendChild(who);
+    article.appendChild(buildBody(t.text));
+    frag.appendChild(article);
   }
-  turnsEl.innerHTML = html;
+  turnsEl.replaceChildren(frag);
 
   /* Measure what we just rendered and cache it; spacers absorb the rest. */
   for (const el of turnsEl.children) {
