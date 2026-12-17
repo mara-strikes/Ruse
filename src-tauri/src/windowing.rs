@@ -59,7 +59,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         if needs_gpu_sign_in_notice(config.gpu_acceleration, gpu_profile.exists()) {
             notify::toast(
                 app,
-                "Rusty Muse: GPU acceleration is off",
+                "Ruse: GPU acceleration is off",
                 "This mode keeps its own profile, so sign in to muse.ai once here.",
             );
         }
@@ -200,7 +200,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     let url = WebviewUrl::External(start);
 
     let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
-        .title("Rusty Muse")
+        .title("Ruse")
         .inner_size(config.window.width as f64, config.window.height as f64)
         .min_inner_size(
             config::MIN_WINDOW_WIDTH as f64,
@@ -775,8 +775,8 @@ fn first_hide_notice(app: &AppHandle) {
         || {
             notify::toast(
                 app,
-                "Rusty Muse is still running",
-                "Rusty Muse is in the notification area. Right click the tray icon and choose Quit Rusty Muse to close it.",
+                "Ruse is still running",
+                "Ruse is in the notification area. Right click the tray icon and choose Quit Ruse to close it.",
             );
         },
     );

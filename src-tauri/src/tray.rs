@@ -11,8 +11,8 @@ use crate::state::AppCore;
 use crate::{report, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
-/// The tooltip Rusty Muse carries when it has nothing to say.
-pub const DEFAULT_TOOLTIP: &str = "Rusty Muse";
+/// The tooltip Ruse carries when it has nothing to say.
+pub const DEFAULT_TOOLTIP: &str = "Ruse";
 
 pub struct TrayHandles {
     pub destroy_enabled: Mutex<CheckMenuItem<Wry>>,
@@ -28,7 +28,7 @@ pub struct TrayHandles {
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let config = app.state::<AppCore>().config_snapshot();
 
-    let open = MenuItem::with_id(app, "open", "Open Rusty Muse", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Ruse", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(
         app,
         "screenshot",
@@ -90,7 +90,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         config.destroy_enabled,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Rusty Muse", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Ruse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
 
@@ -264,7 +264,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                     }
                     crate::notify::toast(
                         app,
-                        "Rusty Muse start with Windows",
+                        "Ruse start with Windows",
                         &format!("Windows refused the change: {error}"),
                     );
                 }

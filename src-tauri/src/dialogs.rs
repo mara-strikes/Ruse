@@ -41,8 +41,8 @@ fn ask(title: &str, body: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 /// buttons on a task dialog; a machine where that call fails falls back to the
 /// message box so the update can still be offered.
 pub fn ask_install_update(version: &str, notes: &str) -> Choice {
-    let title = HSTRING::from("Rusty Muse update");
-    let heading = HSTRING::from(format!("Rusty Muse {version} is ready to install"));
+    let title = HSTRING::from("Ruse update");
+    let heading = HSTRING::from(format!("Ruse {version} is ready to install"));
     let body = HSTRING::from(notes.trim().to_string());
     let labels = [
         HSTRING::from("Update now"),
@@ -87,11 +87,7 @@ pub fn ask_install_update(version: &str, notes: &str) -> Choice {
         Err(error) => {
             log::warn!("the update dialog could not be shown: {error}");
             let text = format!("{heading}\n\n{}", body);
-            match ask(
-                "Rusty Muse update",
-                &text,
-                MB_YESNOCANCEL | MB_ICONINFORMATION,
-            ) {
+            match ask("Ruse update", &text, MB_YESNOCANCEL | MB_ICONINFORMATION) {
                 answer if answer == IDYES => Choice::Install,
                 answer if answer == IDNO => Choice::Later,
                 _ => Choice::Notes,
@@ -108,7 +104,7 @@ pub fn tell(title: &str, body: &str) {
 /// Offered when the webview process dies under the window.
 pub fn ask_reload() -> bool {
     ask(
-        "Rusty Muse",
+        "Ruse",
         "The page stopped responding. Reload it now?",
         MB_OKCANCEL | MB_ICONWARNING,
     ) == IDOK
@@ -250,7 +246,7 @@ fn download_answer(pressed: i32) -> DownloadAnswer {
 
 /// Says a download finished, naming the file, with Open folder and Close.
 /// The toast depends on an app identity that an upgraded install may be
-/// missing, so this dialog is the report that always arrives, even with Rusty Muse
+/// missing, so this dialog is the report that always arrives, even with Ruse
 /// in the tray. None means one dialog is already open and nothing was shown.
 pub fn download_complete(file_name: &str, folder: &str) -> Option<DownloadAnswer> {
     static OPEN: AtomicBool = AtomicBool::new(false);
@@ -264,7 +260,7 @@ pub fn download_complete(file_name: &str, folder: &str) -> Option<DownloadAnswer
 }
 
 fn download_complete_inner(file_name: &str, folder: &str) -> DownloadAnswer {
-    let caption = HSTRING::from("Rusty Muse");
+    let caption = HSTRING::from("Ruse");
     let heading = HSTRING::from("Download complete");
     let body = HSTRING::from(format!("{file_name} has finished downloading to {folder}."));
     let labels = [HSTRING::from("Open folder"), HSTRING::from("Close")];
@@ -296,7 +292,7 @@ fn download_complete_inner(file_name: &str, folder: &str) -> DownloadAnswer {
         Err(error) => {
             log::warn!("the download dialog could not be shown: {error}");
             let question = format!("{file_name} has finished downloading.\n\nOpen the folder?");
-            if ask("Rusty Muse", &question, MB_YESNO | MB_ICONINFORMATION) == IDYES {
+            if ask("Ruse", &question, MB_YESNO | MB_ICONINFORMATION) == IDYES {
                 DownloadAnswer::OpenFolder
             } else {
                 DownloadAnswer::Close

@@ -1,8 +1,23 @@
 # Changelog
 
-All user facing changes to Rusty Muse. Versions match the installer version.
+All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
+
+The Ruse rename:
+
+- The user-visible name is now Ruse: product name, window title, tray
+  tooltip and menu, installer display name, toasts, dialogs and the
+  offline page. Ruse is a fork of Rusty Muse by Samer Askar (MIT), and
+  the upstream credit stays.
+- The bundle identifier and every data directory name are unchanged, so
+  existing installs keep their sign-in, config and zoom. Version numbers
+  are unchanged in this pass.
+- The updater now checks this fork's own GitHub releases instead of
+  upstream Rusty Muse releases, so an installed Ruse never offers an
+  upstream build as an update. Signing key migration is a follow up:
+  the pinned updater public key must match the fork's release signing
+  key before the first fork release can install as an update.
 
 Memory squeeze for low RAM machines:
 
