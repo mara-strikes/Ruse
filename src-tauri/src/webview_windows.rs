@@ -109,7 +109,8 @@ pub fn resume(window: &WebviewWindow) {
 pub fn paint_caption_black(window: &WebviewWindow) {
     use std::ffi::c_void;
 
-    use windows::Win32::Foundation::{BOOL, COLORREF, HWND};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{COLORREF, HWND};
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
         DWMWA_USE_IMMERSIVE_DARK_MODE,
