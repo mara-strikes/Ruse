@@ -1,3 +1,5 @@
+<img src="assets/ruse.svg" width="112" height="112" alt="Ruse">
+
 # Rusty Muse
 
 **Unofficial.** Rusty Muse is an unofficial open source wrapper for
