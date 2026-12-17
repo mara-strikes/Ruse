@@ -1,5 +1,7 @@
 # Ruse
 
+![Ruse](assets/ruse-hero.png)
+
 [![Build](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml/badge.svg)](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)
