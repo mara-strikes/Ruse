@@ -39,6 +39,14 @@ True black OLED mode (fork only):
   colour an OLED panel switches off. This is a deliberate break with
   the upstream untouched page rule, kept inside this fork.
 
+Black caption with OLED black mode (fork only):
+
+- With `oled_black` on, the native titlebar caption and window
+  border are painted true black through DWM, so the stock bar
+  reads as part of the black window. Native buttons, snap
+  layouts and drag behaviour are unchanged. On Windows 10 the
+  caption falls back to the immersive dark mode colour.
+
 Smaller minimum window size:
 
 - The window can now be shrunk to 200 by 120, down from 900 by 600, so it
