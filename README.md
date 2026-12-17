@@ -2,9 +2,11 @@
 
 [![Build](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml/badge.svg)](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)]()
+![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)
 
-A featherweight Muse client and op coordinator. The official surface is heavy; this one is not.
+A featherweight Muse client for Windows. The official surface is heavy; this one is not.
+
+**Unofficial.** Ruse is not made by, endorsed by or affiliated with muse.ai or Meta. An official Muse app for Windows is available on the [Microsoft Store](https://apps.microsoft.com/detail/9ppfk9b2fp5m). Ruse is a separate, independent fork with no telemetry and no analytics: you sign in on muse.ai itself, inside the window, and the app never sees the password.
 
 ## What it does today
 
@@ -23,13 +25,13 @@ A featherweight Muse client and op coordinator. The official surface is heavy; t
 | GPU acceleration | On by default | Off by default, per-profile |
 | OLED true black | No | `oled_black` config switch (page recolours dark backgrounds) |
 | Destroy on hide | Added in 1.1.x, off by default | Same behaviour, off by default |
-| Upstream credit | — | Fork of Rusty Muse by Samer Askar (MIT), proud of it |
+| Upstream credit | The original | Fork of Rusty Muse by Samer Askar (MIT), proud of it |
 
 Upstream: https://github.com/sameraskar/rusty-muse (MIT licensed)
 
 ## Install
 
-1. Download `Muse_<version>_x64-setup.exe` from the [releases page](https://github.com/mara-strikes/Ruse/releases) (or from the latest green Actions run as a build artifact).
+1. Download `Ruse_<version>_x64-setup.exe` from the [releases page](https://github.com/mara-strikes/Ruse/releases). Until the first fork release is published there, use the installer artifact from the latest green [Actions run](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml) instead.
 2. Run it. If the blue SmartScreen box appears, choose **More info**, then **Run anyway**. It appears because the installer is unsigned, not because anything is wrong with the file.
 3. It installs per user, in your own AppData, with no administrator prompt.
 4. Start Ruse from the Start menu. The first launch loads muse.ai and asks you to sign in on the site itself. Ruse never sees the password.
@@ -112,7 +114,7 @@ A second launch of Ruse does not start a second copy: it summons the window that
 
 ## Updates
 
-Ruse updates itself from its own GitHub releases. The check is done by the Rust shell, never by the page: the remote muse.ai page has no Tauri API access at all, and the updater plugin is only reachable from the shell.
+Ruse checks its own GitHub releases for updates, never upstream Rusty Muse releases. Until the fork publishes its first signed release, that check finds nothing and offers nothing. The check is done by the Rust shell, never by the page: the remote muse.ai page has no Tauri API access at all, and the updater plugin is only reachable from the shell.
 
 When a newer version exists, a native Windows dialog offers **Update now**, **Later**, or **View release notes**. Update now downloads the signed installer and runs it in passive mode, which shows the installer progress without asking questions. Later records that version and stops the automatic prompt for it; manual checks still offer it.
 

@@ -3,7 +3,7 @@
 These apply to anyone sending a change, human or automated. They are
 requirements, not advice.
 
-Rusty Muse is an unofficial project. It is not made by, endorsed by or connected to
+Ruse is an unofficial project, a fork of Rusty Muse by Samer Askar (MIT). It is not made by, endorsed by or connected to
 muse.ai or Meta, and nothing here may suggest otherwise.
 
 ## Builds and checks
@@ -53,7 +53,7 @@ muse.ai or Meta, and nothing here may suggest otherwise.
   entry in `src-tauri/Cargo.lock`. The release workflow checks all four.
 - Every user facing change gets a `CHANGELOG.md` entry under its version.
 - A release is a `v<version>` tag push. The release workflow attaches
-  `Muse_<version>_x64-setup.exe` to the GitHub release. Never upload a hand built
+  `Ruse_<version>_x64-setup.exe` to the GitHub release. Never upload a hand built
   installer.
 - Never force-push. Add commits.
 - `TESTING.md` version references and the frozen regression bar stay current.
@@ -67,5 +67,5 @@ muse.ai or Meta, and nothing here may suggest otherwise.
 
 ## Licence
 
-Rusty Muse is MIT licensed, see `LICENSE`. By contributing you agree that your change
+Ruse is MIT licensed, see `LICENSE`. By contributing you agree that your change
 is released under the same licence.

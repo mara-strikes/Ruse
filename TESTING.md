@@ -70,7 +70,7 @@ one is a two minute check on this machine; write pass or fail next to the number
 
 | Check | How | Expected |
 | --- | --- | --- |
-| 1.1.2-A (B2, B3) | Delete the logs folder, start Rusty Muse | A fresh `muse.log` exists and starts with `Rusty Muse <version> starting` (`Rusty Muse 1.1.5 starting` for this build), before any setup line |
+| 1.1.2-A (B2, B3) | Delete the logs folder, start Rusty Muse | A fresh `muse.log` exists and starts with `Ruse <version> starting` (`Ruse 1.1.5 starting` for this build), before any setup line |
 | 1.1.2-B (B1) | Close the window to the tray once, then hide and show it five times, then restart | The "still running" toast appears once in total |
 | 1.1.2-C (B10) | Ctrl+click a muse.ai link in the page; then right click, Open in new window | The page you were on stays, and the browser opens the link |
 | 1.1.2-D (B12) | Tick **Enable destroy**, set the threshold to 1 minute, hide the window, press Ctrl+Alt+M at 55 seconds | The window comes back and stays: it is not closed a second later. The tighter version is 1.1.3-E |
@@ -158,7 +158,7 @@ window and ends signed in.
 
 ### 2. Restart keeps the session
 
-Close Rusty Muse from the tray (**Quit Rusty Muse**), start it again. You are still signed in
+Close Rusty Muse from the tray (**Quit Ruse**), start it again. You are still signed in
 with no prompt.
 
 ### 3. Close to tray, one time notice
@@ -186,7 +186,7 @@ raises a small native dialog naming the file, with **Open folder** and
 The dialog appears even when Rusty Muse is hidden in the tray, and turning **Download
 complete dialog** off in the tray menu stops it. A toast also reports the start
 and the result, the tray tooltip names the file while it downloads
-(`Downloading name.ext`) and goes back to `Rusty Muse` a few seconds after it ends,
+(`Downloading name.ext`) and goes back to `Ruse` a few seconds after it ends,
 and the log has one line per download with the notification outcome, accepted
 or the Windows error. With **Download complete dialog** on, the dialog is what
 proves the download finished even if Windows drops the toast.

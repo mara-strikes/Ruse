@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Rusty Muse does not work as described
+about: Something in Ruse does not work as described
 title: ""
 labels: bug
 assignees: ""
