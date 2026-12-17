@@ -2,7 +2,7 @@
 
 Status: template only. No Windows numbers have been recorded yet, so every
 cell below is blank on purpose. Do not fill a cell from memory, from another
-machine, or from a different build. The numbers come from one sitting on the
+machine, or from a different build. The numbers come from one measurement session on the
 Windows machine, following the steps at the bottom of this file. This is the
 baseline table for #20.
 
@@ -16,7 +16,7 @@ baseline table for #20.
 - The script walks the shell process tree by ancestry, so app-owned
   WebView2 processes are counted once and unrelated Edge or other apps'
   WebView2 instances are excluded by construction. A creation-time check
-  guards against PID reuse faking a parent link. If more than one candidate
+  guards against PID reuse producing a false parent link. If more than one candidate
   shell root is running, the script stops and asks for `-RootPid` instead of
   guessing which tree to measure.
 - Each scenario takes 3 samples by default and appends one CSV row per
@@ -32,24 +32,24 @@ baseline table for #20.
   the two sources in one table.
 - Every row is stamped with build id, machine label, OS build, and the
   WebView2 runtime version read from the running tree. The optional detail
-  CSV (`-DetailCsv`) is the per-process receipt for what was counted.
+  CSV (`-DetailCsv`) is the per-process record of what was counted.
 - No chat contents, window titles, command lines, or file paths are written
   to any output. Process names, PIDs, counts, and memory numbers only. The
   WebView2 runtime version is read from the executable's version info; the
   path itself never leaves memory.
 - The WebView2 process count column doubles as the native-mode proof:
-  native-only mode must read zero, and the script warns out loud if it does
-  not. Replay numbers stay labelled replay and are never averaged with live
+  native-only mode must read zero, and the script prints a clear warning
+  if it does not. Replay numbers stay labelled replay and are never averaged with live
   numbers.
 - First run on the Windows machine is a smoke test. One labelled sample
-  lands in the CSV and the total is checked against Task Manager's private
+  is written to the CSV and the total is checked against Task Manager's private
   working set for the shell plus its WebView2 children before any baseline
   row is trusted. The script has not run on Windows yet.
 
 Build: [commit or version]  Machine: [label]  OS build: [from CSV]
 WebView2 runtime: [from CSV]  GPU acceleration: [on/off]  Date: [date]
 
-| Scenario | Mode | Total private WS MiB | Total private bytes MiB | Shell WS MiB | WebView2 WS MiB | Processes | WebView2 procs | Notes |
+| Scenario | Mode | Total private WS MiB | Total private bytes MiB | Shell WS MiB | WebView2 WS MiB | Processes | WebView2 processes | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Settled empty chat | webview | | | | | | | |
 | 500 turns with code, settled | webview | | | | | | | |
@@ -58,7 +58,7 @@ WebView2 runtime: [from CSV]  GPU acceleration: [on/off]  Date: [date]
 | Hidden 60 s (suspended) | webview | | | | | | | |
 | Destroyed (tray resident only) | webview | | | | | | | destroy is opt-in, enabled for this row only |
 | Restored after destroy, settled | webview | | | | | | | plus restore time below |
-| After 10x open/close, settled | webview | | | | | | | retained growth vs first settled row is the point |
+| After 10x open/close, settled | webview | | | | | | | retained growth compared with the first settled row |
 | Settled empty chat | native or native-replay | | | | | | 0 | replay labelled, never mixed with live |
 | 500 turns with code, settled | native or native-replay | | | | | | 0 | |
 | Streaming or replay playback | native or native-replay | | | | | | 0 | |
@@ -66,14 +66,14 @@ WebView2 runtime: [from CSV]  GPU acceleration: [on/off]  Date: [date]
 Restore time, destroy to interactive composer: [ ] s, median of 3, stopwatch.
 Draft check: type a draft, hide, restore, draft intact [yes/no]. Destroy
 with a draft present: behaviour noted, not assumed [what happened].
-Scroll check on the 500-turn chat: [plain words, smooth or where it hitches].
+Scroll check on the 500-turn chat: [describe smoothness and any stutter].
 
 Active RAM delta, native vs WebView2 at 500 turns: [ ] MiB private WS.
-Read of the result: [one honest paragraph, including if the saving is small]
+Assessment of the result: [one paragraph, including if the saving is small]
 
-## The Windows sitting
+## The Windows measurement session
 
-The numbers cannot be produced anywhere else. One sitting, roughly:
+The numbers cannot be produced anywhere else. One session, in outline:
 
 1. Build or install the release build to be measured. Write down the commit
    or version. That string goes in every command as `-BuildId`.
@@ -87,7 +87,7 @@ The numbers cannot be produced anywhere else. One sitting, roughly:
    its WebView2 children. Smoke rows never enter the table.
 4. Settled empty: fresh empty chat, settle 30 s, run `-Label settled-empty`.
 5. 500 turns: open the synthetic conversation, scroll to the bottom, settle
-   30 s, run `-Label 500-turns-code`. Note scroll feel in plain words while
+   30 s, run `-Label 500-turns-code`. Note scroll behaviour while
    you are there.
 6. Streaming: start a long reply in that conversation and, while it is
    streaming, run `-Label streaming -IntervalSeconds 2`. If the reply ends
