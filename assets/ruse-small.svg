@@ -1,29 +1,24 @@
 <svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
   <title id="title">Ruse</title>
   <defs>
-    <linearGradient id="wave" x2="0" y2="1">
-      <stop stop-color="#34373c"/>
-      <stop offset=".17" stop-color="#101114"/>
-      <stop offset=".48" stop-color="#000"/>
-      <stop offset=".84" stop-color="#08090b"/>
-      <stop offset="1" stop-color="#212326"/>
-    </linearGradient>
-    <linearGradient id="edge" x2=".25" y2="1">
-      <stop stop-color="#dde0e4"/>
-      <stop offset=".44" stop-color="#909399"/>
-      <stop offset=".73" stop-color="#898b90"/>
-      <stop offset="1" stop-color="#989ba2"/>
-    </linearGradient>
-    <linearGradient id="rim" x2="0" y2="1">
-      <stop stop-color="#65c3ff"/>
-      <stop offset=".5" stop-color="#006aff"/>
-      <stop offset="1" stop-color="#004eff" stop-opacity="0"/>
+    <radialGradient id="face" cx="0.1" cy="0" r=".85">
+      <stop stop-color="#30363e"/>
+      <stop offset=".48" stop-color="#0c0d10"/>
+      <stop offset="1" stop-color="#000"/>
+    </radialGradient>
+    <linearGradient id="light" x2=".9" y2=".55">
+      <stop stop-color="#e1f6ff"/>
+      <stop offset=".16" stop-color="#55baff"/>
+      <stop offset=".36" stop-color="#286cc7"/>
+      <stop offset=".66" stop-color="#505b6c"/>
+      <stop offset="1" stop-color="#323439"/>
     </linearGradient>
     <path id="mark" d="M27 126 C35 107 49 74 65 74 C82 74 82 96 89 137 Q89 139 90 137 C98 96 103 73 118 73 C134 73 136 95 144 129 Q145 132 146 129 C153 95 157 74 172 74 C188 74 190 98 199 129 Q200 132 201 129 L208 105 C213 89 234 95 229 113 C222 139 216 162 200 162 C184 162 180 140 172 111 Q171 107 170 111 C163 144 161 170 146 170 C129 170 126 141 118 111 Q117 107 116 111 C109 146 107 183 89 183 C71 183 70 146 62 110 Q61 106 59 110 L49 135 C42 150 22 141 27 126Z"/>
+    <clipPath id="inside"><use xlink:href="#mark"/></clipPath>
   </defs>
-  <rect width="256" height="256" fill="#000"/>
-  <use xlink:href="#mark" stroke="url(#edge)" stroke-width="9" stroke-linejoin="round" fill="url(#wave)"/>
-  <use xlink:href="#mark" fill="url(#wave)"/>
-  <path fill="url(#rim)" stroke="url(#rim)" stroke-width="2.4" d="M43 94 C50 82 57 74 65 74 C75 74 79 82 82 96 C76 72 60 71 43 94 M101 94 Q107 73 118 73 Q130 73 135 94 C127 69 111 71 101 94 M155 95 Q161 74 172 74 Q184 74 189 96 C181 71 165 71 155 95"/>
+  <rect width="256" height="256" rx="48" fill="#000"/>
+  <use xlink:href="#mark" stroke="#81858d" stroke-width="9" stroke-linejoin="round" fill="url(#light)"/>
+  <g clip-path="url(#inside)">
+    <use xlink:href="#mark" x="2" y="3" fill="url(#face)"/>
+  </g>
 </svg>
-
