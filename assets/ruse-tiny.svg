@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Ruse">
+  <title>Ruse, tiny size variant</title>
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="46" x2="0" y2="205">
+      <stop offset="0" stop-color="#8ff7ff"/>
+      <stop offset="0.35" stop-color="#2de0ff"/>
+      <stop offset="0.7" stop-color="#1e90ff"/>
+      <stop offset="1" stop-color="#335cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" fill="#000"/>
+  <path d="M30 152 C48 104 66 66 94 62 C118 59 116 104 126 142 C134 174 148 192 166 178 C186 162 192 116 214 102 C224 96 232 104 230 120" fill="none" stroke="url(#g)" stroke-width="29" stroke-linecap="round"/>
+</svg>
