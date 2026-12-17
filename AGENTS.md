@@ -32,8 +32,8 @@ muse.ai or Meta, and nothing here may suggest otherwise.
 - Edit source files with exact text replacement. Do not rewrite them with
   one-line scripts that corrupt quotes or braces.
 - The click forwarding script in `src-tauri/src/webview_hooks.rs` is the only
-  script this project injects into the page. Its exact scope, approved by the
-  owner on 2026-12-11 and extended to partner hosts on 2026-12-15: it acts only
+  script this project injects into the page. Its exact approved scope,
+  including partner hosts: it acts only
   on a document whose host is muse.ai or a muse.ai subdomain, and only on a
   plain left click on an `http` or `https` anchor whose target host is not
   muse.ai. Such a click, partner hosts (facebook.com, meta.com, instagram.com)

@@ -12,34 +12,34 @@ A featherweight Muse client for Windows. The official surface is heavy; this one
 
 ## What it does today
 
-- **Memory squeeze**: renderer process limit, spare renderer disabled, back/forward cache off, GPU process opt-in, memory target stays low while visible
-- **200×120 window floor**: can be tucked away at nearly nothing
+- **Reduced memory use**: renderer process limit, spare renderer disabled, back/forward cache off, GPU process opt-in, memory target stays low while visible
+- **200×120 minimum window size**: the window can shrink to a small status strip
 - **GPU toggle**: off by default, keeps its own profile and sign-in
 - **OLED true black** (fork only): `oled_black` config rewrites dark backgrounds to #000
 - **Destroy on hide**: past a threshold the WebView is destroyed, leaving a ~7.4 MB shell; summon reloads the last chat, draft is gone
 
 ## Where this is headed
 
-Honest status, updated as pieces land. Nothing below the first row is
-shipped, and the badges at the top describe the shell that exists today.
+Current status, updated as work is completed. Nothing below the first
+row is shipped, and the badges at the top describe the shell that exists today.
 
 | Piece | State |
 | --- | --- |
-| Shell v1 (WebView window, memory ladder, OLED black) | Merged and live on `main` |
+| Shell v1 (WebView window, memory states, OLED black) | Merged and live on `main` |
 | Profiles and multi-account | In progress, not in a release yet |
-| Zen-style shell mode (account rail, collapsible sides, inspector) | Experimental opt-in, shaped and in progress, not shipped |
-| Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/`, synthetic data, no live transport, not shipped. It waits on RAM measurements before any go call |
+| Compact shell mode (account rail, collapsible sides, inspector) | Experimental opt-in, designed and in progress, not shipped |
+| Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/`, synthetic data, no live transport, not shipped. It waits on RAM measurements before any go decision |
 
 ## How it differs from upstream Rusty Muse
 
 | Aspect | Upstream Rusty Muse (Samer Askar) | This fork (Ruse) |
 | --- | --- | --- |
-| Memory squeeze | Not present | Renderer limit, no spare renderer, no bfcache, low memory target while visible |
+| Reduced memory use | Not present | Renderer limit, no spare renderer, no bfcache, low memory target while visible |
 | Minimum window size | 900×600 | 200×120 |
 | GPU acceleration | On by default | Off by default, per-profile |
 | OLED true black | No | `oled_black` config switch (page recolours dark backgrounds) |
 | Destroy on hide | Added in 1.1.x, off by default | Same behaviour, off by default |
-| Upstream credit | The original | Fork of Rusty Muse by Samer Askar (MIT), proud of it |
+| Upstream credit | The original | Fork of Rusty Muse by Samer Askar (MIT) |
 
 Upstream: https://github.com/sameraskar/rusty-muse (MIT licensed)
 
@@ -85,7 +85,7 @@ Pressing show/hide while the window is visible and focused hides it. While it is
 
 Page zoom has its own keys, which only act while the window has focus: `Ctrl+=` steps up, `Ctrl+-` steps down and `Ctrl+0` returns to 100 percent. The tray **Zoom** menu does the same from outside the window.
 
-## Quit, hide and the memory ladder
+## Quit, hide and the memory states
 
 Ruse has four states, and they are the whole point of the project:
 
