@@ -98,3 +98,67 @@ pub fn resume(window: &WebviewWindow) {
         log::warn!("could not reach the webview to resume it: {error}");
     }
 }
+
+/// Paints the native caption and border true black so the stock titlebar
+/// reads as part of the OLED black window (tier 1: native buttons, snap
+/// layouts and drag behaviour stay). Caption, border and text colours are
+/// Windows 11 build 22000 and later; on older Windows those calls fail
+/// soft and the immersive dark mode attribute still darkens the caption
+/// on Windows 10. Every failure is a log line, never fatal.
+#[cfg(windows)]
+pub fn paint_caption_black(window: &WebviewWindow) {
+    use std::ffi::c_void;
+
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+    };
+
+    let hwnd = match window.hwnd() {
+        Ok(hwnd) => HWND(hwnd.0),
+        Err(error) => {
+            log::warn!("could not reach the window handle to paint the caption: {error}");
+            return;
+        }
+    };
+    // COLORREF is 0x00BBGGRR. True black is zero in every channel, and
+    // the caption text goes white so the title stays readable on it.
+    let black = COLORREF(0x0000_0000);
+    let white = COLORREF(0x00ff_ffff);
+    let dark = BOOL(1);
+    let attributes = [
+        (
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark as *const BOOL as *const c_void,
+            std::mem::size_of::<BOOL>() as u32,
+        ),
+        (
+            DWMWA_CAPTION_COLOR,
+            &black as *const COLORREF as *const c_void,
+            std::mem::size_of::<COLORREF>() as u32,
+        ),
+        (
+            DWMWA_BORDER_COLOR,
+            &black as *const COLORREF as *const c_void,
+            std::mem::size_of::<COLORREF>() as u32,
+        ),
+        (
+            DWMWA_TEXT_COLOR,
+            &white as *const COLORREF as *const c_void,
+            std::mem::size_of::<COLORREF>() as u32,
+        ),
+    ];
+    for (attribute, value, size) in attributes {
+        if let Err(error) = unsafe { DwmSetWindowAttribute(hwnd, attribute, value, size) } {
+            log::info!(
+                "caption attribute {} not applied, older Windows: {error}",
+                attribute.0
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn paint_caption_black(_window: &WebviewWindow) {}

@@ -256,6 +256,9 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
 
     let window = builder.build()?;
     log::info!("window built in {} ms", created_at.elapsed().as_millis());
+    if config.oled_black {
+        crate::webview_windows::paint_caption_black(&window);
+    }
     permissions::install(&window);
     webview_hooks::install(&window, app, &downloads_dir, config.oled_black);
     // Before the first paint: a window rebuilt after a destroy comes back at the
