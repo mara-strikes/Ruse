@@ -63,7 +63,7 @@ pub fn register(app: &AppHandle) -> RegisteredHotkeys {
             log::info!("hotkeys active: show/hide {show_hide_text}, screenshot {screenshot_text}");
             notify::toast(
                 app,
-                "Rusty Muse hotkeys",
+                "Ruse hotkeys",
                 &format!("Show/hide: {show_hide_text}. Screenshot: {screenshot_text}."),
             );
         }
@@ -71,15 +71,15 @@ pub fn register(app: &AppHandle) -> RegisteredHotkeys {
             log::warn!("no show/hide hotkey could be registered");
             notify::toast(
                 app,
-                "Rusty Muse hotkeys unavailable",
-                "Ctrl+Alt+M, Ctrl+Shift+M and Ctrl+Alt+Space are all taken. Use the tray icon to show Rusty Muse.",
+                "Ruse hotkeys unavailable",
+                "Ctrl+Alt+M, Ctrl+Shift+M and Ctrl+Alt+Space are all taken. Use the tray icon to show Ruse.",
             );
         }
         (_, None) => {
             log::warn!("no screenshot hotkey could be registered");
             notify::toast(
                 app,
-                "Rusty Muse screenshot hotkey unavailable",
+                "Ruse screenshot hotkey unavailable",
                 "Ctrl+Alt+S and Ctrl+Shift+S are both taken. Use the tray menu to take a screenshot.",
             );
         }
