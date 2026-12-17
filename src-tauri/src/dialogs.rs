@@ -87,11 +87,7 @@ pub fn ask_install_update(version: &str, notes: &str) -> Choice {
         Err(error) => {
             log::warn!("the update dialog could not be shown: {error}");
             let text = format!("{heading}\n\n{}", body);
-            match ask(
-                "Ruse update",
-                &text,
-                MB_YESNOCANCEL | MB_ICONINFORMATION,
-            ) {
+            match ask("Ruse update", &text, MB_YESNOCANCEL | MB_ICONINFORMATION) {
                 answer if answer == IDYES => Choice::Install,
                 answer if answer == IDNO => Choice::Later,
                 _ => Choice::Notes,

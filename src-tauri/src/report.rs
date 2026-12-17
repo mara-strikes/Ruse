@@ -60,7 +60,7 @@ pub fn issue_url(version: &str, log_name: &str) -> String {
          The log is redacted before it is written: URL query strings are removed, emails and anything that looks like a long secret are masked, and the Windows user name in a profile path becomes `<user>`. Ruse logs origins rather than full addresses, so a page address is not in its own lines; a page error quoted by WebView2, or the path of a download you started, can still contain one."
     );
     format!(
-        "https://github.com/sameraskar/rusty-muse/issues/new?title={}&body={}",
+        "https://github.com/mara-strikes/Ruse/issues/new?title={}&body={}",
         encode(&format!("Ruse {version} report")),
         encode(&body)
     )
@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn issue_form_is_prefilled_and_percent_encoded() {
         let url = issue_url("1.1.0", "muse-support-20261212T101500Z.zip");
-        assert!(url.starts_with("https://github.com/sameraskar/rusty-muse/issues/new?title="));
+        assert!(url.starts_with("https://github.com/mara-strikes/Ruse/issues/new?title="));
         assert!(!url.contains(' '), "a query value cannot carry a raw space");
         assert!(url.contains("body="));
         assert!(url.contains("Ruse%3A%201.1.0"));
