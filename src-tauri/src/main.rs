@@ -8,6 +8,10 @@ mod hotkeys;
 mod logging;
 mod navigation;
 mod notify;
+// Palette constants also serve the HTML pages, which repeat the
+// hex values by hand, so not every constant has a Rust caller yet.
+#[allow(dead_code)]
+mod palette;
 mod permissions;
 mod report;
 mod screenshot;

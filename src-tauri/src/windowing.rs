@@ -227,6 +227,17 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
             false
         });
 
+    // With OLED black on, the window background is true black before
+    // the first paint, so a rebuild never flashes a lighter surface.
+    if config.oled_black {
+        builder = builder.background_color(tauri::window::Color(
+            crate::palette::BLACK.0,
+            crate::palette::BLACK.1,
+            crate::palette::BLACK.2,
+            255,
+        ));
+    }
+
     // Every window gets our browser arguments; GPU off mode only adds
     // --disable-gpu on top. Different browser arguments mean a different
     // profile directory, which is why the GPU off switch uses its own folder.

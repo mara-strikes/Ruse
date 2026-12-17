@@ -231,7 +231,7 @@ pub const OLED_BLACK_TEMPLATE: &str = r##"
     const [r, g, b] = parts;
     if (r <= LIMIT && g <= LIMIT && b <= LIMIT) {
       el.dataset.museOled = "1";
-      if (r + g + b > 0) el.style.backgroundColor = "#000";
+      if (r + g + b > 0) el.style.backgroundColor = "__MUSE_BLACK__";
     }
   };
   const pending = new Set();
@@ -250,7 +250,7 @@ pub const OLED_BLACK_TEMPLATE: &str = r##"
   };
   const start = () => {
     const style = document.createElement("style");
-    style.textContent = "html, body { background: #000 !important; }";
+    style.textContent = "html, body { background: __MUSE_BLACK__ !important; }";
     (document.head || document.documentElement).appendChild(style);
     queue(document.documentElement);
     new MutationObserver((records) => {
@@ -271,7 +271,9 @@ pub fn oled_black_script() -> String {
         .map(|host| format!("{host:?}"))
         .collect::<Vec<_>>()
         .join(", ");
-    OLED_BLACK_TEMPLATE.replace("__MUSE_HOSTS__", &hosts)
+    OLED_BLACK_TEMPLATE
+        .replace("__MUSE_HOSTS__", &hosts)
+        .replace("__MUSE_BLACK__", crate::palette::BLACK_HEX)
 }
 
 /// The one script the shell injects: the click forwarder, plus the
