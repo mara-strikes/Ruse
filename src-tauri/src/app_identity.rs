@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
-pub const DISPLAY_NAME: &str = "Rusty Muse";
+pub const DISPLAY_NAME: &str = "Ruse";
 
 /// Called once at startup, before any toast can be attempted.
 pub fn install(app: &AppHandle) {
@@ -75,22 +75,20 @@ fn report_shortcut() {
         log::warn!("app identity: APPDATA is not set, the Start Menu shortcut cannot be checked");
         return;
     };
-    let [nested, flat] = candidate_paths(&app_data);
-    if nested.exists() {
+    let candidates = candidate_paths(&app_data);
+    let found = candidates.iter().find(|path| path.exists());
+    if let Some(path) = found {
         log::info!(
             "app identity: Start Menu shortcut found at {}",
-            nested.display()
-        );
-    } else if flat.exists() {
-        log::info!(
-            "app identity: Start Menu shortcut found at {}",
-            flat.display()
+            path.display()
         );
     } else {
         log::warn!(
-            "app identity: no Start Menu shortcut at {} or {}; Windows may drop every toast, the download dialog still reports",
-            nested.display(),
-            flat.display()
+            "app identity: no Start Menu shortcut at {}, {}, {} or {}; Windows may drop every toast, the download dialog still reports",
+            candidates[0].display(),
+            candidates[1].display(),
+            candidates[2].display(),
+            candidates[3].display()
         );
     }
 }
@@ -99,10 +97,14 @@ pub fn identity_key(app_id: &str) -> String {
     format!(r"Software\Classes\AppUserModelId\{app_id}")
 }
 
-/// Both layouts the bundled installer has used for the Start Menu shortcut.
-pub fn candidate_paths(app_data: &Path) -> [PathBuf; 2] {
+/// Every layout the bundled installer has used for the Start Menu shortcut:
+/// the Ruse name first, then the Muse layouts an upgraded install may still
+/// carry.
+pub fn candidate_paths(app_data: &Path) -> [PathBuf; 4] {
     let programs = app_data.join(r"Microsoft\Windows\Start Menu\Programs");
     [
+        programs.join("Ruse").join("Ruse.lnk"),
+        programs.join("Ruse.lnk"),
         programs.join("Muse").join("Muse.lnk"),
         programs.join("Muse.lnk"),
     ]
@@ -121,15 +123,23 @@ mod tests {
     }
 
     #[test]
-    fn the_shortcut_is_looked_for_in_both_installer_layouts() {
+    fn the_shortcut_is_looked_for_in_every_installer_layout() {
         let root = Path::new(r"C:\Users\sam\AppData\Roaming");
-        let [nested, flat] = candidate_paths(root);
+        let [nested, flat, legacy_nested, legacy_flat] = candidate_paths(root);
         assert_eq!(
             nested,
-            root.join(r"Microsoft\Windows\Start Menu\Programs\Muse\Muse.lnk")
+            root.join(r"Microsoft\Windows\Start Menu\Programs\Ruse\Ruse.lnk")
         );
         assert_eq!(
             flat,
+            root.join(r"Microsoft\Windows\Start Menu\Programs\Ruse.lnk")
+        );
+        assert_eq!(
+            legacy_nested,
+            root.join(r"Microsoft\Windows\Start Menu\Programs\Muse\Muse.lnk")
+        );
+        assert_eq!(
+            legacy_flat,
             root.join(r"Microsoft\Windows\Start Menu\Programs\Muse.lnk")
         );
     }
