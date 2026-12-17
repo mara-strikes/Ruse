@@ -18,7 +18,7 @@ Serve the folder so `replay.json` loads:
 ```sh
 cd ui/native-replay
 python3 -m http.server 8765
-# open http://127.0.0.1:8765/
+# then open localhost port 8765 in a browser
 ```
 
 Opening `index.html` straight from disk also works; it falls back to a

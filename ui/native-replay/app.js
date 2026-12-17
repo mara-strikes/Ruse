@@ -188,7 +188,13 @@ function streamReply(fullText) {
   heights.push(estimateHeight(turn));
   measured.push(false);
   const index = turns.length - 1;
-  const chunks = fullText.match(/\S+\s*/g) || [];
+  const chunks = [];
+  let buf = "";
+  for (const ch of fullText) {
+    buf += ch;
+    if (ch === " " || ch === "\n") { chunks.push(buf); buf = ""; }
+  }
+  if (buf) chunks.push(buf);
   let at = 0;
   const started = performance.now();
   streamTimer = setInterval(() => {
@@ -357,4 +363,4 @@ async function boot(reset) {
     }
   }
 }
-boot(false);
+void boot(false);
