@@ -1,0 +1,65 @@
+# Native replay transcript (experimental)
+
+A static prototype of a native transcript surface for Ruse: pure black
+transcript, turns separated by spacing and weight, composer and menus
+slightly raised, blue only for focus and selection, no spellcheck
+squiggle, no glow, no animated background, no branding.
+
+It renders synthetic turns from a local fixture. It does not talk to
+muse.ai or any other service, captures no credentials, holds no
+session tokens, injects nothing into any page, and does not touch the
+shell v1 WebView path. It is a proof slice for #31/#20, not a shipped
+native client.
+
+## Open it
+
+Serve the folder so `replay.json` loads:
+
+```sh
+cd ui/native-replay
+python3 -m http.server 8765
+# then open localhost port 8765 in a browser
+```
+
+Opening `index.html` straight from disk also works; it falls back to a
+small embedded fixture because browsers block `fetch` over `file://`.
+
+Useful query strings: `?turns=500` loads the 500-turn synthetic replay,
+`?shot=1` sets a deterministic screenshot state (long reply in view, a
+turn and a text range selected, composer focused), `?end=1` starts at
+the end of the fixture, `?stream=1` starts the fixture stream on load.
+
+## What to poke
+
+- **Stream reply** appends the fixture reply chunk by chunk. Only the
+  last turn grows; the composer keeps its draft.
+- **500 turns** generates a seeded 500-turn history in the browser and
+  reports generation and first-render time in the status line.
+- Click a turn to select it (blue edge), then Menu, Copy selected turn.
+  Selecting text inside turns is native browser selection.
+- Type in the composer and press Enter: your turn is appended and a
+  canned synthetic reply streams back. Nothing is sent anywhere.
+
+## Rendering note
+
+Windowing: only turns near the viewport exist as DOM nodes (overscan
+900px each side), two spacer divs hold the height of the rest, and
+measured turn heights are cached so scrolling back does not re-measure.
+Unseen turns use a text-length estimate that the cache corrects on
+first render. At 500 turns the DOM holds a few dozen turn nodes, not
+500. Known prototype limits: streaming re-renders the visible window
+per chunk (fine at this size, wrong at scale), height estimates can
+make the scrollbar thumb drift slightly before turns are measured, and
+markdown support is paragraphs, fenced code and inline code only.
+
+## What this proves, and what it does not
+
+Proves: the transcript surface (long reply, code block, selection,
+keyboard focus, composer, streaming append, 500-turn windowing) can be
+built as plain local UI with no WebView in the surface itself.
+
+Does not prove: any memory saving, any protocol, any live behaviour.
+RAM numbers still need the #20 Windows sitting (same machine, same
+synthetic conversation, median of three, WebView process count). No
+live transport exists here and none should be added to this folder
+without its own issue and an explicit owner call.

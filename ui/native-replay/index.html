@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruse native replay (experimental)</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <span class="tag">replay</span>
+  <span class="bar-note">synthetic local data, no network, experimental</span>
+  <span class="bar-spacer"></span>
+  <button type="button" id="btn-stream">Stream reply</button>
+  <button type="button" id="btn-500">500 turns</button>
+  <button type="button" id="btn-reset">Reset</button>
+  <span class="menu-wrap">
+    <button type="button" id="btn-menu" aria-haspopup="menu" aria-expanded="false">Menu</button>
+    <span class="menu" id="menu" role="menu" hidden>
+      <button type="button" role="menuitem" id="menu-copy">Copy selected turn</button>
+      <button type="button" role="menuitem" id="menu-top">Back to top</button>
+      <button type="button" role="menuitem" id="menu-end">Jump to end</button>
+    </span>
+  </span>
+</header>
+
+<main id="scroller" aria-label="Replay transcript">
+  <div id="spacer-top"></div>
+  <div id="turns"></div>
+  <div id="spacer-bottom"></div>
+</main>
+
+<p id="status" role="status"></p>
+
+<footer class="composer-wrap">
+  <form id="composer" autocomplete="off">
+    <label class="sr-only" for="draft">Message (local replay only)</label>
+    <textarea id="draft" rows="2" spellcheck="false"
+      placeholder="Type here. Enter appends a local synthetic reply."></textarea>
+    <button type="submit" id="btn-send">Send</button>
+  </form>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
