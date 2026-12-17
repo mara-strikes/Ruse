@@ -16,6 +16,18 @@ A featherweight Muse client for Windows. The official surface is heavy; this one
 - **OLED true black** (fork only): `oled_black` config rewrites dark backgrounds to #000
 - **Destroy on hide**: past a threshold the WebView is destroyed, leaving a ~7.4 MB shell; summon reloads the last chat, draft is gone
 
+## Where this is headed
+
+Honest status, updated as pieces land. Nothing below the first row is
+shipped, and the badges at the top describe the shell that exists today.
+
+| Piece | State |
+| --- | --- |
+| Shell v1 (WebView window, memory ladder, OLED black) | Merged and live on `main` |
+| Profiles and multi-account | In progress, not in a release yet |
+| Zen-style shell mode (account rail, collapsible sides, inspector) | Experimental opt-in, shaped and in progress, not shipped |
+| Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/`, synthetic data, no live transport, not shipped. It waits on RAM measurements before any go call |
+
 ## How it differs from upstream Rusty Muse
 
 | Aspect | Upstream Rusty Muse (Samer Askar) | This fork (Ruse) |
