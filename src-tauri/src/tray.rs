@@ -227,6 +227,41 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         None
     };
     let delete_menu = delete_menu.build()?;
+    // The accent picker edits the active profile only, and says so.
+    // Presets carry their hex in the label, so the stored value is
+    // never a surprise, and a custom hex goes through the same
+    // validation as a hand edited registry.
+    let active_accent = profiles::active_profile(&registry)
+        .and_then(|profile| profiles::normalize_accent(&profile.accent));
+    let mut accent_items: Vec<CheckMenuItem<Wry>> = Vec::new();
+    let mut accent_menu = SubmenuBuilder::new(app, "Accent colour (active profile)");
+    for (preset, name) in profiles::ACCENT_PRESETS
+        .iter()
+        .zip(profiles::ACCENT_PRESET_NAMES.iter())
+    {
+        let item = CheckMenuItem::with_id(
+            app,
+            format!("profile-accent:{preset}"),
+            format!("{name} {preset}"),
+            true,
+            active_accent.as_deref() == Some(*preset),
+            None::<&str>,
+        )?;
+        accent_menu = accent_menu.item(&item);
+        accent_items.push(item);
+    }
+    let accent_separator = PredefinedMenuItem::separator(app)?;
+    let accent_custom = MenuItem::with_id(
+        app,
+        "profile-accent-custom",
+        "Custom hex\u{2026}",
+        true,
+        None::<&str>,
+    )?;
+    let accent_menu = accent_menu
+        .item(&accent_separator)
+        .item(&accent_custom)
+        .build()?;
     let profiles_separator_two = PredefinedMenuItem::separator(app)?;
     let switch_note = MenuItem::with_id(
         app,
@@ -240,6 +275,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         .item(&profile_new)
         .item(&rename_menu)
         .item(&delete_menu)
+        .item(&accent_menu)
         .item(&profiles_separator_two)
         .item(&switch_note)
         .build()?;
@@ -320,7 +356,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon() {
+    if let Some(icon) = accent_icon(app) {
+        builder = builder.icon(icon);
+    } else if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
@@ -570,6 +608,101 @@ fn delete_profile_flow(app: AppHandle, id: String) {
     });
 }
 
+/// Applies an accent colour to the active profile, persists it, and
+/// repaints the window border and tray icon in place. No restart: the
+/// accent is shell paint, not profile data.
+fn set_active_accent(app: &AppHandle, accent: &str) {
+    let core = app.state::<AppCore>();
+    let active_id = core.registry_snapshot().active_id;
+    let (result, saved) =
+        core.update_registry(|registry| profiles::set_accent(registry, &active_id, accent));
+    match (result, saved) {
+        (Ok(()), Ok(())) => {
+            log::info!("accent colour for profile {active_id} set to {accent}");
+            windowing::repaint_window_frame(app);
+            refresh_accent_icon(app);
+            refresh_profiles_menu(app);
+        }
+        (Err(error), _) => dialogs::tell(
+            "Ruse profiles",
+            &format!("That accent colour was not accepted: {error}"),
+        ),
+        (_, Err(error)) => dialogs::tell(
+            "Ruse profiles",
+            &format!("The accent colour could not be saved: {error}"),
+        ),
+    }
+}
+
+fn custom_accent_flow(app: AppHandle) {
+    thread::spawn(move || {
+        let registry = app.state::<AppCore>().registry_snapshot();
+        let current = profiles::active_profile(&registry)
+            .map(|profile| profile.accent.clone())
+            .unwrap_or_default();
+        let Some(entered) = dialogs::ask_text(
+            "Accent colour",
+            "Hex colour for the active profile, for example #4cc2ff:",
+            &current,
+        ) else {
+            return;
+        };
+        let app = app.clone();
+        let _ = app
+            .clone()
+            .run_on_main_thread(move || set_active_accent(&app, entered.trim()));
+    });
+}
+
+/// Draws the accent as a filled square in the bottom right of the
+/// tray icon, over a copy of the default icon pixels. Pure, so the
+/// geometry is testable without a tray. A buffer that does not match
+/// its dimensions is returned untouched rather than guessed at.
+pub fn tint_icon_rgba(rgba: &mut [u8], width: u32, height: u32, accent: (u8, u8, u8)) {
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    if width == 0 || height == 0 || rgba.len() != expected {
+        return;
+    }
+    let side = (width.min(height) / 3).max(1);
+    for y in (height - side)..height {
+        for x in (width - side)..width {
+            let index = ((y * width + x) * 4) as usize;
+            rgba[index] = accent.0;
+            rgba[index + 1] = accent.1;
+            rgba[index + 2] = accent.2;
+            rgba[index + 3] = 255;
+        }
+    }
+}
+
+/// The tray icon with the active profile accent drawn on it, or
+/// `None` when there is no default icon or no valid accent, in which
+/// case the plain icon is the honest fallback.
+fn accent_icon(app: &AppHandle) -> Option<tauri::image::Image<'static>> {
+    let registry = app.state::<AppCore>().registry_snapshot();
+    let accent = profiles::active_profile(&registry)
+        .and_then(|profile| profiles::parse_accent(&profile.accent))?;
+    let icon = app.default_window_icon()?;
+    let mut rgba = icon.rgba().to_vec();
+    tint_icon_rgba(&mut rgba, icon.width(), icon.height(), accent);
+    Some(tauri::image::Image::new_owned(
+        rgba,
+        icon.width(),
+        icon.height(),
+    ))
+}
+
+fn refresh_accent_icon(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    if let Err(error) = tray.set_icon(accent_icon(app)) {
+        log::warn!("could not set the tray accent icon: {error}");
+    }
+}
+
 /// Moves the checkmark to the factor in use, so the menu never shows two ticks
 /// or none. Called from every zoom change, the tray itself included.
 pub fn sync_zoom_checks(app: &AppHandle, factor: f64) {
@@ -639,8 +772,13 @@ fn on_menu(app: &AppHandle, id: &str) {
         delete_profile_flow(app.clone(), profile_id.to_string());
         return;
     }
+    if let Some(accent) = id.strip_prefix("profile-accent:") {
+        set_active_accent(app, accent);
+        return;
+    }
     match id {
         "profile-new" => new_profile_flow(app.clone()),
+        "profile-accent-custom" => custom_accent_flow(app.clone()),
         "open" => windowing::summon(app),
         "screenshot" => windowing::screenshot_to_clipboard(app),
         "check-updates" => updater::check_from_menu(app),
@@ -805,5 +943,29 @@ pub fn set_status_line(app: &AppHandle, text: &str) {
     };
     if let Err(error) = item.set_text(text) {
         log::warn!("could not update the tray status line: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accent_tint_fills_only_the_bottom_right_square() {
+        let mut rgba = vec![0u8; 6 * 6 * 4];
+        tint_icon_rgba(&mut rgba, 6, 6, (0x4c, 0xc2, 0xff));
+        let pixel = |x: usize, y: usize| &rgba[(y * 6 + x) * 4..(y * 6 + x) * 4 + 4];
+        assert_eq!(pixel(5, 5), &[0x4c, 0xc2, 0xff, 255]);
+        assert_eq!(pixel(4, 4), &[0x4c, 0xc2, 0xff, 255]);
+        assert_eq!(pixel(3, 5), &[0, 0, 0, 0]);
+        assert_eq!(pixel(5, 3), &[0, 0, 0, 0]);
+        assert_eq!(pixel(0, 0), &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn accent_tint_refuses_a_mismatched_buffer() {
+        let mut rgba = vec![7u8; 10];
+        tint_icon_rgba(&mut rgba, 6, 6, (1, 2, 3));
+        assert!(rgba.iter().all(|byte| *byte == 7));
     }
 }

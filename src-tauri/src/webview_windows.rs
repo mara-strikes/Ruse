@@ -99,14 +99,18 @@ pub fn resume(window: &WebviewWindow) {
     }
 }
 
-/// Paints the native caption and border true black so the stock titlebar
-/// reads as part of the OLED black window (tier 1: native buttons, snap
-/// layouts and drag behaviour stay). Caption, border and text colours are
-/// Windows 11 build 22000 and later; on older Windows those calls fail
-/// soft and the immersive dark mode attribute still darkens the caption
-/// on Windows 10. Every failure is a log line, never fatal.
+/// Paints the native window frame. With OLED black on, the caption is
+/// true black so the stock titlebar reads as part of the window (tier
+/// 1: native buttons, snap layouts and drag behaviour stay). The
+/// border always carries the active profile's accent colour, so the
+/// account a window belongs to is visible at a glance; the caption
+/// itself stays black or stock, never a bright accent behind title
+/// text. Caption, border and text colours are Windows 11 build 22000
+/// and later; on older Windows those calls fail soft and the
+/// immersive dark mode attribute still darkens the caption on Windows
+/// 10. Every failure is a log line, never fatal.
 #[cfg(windows)]
-pub fn paint_caption_black(window: &WebviewWindow) {
+pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, accent: Option<(u8, u8, u8)>) {
     use std::ffi::c_void;
 
     use windows::core::BOOL;
@@ -127,29 +131,35 @@ pub fn paint_caption_black(window: &WebviewWindow) {
     // the caption text goes white so the title stays readable on it.
     let black = COLORREF(0x0000_0000);
     let white = COLORREF(0x00ff_ffff);
+    let border = match accent {
+        Some((red, green, blue)) => {
+            COLORREF(u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16))
+        }
+        None => black,
+    };
     let dark = BOOL(1);
-    let attributes = [
-        (
+    let mut attributes = vec![(
+        DWMWA_BORDER_COLOR,
+        &border as *const COLORREF as *const c_void,
+        std::mem::size_of::<COLORREF>() as u32,
+    )];
+    if oled_black {
+        attributes.push((
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             &dark as *const BOOL as *const c_void,
             std::mem::size_of::<BOOL>() as u32,
-        ),
-        (
+        ));
+        attributes.push((
             DWMWA_CAPTION_COLOR,
             &black as *const COLORREF as *const c_void,
             std::mem::size_of::<COLORREF>() as u32,
-        ),
-        (
-            DWMWA_BORDER_COLOR,
-            &black as *const COLORREF as *const c_void,
-            std::mem::size_of::<COLORREF>() as u32,
-        ),
-        (
+        ));
+        attributes.push((
             DWMWA_TEXT_COLOR,
             &white as *const COLORREF as *const c_void,
             std::mem::size_of::<COLORREF>() as u32,
-        ),
-    ];
+        ));
+    }
     for (attribute, value, size) in attributes {
         if let Err(error) = unsafe { DwmSetWindowAttribute(hwnd, attribute, value, size) } {
             log::info!(
@@ -161,4 +171,9 @@ pub fn paint_caption_black(window: &WebviewWindow) {
 }
 
 #[cfg(not(windows))]
-pub fn paint_caption_black(_window: &WebviewWindow) {}
+pub fn paint_window_frame(
+    _window: &WebviewWindow,
+    _oled_black: bool,
+    _accent: Option<(u8, u8, u8)>,
+) {
+}
