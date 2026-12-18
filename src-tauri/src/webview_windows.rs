@@ -187,6 +187,7 @@ pub struct KeyPress {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+    pub repeat: bool,
 }
 
 /// Installs an accelerator key handler on the page controller. The
@@ -221,12 +222,18 @@ pub fn install_key_handler(
             if unsafe { args.VirtualKey(&mut key) }.is_err() {
                 return Ok(());
             }
+            let mut lparam = 0i32;
+            // In WM_KEYDOWN, bit 30 is set when the key was already
+            // down before this message (keyboard auto-repeat).
+            let repeat =
+                unsafe { args.KeyEventLParam(&mut lparam) }.is_ok() && lparam & (1 << 30) != 0;
             let down = |vk: VIRTUAL_KEY| unsafe { GetKeyState(vk.0 as i32) < 0 };
             let press = KeyPress {
                 virtual_key: key,
                 ctrl: down(VK_CONTROL),
                 shift: down(VK_SHIFT),
                 alt: down(VK_MENU),
+                repeat,
             };
             if on_key(press) {
                 if let Err(error) = unsafe { args.SetHandled(true) } {

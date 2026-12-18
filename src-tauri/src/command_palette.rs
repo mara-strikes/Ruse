@@ -17,7 +17,7 @@
 //! or config text. Profile names reach the page as JSON and are
 //! inserted with `textContent`.
 //!
-//! Ctrl+K is an in-window accelerator key on the main controller,
+//! Ctrl+K is an in-window accelerator on the main and palette controllers,
 //! never a global shortcut, so it cannot steal the combination
 //! from other applications. The `command_palette_enabled` config
 //! switch, on by default, is the kill switch: while it is off the
@@ -334,25 +334,43 @@ fn state_script(app: &AppHandle) -> String {
     format!("window.__RUSE_PALETTE__ = {json};")
 }
 
-/// Installs Ctrl+K on the main window controller, beside the zoom,
-/// compact and profile keys. While the kill switch is off the
-/// handler claims nothing and the page keeps the key. There is no
-/// global registration, so nothing fires while another application
-/// is focused.
+/// Installs Ctrl+K on the main controller. While disabled, the
+/// page keeps the key. The focused palette has its own controller,
+/// so it also needs a native handler to catch WebView2 accelerators.
 pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
+    install_palette_key(window, app, false);
+}
+
+fn install_palette_key(window: &WebviewWindow, app: &AppHandle, dismiss_only: bool) {
     let handle = app.clone();
     crate::webview_windows::install_key_handler(window, "command palette", move |press| {
         if !is_palette_key(press.virtual_key, press.ctrl, press.shift, press.alt) {
             return false;
         }
-        if !handle
-            .state::<AppCore>()
-            .config_snapshot()
-            .command_palette_enabled
+        if !dismiss_only
+            && !handle
+                .state::<AppCore>()
+                .config_snapshot()
+                .command_palette_enabled
         {
             return false;
         }
-        toggle(&handle, WINDOW_LABEL);
+        // Consume repeats on both windows: holding K must not close
+        // the newly focused palette or reopen it after focus returns.
+        if !press.repeat {
+            let app = handle.clone();
+            // Leave the accelerator callback before moving focus or
+            // calling the WebView2 controller.
+            if let Err(error) = handle.run_on_main_thread(move || {
+                if dismiss_only {
+                    close(&app);
+                } else {
+                    toggle(&app, WINDOW_LABEL);
+                }
+            }) {
+                log::warn!("could not queue the command palette shortcut: {error}");
+            }
+        }
         true
     });
 }
@@ -475,7 +493,8 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
         }
         is_palette_page(url)
     });
-    builder.build()?;
+    let window = builder.build()?;
+    install_palette_key(&window, app, true);
     log::info!("command palette window created");
     Ok(())
 }
