@@ -268,13 +268,12 @@
           address.appendChild(host);
           root.appendChild(address);
           root.appendChild(heading("Profile"));
-          var profile = button("profile-stub", "R", state.profileLabel || "Default profile", {
-            disabled: true,
-            title: "Profile switching is not available yet",
+          var profile = button("menu-left", "R", state.profileLabel || "Default", {
+            title: "Switch account (restarts Ruse)",
           });
           root.appendChild(profile);
           root.appendChild(
-            note("Profile switching arrives with the profile manager.")
+            note("Switching accounts restarts Ruse.")
           );
           root.appendChild(heading("Sidebar"));
           var modes = document.createElement("div");

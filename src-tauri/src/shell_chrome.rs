@@ -26,15 +26,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuBuilder, MenuItem, PredefinedMenuItem};
+use tauri::menu::{
+    CheckMenuItem, IsMenuItem, Menu, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder,
+};
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Position, Size, Url, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, Wry,
 };
 
 use crate::config::{CompactLeftMode, CompactRightTab, Config};
+use crate::profiles::Registry;
 use crate::state::{AppCore, Phase, START_URL, WINDOW_LABEL};
-use crate::{ram, windowing, zoom};
+use crate::{profiles, ram, tray, windowing, zoom};
 
 pub const LEFT_LABEL: &str = "shell-left";
 pub const RIGHT_LABEL: &str = "shell-right";
@@ -246,11 +249,16 @@ pub struct MenuSpec {
     pub checked: Option<bool>,
 }
 
+/// Menu id prefix for one switch account row. The profile id follows
+/// it, so a row can only ever name a profile from the registry.
+pub const SWITCH_PROFILE_PREFIX: &str = "shell-profile-switch:";
+
 /// The sidebar and inspector context menu. Contextual and short: every
 /// row acts on the shell chrome it was opened from, toggles carry
-/// their state, and nothing here duplicates a settings page. Profile
-/// and workspace rows join this menu when profiles exist; inventing
-/// them now would put dead items in front of the user.
+/// their state, and nothing here duplicates a settings page. The
+/// switch account row expands to one checked row per profile when the
+/// menu is built; its label says switching restarts Ruse, because in
+/// the current model it does.
 pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
     vec![
         MenuSpec {
@@ -279,6 +287,16 @@ pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
             checked: None,
         },
         MenuSpec {
+            id: "shell-switch-account",
+            label: "Switch account (restarts Ruse)",
+            checked: None,
+        },
+        MenuSpec {
+            id: "shell-add-account",
+            label: "Add account\u{2026}",
+            checked: None,
+        },
+        MenuSpec {
             id: "shell-compact-off",
             label: "Compact shell (experimental)",
             checked: Some(config.experimental_compact_shell),
@@ -286,12 +304,12 @@ pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
     ]
 }
 
-/// The profile the chrome shows until the profile manager lands. A
-/// stub interface on purpose: the profiles lane replaces this label
-/// with the real active profile without touching the chrome layout,
-/// and the button stays disabled rather than faking a switch.
-pub fn profile_label() -> &'static str {
-    "Default profile"
+/// The active profile name the chrome shows. Falls back to a plain
+/// word rather than inventing a name if the registry is mid repair.
+pub fn profile_label(registry: &Registry) -> String {
+    profiles::active_profile(registry)
+        .map(|profile| profile.name.clone())
+        .unwrap_or_else(|| "Default".to_string())
 }
 
 /// Live chrome state. Expanded or slim is a momentary visual state;
@@ -359,7 +377,7 @@ struct ChromeState {
     can_go_back: bool,
     can_go_forward: bool,
     host: String,
-    profile_label: &'static str,
+    profile_label: String,
     zoom_percent: i64,
     memory: Option<String>,
     hover_expand_ms: u64,
@@ -387,7 +405,7 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
         can_go_back,
         can_go_forward,
         host: current_host(app),
-        profile_label: profile_label(),
+        profile_label: profile_label(&app.state::<AppCore>().registry_snapshot()),
         zoom_percent: zoom::percent(config.zoom_factor),
         memory: chrome
             .memory
@@ -827,9 +845,46 @@ fn show_context_menu(app: &AppHandle, side: Side) {
         return;
     };
     let config = app.state::<AppCore>().config_snapshot();
+    let registry = app.state::<AppCore>().registry_snapshot();
     let specs = context_menu(&config);
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
     for spec in &specs {
+        if spec.id == "shell-switch-account" {
+            // One checked row per profile, active named in words. The
+            // submenu title carries the restart warning, so no row
+            // implies the switch is instant.
+            let mut submenu = SubmenuBuilder::new(app, spec.label);
+            let mut failed = false;
+            for profile in &registry.profiles {
+                let label = profiles::switcher_label(profile, &registry.active_id);
+                match CheckMenuItem::with_id(
+                    app,
+                    format!("{SWITCH_PROFILE_PREFIX}{}", profile.id),
+                    &label,
+                    true,
+                    profile.id == registry.active_id,
+                    None::<&str>,
+                ) {
+                    Ok(item) => submenu = submenu.item(&item),
+                    Err(error) => {
+                        log::warn!("could not build a switch account row: {error}");
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if failed {
+                return;
+            }
+            match submenu.build() {
+                Ok(submenu) => items.push(Box::new(submenu)),
+                Err(error) => {
+                    log::warn!("could not build the switch account menu: {error}");
+                    return;
+                }
+            }
+            continue;
+        }
         let built: tauri::Result<Box<dyn IsMenuItem<Wry>>> = match spec.checked {
             Some(checked) => {
                 CheckMenuItem::with_id(app, spec.id, spec.label, true, checked, None::<&str>)
@@ -880,6 +935,14 @@ fn show_context_menu(app: &AppHandle, side: Side) {
 /// Ids are prefixed so tray rows, which share that handler, are
 /// never mistaken for chrome actions.
 pub fn on_menu_event(app: &AppHandle, id: &str) {
+    if let Some(profile_id) = id.strip_prefix(SWITCH_PROFILE_PREFIX) {
+        tray::switch_profile(app, profile_id);
+        return;
+    }
+    if id == "shell-add-account" {
+        tray::new_profile_flow(app.clone());
+        return;
+    }
     let action = match id {
         "shell-reload" => Action::Reload,
         "shell-home" => Action::Home,
@@ -1042,6 +1105,14 @@ mod tests {
         assert_eq!(checked("shell-pin-left"), Some(true));
         assert_eq!(checked("shell-pin-right"), Some(false));
         assert_eq!(checked("shell-compact-off"), Some(true));
+        // The account switcher is present and its label is honest
+        // about the restart, and Add account sits beside it.
+        let switch = menu
+            .iter()
+            .find(|spec| spec.id == "shell-switch-account")
+            .expect("switch account row");
+        assert_eq!(switch.label, "Switch account (restarts Ruse)");
+        assert!(menu.iter().any(|spec| spec.id == "shell-add-account"));
         // The mode switch sits last, apart from navigation rows.
         assert_eq!(menu.last().map(|spec| spec.id), Some("shell-compact-off"));
     }

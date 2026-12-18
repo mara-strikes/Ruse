@@ -112,6 +112,28 @@ impl From<io::Error> for ProfileError {
     }
 }
 
+/// The active profile, if the registry still contains it. A dangling
+/// `active_id` is repaired on load, so callers normally get a profile;
+/// `None` is the honest answer for a hand edited registry in between.
+pub fn active_profile(registry: &Registry) -> Option<&Profile> {
+    registry
+        .profiles
+        .iter()
+        .find(|p| p.id == registry.active_id)
+}
+
+/// The menu label for one profile in a switcher. The active profile is
+/// named as such in words, not only by a checkmark, so the current
+/// account is never ambiguous. Only the active profile can have a live
+/// window in the restart based model, so no other row claims a state.
+pub fn switcher_label(profile: &Profile, active_id: &str) -> String {
+    if profile.id == active_id {
+        format!("{} (active)", profile.name)
+    } else {
+        profile.name.clone()
+    }
+}
+
 /// Returns the current Unix timestamp in seconds.
 pub fn now() -> i64 {
     SystemTime::now()
@@ -962,6 +984,20 @@ mod tests {
 
         // After 8 profiles (1 default + 7 added), 8 % 6 = 2
         assert_eq!(next_accent(&registry), ACCENT_PRESETS[2]);
+    }
+
+    #[test]
+    fn switcher_label_names_the_active_profile_in_words() {
+        let registry = Registry::default();
+        let active = active_profile(&registry).expect("default profile");
+        assert_eq!(
+            switcher_label(active, &registry.active_id),
+            "Default (active)"
+        );
+        assert_eq!(switcher_label(active, "someone-else"), "Default");
+        let mut dangling = registry.clone();
+        dangling.active_id = "ghost".to_string();
+        assert!(active_profile(&dangling).is_none());
     }
 
     #[test]
