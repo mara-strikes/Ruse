@@ -306,9 +306,11 @@ impl WindowRegistry {
         if profile_id == self.primary_profile_id {
             return false;
         }
-        let Some(index) = self.slots.iter().position(|slot| {
-            slot.profile_id == profile_id && slot.phase == Phase::Destroyed
-        }) else {
+        let Some(index) = self
+            .slots
+            .iter()
+            .position(|slot| slot.profile_id == profile_id && slot.phase == Phase::Destroyed)
+        else {
             return false;
         };
         self.slots.remove(index);

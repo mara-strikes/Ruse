@@ -762,16 +762,14 @@ pub fn new_window_decision(
              Raise the threshold, or destroy a live window first.",
             ram::PER_WINDOW_ESTIMATE_MIB
         )),
-        ram::Admission::Allow if !parallel_windows_enabled => {
-            NewWindowDecision::Refuse(format!(
-                "Parallel profile windows are off, so \"{profile_name}\" was not \
+        ram::Admission::Allow if !parallel_windows_enabled => NewWindowDecision::Refuse(format!(
+            "Parallel profile windows are off, so \"{profile_name}\" was not \
                  opened in a new window. Set experimental_parallel_windows to \
                  true in the active profile's config file to try it. It stays \
                  experimental until the gate 5 Windows check in \
                  docs/multi-window.md passes with two profiles live at once. \
                  Switching profiles still restarts Ruse."
-            ))
-        }
+        )),
         ram::Admission::Allow => NewWindowDecision::Open,
     }
 }
@@ -1424,7 +1422,10 @@ mod tests {
         // No measurement yet: no number is invented, and the
         // live count is still shown.
         assert_eq!(tooltip_text("Work", None, None, 1), "Ruse - Work - 1 live");
-        assert_eq!(tooltip_text("Work", Some(2), None, 1), "Ruse - Work (Ctrl+Shift+2) - 1 live");
+        assert_eq!(
+            tooltip_text("Work", Some(2), None, 1),
+            "Ruse - Work (Ctrl+Shift+2) - 1 live"
+        );
         // The figure is the process-tree total across every live
         // window, and it says so beside the live count.
         assert_eq!(
@@ -1436,7 +1437,10 @@ mod tests {
             "Ruse - Work - 600 MiB total, 0 live"
         );
         // Past position 9 there is no shortcut to advertise.
-        assert_eq!(tooltip_text("Work", Some(10), None, 1), "Ruse - Work - 1 live");
+        assert_eq!(
+            tooltip_text("Work", Some(10), None, 1),
+            "Ruse - Work - 1 live"
+        );
         let long = "x".repeat(300);
         let text = tooltip_text(&long, Some(1), Some(600 * 1_048_576), 2);
         assert!(text.len() <= 110, "{}", text.len());
@@ -1449,12 +1453,18 @@ mod tests {
             memory_line_text(Some(1_200 * 1_048_576), 2),
             "Memory: 1200 MiB total private working set, 2 live window(s)"
         );
-        assert_eq!(memory_line_text(None, 0), "Memory: not measured yet, 0 live window(s)");
+        assert_eq!(
+            memory_line_text(None, 0),
+            "Memory: not measured yet, 0 live window(s)"
+        );
     }
 
     #[test]
     fn profile_rows_name_the_window_state() {
-        assert_eq!(ProfileWindowState::from_phase(None), ProfileWindowState::NotOpen);
+        assert_eq!(
+            ProfileWindowState::from_phase(None),
+            ProfileWindowState::NotOpen
+        );
         assert_eq!(
             ProfileWindowState::from_phase(Some(Phase::Destroyed)),
             ProfileWindowState::Destroyed
@@ -1472,7 +1482,11 @@ mod tests {
             );
         }
         assert_eq!(
-            profile_row_label("1. Work (active) (Ctrl+Shift+1)", ProfileWindowState::Live, None),
+            profile_row_label(
+                "1. Work (active) (Ctrl+Shift+1)",
+                ProfileWindowState::Live,
+                None
+            ),
             "1. Work (active) (Ctrl+Shift+1) - live"
         );
         assert_eq!(
@@ -1529,7 +1543,10 @@ mod tests {
         else {
             panic!("the switch off must refuse an admitted window");
         };
-        assert!(message.contains("experimental_parallel_windows"), "{message}");
+        assert!(
+            message.contains("experimental_parallel_windows"),
+            "{message}"
+        );
         assert!(message.contains("gate 5"), "{message}");
         assert!(message.contains("still restarts Ruse"), "{message}");
         // Admission plus the switch on is the only way in.

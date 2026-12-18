@@ -559,7 +559,10 @@ impl AppCore {
     /// The label a summon brings forward: the most recently used
     /// live window, or the primary window when none is live.
     pub fn summon_target_label(&self) -> String {
-        self.windows.lock().expect("windows lock").summon_target_label()
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .summon_target_label()
     }
 
     /// The label of the slot registered for `profile_id`, if any.
@@ -621,7 +624,10 @@ impl AppCore {
     /// deleted. A live slot is left registered, and the caller
     /// must refuse the deletion in that case.
     pub fn unregister_destroyed_slot(&self, profile_id: &str) -> bool {
-        self.windows.lock().expect("windows lock").remove_destroyed(profile_id)
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .remove_destroyed(profile_id)
     }
 
     /// Puts one slot's hidden clock back to now. A failed destroy
@@ -1599,7 +1605,10 @@ mod tests {
         assert_eq!(core.summon_target_label(), WINDOW_LABEL);
         core.note_window_used("profile-work");
         assert_eq!(core.summon_target_label(), "profile-work");
-        assert_eq!(core.label_for_profile_id("work").as_deref(), Some("profile-work"));
+        assert_eq!(
+            core.label_for_profile_id("work").as_deref(),
+            Some("profile-work")
+        );
         assert_eq!(core.phase_for_profile("work"), Some(Phase::Visible));
         assert_eq!(core.phase_for_profile("missing"), None);
         // The most recently used window destroyed: the summon
