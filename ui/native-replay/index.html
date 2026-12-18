@@ -17,7 +17,7 @@
   <button type="button" id="btn-bubbles" aria-expanded="false" aria-controls="bubble-panel">Bubbles</button>
   <span class="menu-wrap">
     <button type="button" id="btn-menu" aria-haspopup="menu" aria-expanded="false">Menu</button>
-    <span class="menu" id="menu" role="menu" hidden>
+    <span class="menu" id="menu" role="menu" aria-label="Menu" hidden>
       <button type="button" role="menuitem" id="menu-copy">Copy selected turn</button>
       <button type="button" role="menuitem" id="menu-top">Back to top</button>
       <button type="button" role="menuitem" id="menu-end">Jump to end</button>
@@ -100,6 +100,7 @@
 </main>
 
 <p id="status" role="status"></p>
+<p id="live" aria-live="polite" class="sr-only"></p>
 
 <footer class="composer-wrap">
   <form id="composer" autocomplete="off">

@@ -165,6 +165,7 @@ function renderWindow(force) {
     article.setAttribute("aria-label",
       "Turn " + (i + 1) + " of " + turns.length + ", " +
       (t.role === "user" ? "you" : t.role));
+    article.setAttribute("aria-selected", String(i === selected));
     const slot = bubbles.slotForTurn(t);
     article.dataset.slot = slot;
     applyBubbleStyle(article, slot);
@@ -222,6 +223,8 @@ scroller.addEventListener("scroll", queueRender, { passive: true });
 window.addEventListener("resize", () => { measured = turns.map(() => false); renderWindow(true); });
 
 function setStatus(msg) { statusEl.textContent = msg; }
+const liveEl = document.getElementById("live");
+function setLive(msg) { liveEl.textContent = msg; }
 function nearBottom() {
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
 }
@@ -257,6 +260,7 @@ function streamReply(fullText) {
     renderWindow(true);
     scrollToEnd();
     setStatus("stream done in one step (reduced motion), local fixture only");
+    setLive("streamed reply arrived, " + fullText.length + " characters");
     return;
   }
   streamTimer = setInterval(() => {
@@ -275,6 +279,7 @@ function streamReply(fullText) {
       renderWindow(true);
       setStatus("stream done: " + chunks.length + " chunks in " +
         Math.round(performance.now() - started) + " ms, local fixture only");
+      setLive("streamed reply arrived, " + turn.text.length + " characters");
     }
   }, 30);
 }
@@ -396,6 +401,7 @@ turnsEl.addEventListener("click", (e) => {
   if (window.getSelection().toString()) return; // selecting text, not the turn
   selected = Number(el.dataset.index);
   renderWindow(true);
+  el.focus({ preventScroll: true });
 });
 
 /* Menu */
@@ -419,6 +425,19 @@ menu.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.preventDefault();
     closeMenu(true);
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const items = [
+      document.getElementById("menu-copy"),
+      document.getElementById("menu-top"),
+      document.getElementById("menu-end")
+    ];
+    const at = items.indexOf(document.activeElement);
+    if (at >= 0) {
+      const next = e.key === "ArrowDown" ? (at + 1) % items.length
+        : (at - 1 + items.length) % items.length;
+      items[next].focus();
+    }
   }
 });
 document.addEventListener("click", (e) => {
