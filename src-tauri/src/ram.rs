@@ -339,3 +339,81 @@ pub fn start_watch(app: AppHandle) {
         log::warn!("could not spawn the memory watch thread: {error}");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proc(pid: u32, parent_pid: u32, created: u64) -> ProcInfo {
+        ProcInfo {
+            pid,
+            parent_pid,
+            created,
+        }
+    }
+
+    #[test]
+    fn descendants_included_unrelated_excluded() {
+        let procs = &[
+            proc(1, 0, 10),
+            proc(2, 1, 20),
+            proc(3, 1, 30),
+            proc(4, 2, 40),
+            proc(8, 0, 50),
+            proc(9, 8, 60),
+        ];
+        let mut res = tree_pids(1, procs);
+        res.sort();
+        assert_eq!(res, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn pid_reuse_guard_excludes_older_child() {
+        let procs = &[proc(1, 0, 100), proc(2, 1, 50), proc(3, 2, 60)];
+        let res = tree_pids(1, procs);
+        assert_eq!(res, vec![1]);
+    }
+
+    #[test]
+    fn cycle_does_not_loop() {
+        let mut v = tree_pids(1, &[proc(1, 2, 10), proc(2, 1, 10)]);
+        v.sort();
+        assert_eq!(v, vec![1, 2]);
+    }
+
+    #[test]
+    fn root_absent_returns_root_only() {
+        assert_eq!(tree_pids(7, &[]), vec![7]);
+    }
+
+    #[test]
+    fn count_private_pages_counts_only_unshared() {
+        assert_eq!(count_private_pages(&[0, 1 << 8, 0b101, (1 << 8) | 7]), 2);
+        assert_eq!(count_private_pages(&[]), 0);
+    }
+
+    #[test]
+    fn format_mib_rounds_to_nearest() {
+        assert_eq!(format_mib(0), "0 MiB");
+        assert_eq!(format_mib(1_048_576), "1 MiB");
+        assert_eq!(format_mib(1_572_864), "2 MiB");
+        assert_eq!(format_mib(1_572_863), "1 MiB");
+    }
+
+    #[test]
+    fn crossing_fires_once_and_rearms() {
+        let mut c = Crossing::new();
+        assert!(!c.observe(90, 100));
+        assert!(c.observe(101, 100));
+        assert!(!c.observe(150, 100));
+        assert!(!c.observe(100, 100));
+        assert!(c.observe(101, 100));
+    }
+
+    #[test]
+    fn crossing_off_at_zero_threshold() {
+        let mut c = Crossing::new();
+        assert!(!c.observe(10_000, 0));
+        assert!(!c.observe(0, 0));
+    }
+}
