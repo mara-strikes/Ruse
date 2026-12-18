@@ -171,8 +171,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
     let registry = app.state::<AppCore>().registry_snapshot();
     let mut profile_items: Vec<(String, String, CheckMenuItem<Wry>)> = Vec::new();
     let mut profiles_menu = SubmenuBuilder::new(app, "Profiles");
-    for profile in &registry.profiles {
-        let label = profiles::switcher_label(profile, &registry.active_id);
+    for (index, profile) in registry.profiles.iter().enumerate() {
+        let label = profiles::switcher_label(profile, &registry.active_id, index + 1);
         let item = CheckMenuItem::with_id(
             app,
             format!("profile-switch:{}", profile.id),
@@ -562,8 +562,10 @@ pub fn cycle_profile(app: &AppHandle) {
     }
 }
 
-/// Switches to the profile at a one based position, for Ctrl+1 to
-/// Ctrl+9 inside the window.
+/// Switches to the profile at a one based position, for
+/// Ctrl+Shift+1 to Ctrl+Shift+9 inside the window. A position with
+/// no profile does nothing; the key handler leaves such keys
+/// unhandled before this is reached.
 pub fn switch_to_position(app: &AppHandle, position: usize) {
     let registry = app.state::<AppCore>().registry_snapshot();
     if let Some(profile) = profiles::profile_at_position(&registry, position) {
@@ -818,14 +820,18 @@ pub fn set_memory_line(app: &AppHandle, bytes: Option<u64>) {
 /// when there is a current number. Windows truncates long tooltips,
 /// so the profile name is shortened to keep the whole line honest
 /// instead of letting the memory fall off the end.
-pub fn tooltip_text(profile_name: &str, memory: Option<u64>) -> String {
+pub fn tooltip_text(profile_name: &str, position: Option<usize>, memory: Option<u64>) -> String {
+    let shortcut = match position {
+        Some(position) if (1..=9).contains(&position) => format!(" (Ctrl+Shift+{position})"),
+        _ => String::new(),
+    };
     let suffix = match memory {
         Some(bytes) => format!(" - {}", ram::format_mib(bytes)),
         None => String::new(),
     };
-    let budget = 110usize.saturating_sub("Ruse - ".len() + suffix.len());
+    let budget = 110usize.saturating_sub("Ruse - ".len() + shortcut.len() + suffix.len());
     let name: String = profile_name.chars().take(budget).collect();
-    format!("Ruse - {name}{suffix}")
+    format!("Ruse - {name}{shortcut}{suffix}")
 }
 
 fn profile_tooltip(app: &AppHandle, memory: Option<u64>) -> String {
@@ -833,7 +839,12 @@ fn profile_tooltip(app: &AppHandle, memory: Option<u64>) -> String {
     let name = profiles::active_profile(&registry)
         .map(|profile| profile.name.as_str())
         .unwrap_or("Default");
-    tooltip_text(name, memory)
+    let position = registry
+        .profiles
+        .iter()
+        .position(|profile| profile.id == registry.active_id)
+        .map(|index| index + 1);
+    tooltip_text(name, position, memory)
 }
 
 /// Sets the tray tooltip. A missing tray or a refused call is logged, never
@@ -1078,13 +1089,19 @@ mod tests {
 
     #[test]
     fn tooltip_names_the_profile_and_only_measured_memory() {
-        assert_eq!(tooltip_text("Work", None), "Ruse - Work");
+        assert_eq!(tooltip_text("Work", None, None), "Ruse - Work");
         assert_eq!(
-            tooltip_text("Work", Some(600 * 1_048_576)),
-            "Ruse - Work - 600 MiB"
+            tooltip_text("Work", Some(2), None),
+            "Ruse - Work (Ctrl+Shift+2)"
         );
+        assert_eq!(
+            tooltip_text("Work", Some(2), Some(600 * 1_048_576)),
+            "Ruse - Work (Ctrl+Shift+2) - 600 MiB"
+        );
+        // Past position 9 there is no shortcut to advertise.
+        assert_eq!(tooltip_text("Work", Some(10), None), "Ruse - Work");
         let long = "x".repeat(300);
-        let text = tooltip_text(&long, Some(600 * 1_048_576));
+        let text = tooltip_text(&long, Some(1), Some(600 * 1_048_576));
         assert!(text.len() <= 110, "{}", text.len());
         assert!(text.ends_with("600 MiB"));
     }

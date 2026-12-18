@@ -84,7 +84,7 @@ If another program already owns a combination, Ruse tries the next one in the li
 
 Pressing show/hide while the window is visible and focused hides it. While it is visible but behind other windows it brings it to the front. Hotkeys work while the window is hidden, minimized or destroyed.
 
-The next profile hotkey cycles through the profiles in menu order and restarts Ruse, like switching from the tray. Set `profile_cycle_hotkey` in the config file to another combination, for example `"Alt+grave"`, or to `"off"` to register nothing. Inside the window, `Ctrl+1` to `Ctrl+9` switch to the profile at that menu position; a position with no profile leaves the key to the page.
+The next profile hotkey cycles through the profiles in menu order and restarts Ruse, like switching from the tray. Set `profile_cycle_hotkey` in the config file to another combination, for example `"Alt+grave"`, or to `"off"` to register nothing. Inside the window, `Ctrl+Shift+1` to `Ctrl+Shift+9` switch to the profile at that menu position, and the **Profiles** menu shows each position and shortcut. A position with no profile leaves the key to the page. `Ctrl+1` to `Ctrl+9` are reserved for chat navigation and do not switch profiles. Set `profile_direct_hotkeys` to `"off"` in the config file to disable the direct selection keys entirely.
 
 Page zoom has its own keys, which only act while the window has focus: `Ctrl+=` steps up, `Ctrl+-` steps down and `Ctrl+0` returns to 100 percent. The tray **Zoom** menu does the same from outside the window.
 
@@ -180,6 +180,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `last_update_failure` | string or null | `null` | UTC timestamp of the last failed automatic check. The next automatic attempt waits six hours from it. |
 | `notifications_quiet` | boolean | `false` | Suppress shell toasts and the download complete dialog for this profile only. The tray **Quiet notifications (this profile)** checkmark writes this. |
 | `profile_cycle_hotkey` | string or null | `null` | Global hotkey that cycles to the next profile. `null` tries `Ctrl+Alt+P`, then `Ctrl+Shift+P`. `"off"` registers nothing. Any other string is the one combination to try. Read from the active profile's config file. |
+| `profile_direct_hotkeys` | string or null | `null` | Direct profile selection keys inside the window (`Ctrl+Shift+1` to `Ctrl+Shift+9`, by menu position). `null` or `"on"` enables them. `"off"` disables them so the combination stays with the page or another application. Read from the active profile's config file. |
 | `dismissed_version` | string or null | `null` | Version you answered Later on. Automatic checks skip that version; manual checks still offer it. |
 | `dismissed_at` | string or null | `null` | UTC timestamp of that Later answer. |
 
