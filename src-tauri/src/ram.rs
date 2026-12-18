@@ -271,3 +271,71 @@ pub fn read_tree_private_working_set() -> Option<u64> {
     );
     Some(total)
 }
+
+static REFRESHING: AtomicBool = AtomicBool::new(false);
+static CROSSING: Mutex<Crossing> = Mutex::new(Crossing::new());
+
+pub fn refresh(app: &AppHandle) {
+    if REFRESHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("ram-refresh".into())
+        .spawn(move || {
+            // Reset even if the read or the dialog panics, so one bad
+            // refresh cannot disable the memory line for the session.
+            struct ResetOnDrop;
+            impl Drop for ResetOnDrop {
+                fn drop(&mut self) {
+                    REFRESHING.store(false, Ordering::SeqCst);
+                }
+            }
+            let _reset = ResetOnDrop;
+            let result = read_tree_private_working_set();
+            // A failed read clears the line: no stale or zero number.
+            crate::tray::set_memory_line(&app, result);
+            if let Some(bytes) = result {
+                let config = app.state::<crate::state::AppCore>().config_snapshot();
+                let mib = (bytes + 512 * 1024) / (1024 * 1024);
+                let crossed = CROSSING
+                    .lock()
+                    .map(|mut crossing| crossing.observe(mib, config.ram_warning_threshold_mib))
+                    .unwrap_or(false);
+                // The dialog blocks, so it runs here on the worker thread.
+                // Destroy happens only on an explicit yes, through the
+                // existing gate, which refuses while Enable destroy is off.
+                if crossed
+                    && crate::dialogs::ask_destroy_for_memory(
+                        mib,
+                        config.ram_warning_threshold_mib,
+                        config.destroy_enabled,
+                    )
+                {
+                    crate::windowing::destroy_now(&app);
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        REFRESHING.store(false, Ordering::SeqCst);
+        log::warn!("could not spawn the memory refresh thread: {error}");
+    }
+}
+
+pub fn start_watch(app: AppHandle) {
+    // Refresh on menu open and on this slow timer only. Each read logs
+    // its own elapsed time, so the cost stays measurable.
+    let spawned = thread::Builder::new()
+        .name("ram-watch".into())
+        .spawn(move || {
+            thread::sleep(Duration::from_secs(5));
+            refresh(&app);
+            loop {
+                thread::sleep(Duration::from_secs(60));
+                refresh(&app);
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("could not spawn the memory watch thread: {error}");
+    }
+}
