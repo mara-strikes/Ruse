@@ -140,8 +140,10 @@ fn page_size() -> u64 {
 fn snapshot_processes() -> Option<Vec<ProcInfo>> {
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()? };
     let _guard = OwnedHandle::new(snapshot);
-    let mut entry = PROCESSENTRY32W::default();
-    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
     if unsafe { Process32FirstW(snapshot, &mut entry) }.is_err() {
         return None;
     }
@@ -181,8 +183,10 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
     // The buffer is NumberOfEntries followed by one Flags word per page.
     // It is sized from the working set, then retried larger, because the
     // working set can grow between sizing and querying.
-    let mut counters = PROCESS_MEMORY_COUNTERS::default();
-    counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
     let sized = unsafe { GetProcessMemoryInfo(handle, &mut counters, counters.cb) };
     if sized.is_err() {
         return None;
