@@ -457,8 +457,7 @@ pub fn sync(app: &AppHandle) {
         hide_overlays(app);
         return;
     }
-    if app.get_webview_window(LEFT_LABEL).is_none()
-        || app.get_webview_window(RIGHT_LABEL).is_none()
+    if app.get_webview_window(LEFT_LABEL).is_none() || app.get_webview_window(RIGHT_LABEL).is_none()
     {
         if !chrome.creating.swap(true, Ordering::SeqCst) {
             let handle = app.clone();
@@ -569,15 +568,14 @@ fn place_overlays(app: &AppHandle, main: &WebviewWindow) {
         let Some(window) = app.get_webview_window(side.label()) else {
             continue;
         };
-        if let Err(error) = window.set_position(Position::Logical(LogicalPosition::new(
-            rect.x, rect.y,
-        ))) {
+        if let Err(error) =
+            window.set_position(Position::Logical(LogicalPosition::new(rect.x, rect.y)))
+        {
             log::warn!("could not place the {} shell strip: {error}", side.name());
         }
-        if let Err(error) = window.set_size(Size::Logical(LogicalSize::new(
-            rect.width,
-            rect.height,
-        ))) {
+        if let Err(error) =
+            window.set_size(Size::Logical(LogicalSize::new(rect.width, rect.height)))
+        {
             log::warn!("could not size the {} shell strip: {error}", side.name());
         }
         push_state(app, side, &window);
@@ -855,15 +853,10 @@ fn show_context_menu(app: &AppHandle, side: Side) {
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
     for spec in &specs {
         let built: tauri::Result<Box<dyn IsMenuItem<Wry>>> = match spec.checked {
-            Some(checked) => CheckMenuItem::with_id(
-                app,
-                spec.id,
-                spec.label,
-                true,
-                checked,
-                None::<&str>,
-            )
-            .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>),
+            Some(checked) => {
+                CheckMenuItem::with_id(app, spec.id, spec.label, true, checked, None::<&str>)
+                    .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>)
+            }
             None => MenuItem::with_id(app, spec.id, spec.label, true, None::<&str>)
                 .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>),
         };
@@ -976,9 +969,9 @@ pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
         }));
         let mut token = 0i64;
         match unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) } {
-            Ok(()) => log::info!(
-                "compact shell keys installed: Ctrl+Shift+B, Ctrl+Shift+I, Ctrl+Shift+C"
-            ),
+            Ok(()) => {
+                log::info!("compact shell keys installed: Ctrl+Shift+B, Ctrl+Shift+I, Ctrl+Shift+C")
+            }
             Err(error) => log::warn!("compact shell keys could not be installed: {error}"),
         }
     });
