@@ -186,8 +186,22 @@
       var touchStartX = null;
       var focusInside = false;
 
-      function act(action) {
-        window.location.href = "ruse-shell://action/" + action;
+      // The one bridge out of this page. Each argument is one path
+      // segment: a fixed action name, or a parameterized form such
+      // as act("rail-switch", profileId) or
+      // act("rail-reorder", profileId, index). Segments are checked
+      // here as a first line of defence, and the Rust shell parses
+      // and revalidates them again before acting, so a segment can
+      // never carry a separator, an encoding or a traversal.
+      function act() {
+        var segments = Array.prototype.map.call(arguments, String);
+        var valid = segments.every(function (segment) {
+          return /^[a-z0-9]+(-[a-z0-9]+)*(:[a-z0-9]+(-[a-z0-9]+)*)?$/.test(segment);
+        });
+        if (!valid || segments.length === 0) {
+          return;
+        }
+        window.location.href = "ruse-shell://action/" + segments.join("/");
       }
 
       function button(action, icon, label, options) {
