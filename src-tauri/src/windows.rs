@@ -17,9 +17,11 @@
 //! windowing actions are label-keyed and mini mode geometry lives in
 //! the slot; since gate 2b the per-window handlers (zoom, downloads,
 //! permissions, webview hooks, profile keys, shell chrome host
-//! routing) act on the window they were invoked for. The tray and
-//! the single-instance summon rule remain primary-addressed until
-//! gate 4.
+//! routing) act on the window they were invoked for. Since gate 3
+//! the lifecycle is per slot too: the threshold watch iterates the
+//! live slots, and each slot carries its own download-hold log flag
+//! and rebuild focus flag. The tray and the single-instance summon
+//! rule remain primary-addressed until gate 4.
 
 use std::time::Instant;
 
@@ -97,6 +99,19 @@ pub struct WindowSlot {
     /// let one window's drag cancel another window's save.
     pub settle_generation: u64,
     pub settle_worker: bool,
+    /// Set once this slot's threshold destroy has been held back by
+    /// a running download, so that line appears once per hidden
+    /// period for this window instead of every fifteen seconds
+    /// (N8). Per slot since gate 3 of `docs/multi-window.md`: one
+    /// window's held destroy must not silence, or be silenced by,
+    /// another window's hold line.
+    pub threshold_hold_logged: bool,
+    /// Set by a crash rebuild of this window while it was on screen
+    /// but not focused, so the rebuilt window comes back without
+    /// taking focus (P8). Per slot since gate 3, for the same
+    /// reason as `threshold_hold_logged`: a summon of one window
+    /// must not clear another window's pending focus choice.
+    pub rebuild_without_focus: bool,
 }
 
 impl WindowSlot {
@@ -122,6 +137,8 @@ impl WindowSlot {
             mini_restore: None,
             settle_generation: 0,
             settle_worker: false,
+            threshold_hold_logged: false,
+            rebuild_without_focus: false,
         }
     }
 
@@ -218,6 +235,14 @@ impl WindowRegistry {
         }
         self.slots.push(slot);
         Ok(())
+    }
+
+    /// Every registered slot, primary first. The threshold watch
+    /// iterates this (gate 3) so each live window is checked
+    /// against its own config and hidden clock; callers filter by
+    /// `WindowSlot::is_live` where a destroyed slot must be skipped.
+    pub fn slots(&self) -> impl Iterator<Item = &WindowSlot> {
+        self.slots.iter()
     }
 
     /// How many windows currently hold a WebView. The memory guard in
