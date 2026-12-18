@@ -1,0 +1,19 @@
+{
+ "label": "synthetic fixture: error turn",
+ "seed": 3,
+ "turns": [
+  {
+   "role": "user",
+   "text": "Synthetic turn 1. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 2. Invented content for renderer testing."
+  },
+  {
+   "role": "system",
+   "text": "Synthetic error: the reply could not be completed. Retry is available."
+  }
+ ],
+ "streamReply": ""
+}

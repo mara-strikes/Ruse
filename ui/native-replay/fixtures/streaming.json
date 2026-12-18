@@ -1,0 +1,23 @@
+{
+ "label": "synthetic fixture: streaming reply",
+ "seed": 2,
+ "turns": [
+  {
+   "role": "user",
+   "text": "Synthetic turn 1. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 2. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 3. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 4. Invented content for renderer testing."
+  }
+ ],
+ "streamReply": "Chunk one. Chunk two.\n\n```text\nappend -> measure -> done\n```"
+}
