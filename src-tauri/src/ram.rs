@@ -68,7 +68,8 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
 
 fn descendant_working_set(pid: u32, expected_created: u64, page: u64) -> Option<u64> {
     let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ;
-    let handle = unsafe { OpenProcess(access, false, pid) }.ok()?;
+    let opened = unsafe { OpenProcess(access, false, pid) };
+    let handle = opened.ok()?;
     let owned = OwnedHandle::new(handle);
     // The snapshot and the read are not atomic. If this PID was reused in
     // between, its creation time no longer matches and it is not part of
