@@ -26,7 +26,8 @@ use windows::Win32::System::ProcessStatus::{
 };
 use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_VM_READ,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,10 +122,9 @@ fn creation_ticks(handle: HANDLE) -> u64 {
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
-    unsafe {
-        GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user).ok()
-    }.map_or(0, |_| {
-        ((creation.dwHighDateTime as u64) << 32) | (creation.dwLowDateTime as u64)
+    let read = unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
+    read.map_or(0, |_| {
+        (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime)
     })
 }
 
@@ -281,7 +281,7 @@ pub fn refresh(app: &AppHandle) {
         return;
     }
     let app = app.clone();
-    if let Err(error) = thread::Builder::new()
+    let spawned = thread::Builder::new()
         .name("ram-refresh".into())
         .spawn(move || {
             // Reset even if the read or the dialog panics, so one bad
@@ -316,7 +316,8 @@ pub fn refresh(app: &AppHandle) {
                     crate::windowing::destroy_now(&app);
                 }
             }
-        }) {
+        });
+    if let Err(error) = spawned {
         REFRESHING.store(false, Ordering::SeqCst);
         log::warn!("could not spawn the memory refresh thread: {error}");
     }
@@ -346,6 +347,7 @@ mod tests {
     fn proc(pid: u32, parent_pid: u32, created: u64) -> ProcInfo {
         ProcInfo { pid, parent_pid, created }
     }
+
     #[test]
     fn descendants_included_unrelated_excluded() {
         let procs = &[
@@ -360,6 +362,7 @@ mod tests {
         res.sort();
         assert_eq!(res, vec![1, 2, 3, 4]);
     }
+
     #[test]
     fn pid_reuse_guard_excludes_older_child() {
         let procs = &[
