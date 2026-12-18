@@ -724,7 +724,8 @@ fn offer_download_dialog(app: &AppHandle, name: &str) {
     let Some(core) = app.try_state::<AppCore>() else {
         return;
     };
-    if !core.config_snapshot().download_complete_dialog {
+    let config = core.config_snapshot();
+    if !config.download_complete_dialog || config.notifications_quiet {
         return;
     }
     let folder = core.downloads_dir.to_string_lossy().to_string();
