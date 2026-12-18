@@ -141,13 +141,13 @@ fn snapshot_processes() -> Option<Vec<ProcInfo>> {
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()? };
     let _guard = OwnedHandle::new(snapshot);
     let mut entry = PROCESSENTRY32W::default();
-    entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
     if unsafe { Process32FirstW(snapshot, &mut entry) }.is_err() {
         return None;
     }
     let mut vec = Vec::new();
     loop {
-        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let pid = entry.th32ProcessID;
         let parent = entry.th32ParentProcessID;
         let created = if pid == std::process::id() {
@@ -182,7 +182,7 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
     // It is sized from the working set, then retried larger, because the
     // working set can grow between sizing and querying.
     let mut counters = PROCESS_MEMORY_COUNTERS::default();
-    counters.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
     let sized = unsafe { GetProcessMemoryInfo(handle, &mut counters, counters.cb) };
     if sized.is_err() {
         return None;
@@ -194,7 +194,7 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
     }
     for _ in 0..4 {
         let mut buffer: Vec<usize> = vec![0; entries as usize + 1];
-        let size = (buffer.len() * size_of::<usize>()) as u32;
+        let size = (buffer.len() * std::mem::size_of::<usize>()) as u32;
         let pointer = buffer.as_mut_ptr() as *mut core::ffi::c_void;
         let ok = unsafe { QueryWorkingSet(handle, pointer, size) };
         if ok.as_bool() {
