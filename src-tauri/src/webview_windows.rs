@@ -225,8 +225,8 @@ pub fn install_key_handler(
             let mut lparam = 0i32;
             // In WM_KEYDOWN, bit 30 is set when the key was already
             // down before this message (keyboard auto-repeat).
-            let repeat = unsafe { args.KeyEventLParam(&mut lparam) }.is_ok()
-                && lparam & (1 << 30) != 0;
+            let repeat =
+                unsafe { args.KeyEventLParam(&mut lparam) }.is_ok() && lparam & (1 << 30) != 0;
             let down = |vk: VIRTUAL_KEY| unsafe { GetKeyState(vk.0 as i32) < 0 };
             let press = KeyPress {
                 virtual_key: key,
