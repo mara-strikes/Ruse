@@ -67,6 +67,13 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
 }
 
 fn descendant_working_set(pid: u32, expected_created: u64, page: u64) -> Option<u64> {
-    let _ = (pid, expected_created, page);
-    None
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ;
+    let opened = unsafe { OpenProcess(access, false, pid) };
+    let handle = opened.ok()?;
+    let owned = OwnedHandle::new(handle);
+    if expected_created != 0 && creation_ticks(owned.0) != expected_created {
+        return None;
+    }
+    private_working_set(owned.0, page)
 }
+
