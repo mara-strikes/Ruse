@@ -953,7 +953,8 @@ mod tests {
         core.windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
+            .get_by_label_mut(WINDOW_LABEL)
+            .expect("primary slot")
             .config
             .destroy_enabled = true;
         assert_eq!(core.destroy_now_refusal_for(WINDOW_LABEL), None);
@@ -1363,7 +1364,8 @@ mod tests {
         core.windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
+            .get_by_label_mut(WINDOW_LABEL)
+            .expect("primary slot")
             .config
             .ram_warning_threshold_mib = 1_500;
         // The primary profile already has its window.

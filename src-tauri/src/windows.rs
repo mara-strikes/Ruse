@@ -177,12 +177,6 @@ impl WindowRegistry {
             .expect("the primary slot is registered at construction and never removed")
     }
 
-    pub fn primary_mut(&mut self) -> &mut WindowSlot {
-        let primary = self.primary_profile_id.clone();
-        self.get_mut(&primary)
-            .expect("the primary slot is registered at construction and never removed")
-    }
-
     pub fn get(&self, profile_id: &str) -> Option<&WindowSlot> {
         self.slots.iter().find(|slot| slot.profile_id == profile_id)
     }
