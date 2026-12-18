@@ -73,9 +73,10 @@ exact gates that remain.
   and a summon clears only its own window's focus flag. Destroy
   now was already label-routed in gate 2a and gated by that
   profile's own config.
-- Only the primary slot is created, for the active profile, and it
-  keeps the historical `main` label. A secondary window will be
-  labelled `profile-<id>`; non-slug ids are refused a label.
+- Only the primary slot is created at startup, for the active
+  profile, and it keeps the historical `main` label. A secondary
+  window is labelled `profile-<id>`; non-slug ids are refused a
+  label.
 - Registering a second slot for one profile, or a second slot with a
   taken label, is refused. Two windows can therefore never share a
   data directory or an address.
@@ -91,29 +92,54 @@ exact gates that remain.
   The watchdog logs when the guard would refuse, so the estimate can
   be judged against real numbers before it gates anyone.
 
-No second window is built, no tray entry was added, no data directory
-moved, and nothing new is injected into the page. Behaviour is
-unchanged: switching profiles still restarts Ruse.
+- Tray and summon rules (gate 4): each slot carries a
+  most-recently-used sequence, noted on focus and on summon. A
+  summon, a tray click and the global toggle bring forward the
+  most recently used live window; a destroyed most-recent window
+  is skipped for the next live one, and with no live window the
+  primary window is recreated. The tray Profiles rows say
+  whether each profile's window is live, destroyed or not open,
+  beside the disk usage once measured, and the rows are refreshed
+  when the menu opens and when a window is created or destroyed.
+  The tray memory line and tooltip name the figure as the
+  process-tree total and show the live window count, so the total
+  is never presented as one profile's memory. The Profiles
+  submenu gains "Open in new window": the memory guard
+  (`window_admission`) is consulted first and a refusal shows
+  its figures, including while the experiment is off. Only an
+  admitted window reaches the `experimental_parallel_windows`
+  switch (off by default, read from the active profile's config);
+  the switch-off refusal names the key and the gate 5 check.
+  With admission and the switch both on, a destroyed slot is
+  recreated through the summon path and a profile with no slot
+  is registered with its own paths and config, then built
+  through `create_window_for`, which reads label, paths, config
+  and handlers from the slot. A profile whose window is already
+  live is focused instead. A profile with a live window cannot
+  be deleted; a destroyed slot is unregistered before deletion.
+
+With the switch off, which is the default, no second window is
+built, no data directory moved, and nothing new is injected
+into the page. Switching profiles still restarts Ruse, with the
+switch on as well as off, until gate 5 passes.
 
 ## Why a second window is not safe yet
 
-The state machine is per-window now, but the rest of the shell still
-addresses one window:
+The state machine, the tray rows and the summon rule are
+per-window now, but two live windows have not been checked on
+Windows yet, so the second window stays behind the experimental
+switch:
 
-- The tray and the global hotkeys still address the primary
-  window: one active profile, restart-switch copy, one tooltip
-  memory figure. Per-profile live state and the summon rule are
-  gate 4.
-- The single-instance handler summons the primary window. With
-  several windows it needs a rule for which one comes forward, and
-  the tray needs per-profile live state plus a total memory figure.
 - GPU mode is per profile, and different browser arguments mean a
   different WebView2 environment. Two windows with different GPU
   modes in one process need a Windows check before they are allowed
-  to coexist.
-- Middle-click or tray "new window" entry points only make sense
-  after the above. Adding the entry first would open a window whose
-  close, hide and destroy behaviour is undefined.
+  to coexist by default.
+- The tray toggles (zoom checkmarks, destroy, always on top,
+  mini mode, quiet) still address the primary window. That is
+  named in the menu copy where it matters and is acceptable for
+  the experiment; per-window tray toggles are not part of gate 4.
+- Middle-click on the account rail still needs live windows to
+  be a shipped behaviour before it opens one (issue #26).
 
 ## Remaining gates, in order
 
@@ -131,9 +157,26 @@ addresses one window:
 4. Tray and single-instance rules: per-profile live state, total
    memory, which window a summon brings forward, and a new-window
    entry that consults the memory guard and explains a refusal.
-5. A Windows check with two profiles live at once, including
-   different GPU modes, sign-in isolation, hide and destroy of one
-   window while the other stays up, and a memory reading against
-   the 600 MiB estimate.
+   Done; see above. The entry is behind
+   `experimental_parallel_windows`, off by default.
+5. A Windows check with two profiles live at once. The checklist:
+   - Set `experimental_parallel_windows` to true in the active
+     profile's config, open a second profile from the tray, and
+     confirm both windows stay up with separate sign-ins.
+   - Repeat with different GPU modes in the two profiles.
+   - Hide, minimize, destroy and recreate one window while the
+     other stays up; confirm the other window's phase, draft and
+     downloads are untouched.
+   - Confirm a summon, a tray click, the global toggle and a
+     second launch each bring forward the most recently used
+     live window, and that destroying that window falls back to
+     the next live one.
+   - Read the tray memory line and tooltip against a process
+     tree measurement and judge the 600 MiB per-window estimate.
+   - Confirm the memory guard refusal figures with a low
+     `ram_warning_threshold_mib`, and the switch-off refusal with
+     the key removed again.
 
-Only after gate 5 should profile switching stop restarting the app.
+Only after gate 5 should profile switching stop restarting the
+app, and only then should the experimental switch be considered
+for a default.

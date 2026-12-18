@@ -178,8 +178,9 @@ fn sync_autostart(app: &AppHandle, config: &Config) {
 /// Recreated windows pick the persisted value up in the builder, so this
 /// only covers the immediate toggle. Focus is not touched.
 pub fn apply_always_on_top(app: &AppHandle, wanted: bool) {
-    // Tray-driven, so it means the primary window; per-profile
-    // tray rows are gate 4.
+    // Tray-driven, so it means the primary window. The tray
+    // toggles stay primary-addressed in gate 4; only the summon
+    // rule and the profile rows are per window.
     let label = app.state::<AppCore>().primary_label();
     if let Some(window) = app.get_webview_window(&label) {
         if let Err(error) = window.set_always_on_top(wanted) {
@@ -191,8 +192,9 @@ pub fn apply_always_on_top(app: &AppHandle, wanted: bool) {
 /// Repaints the live window frame from the current config and active
 /// profile accent, after an accent change that needs no restart.
 pub fn repaint_window_frame(app: &AppHandle) {
-    // Tray-driven, so it means the primary window; per-profile
-    // tray rows are gate 4.
+    // Tray-driven, so it means the primary window, whose accent
+    // the tray edits. A secondary window keeps the frame it was
+    // built with until it is rebuilt.
     let label = app.state::<AppCore>().primary_label();
     let Some(window) = app.get_webview_window(&label) else {
         return;
@@ -396,6 +398,7 @@ pub fn create_window_in_for(
                 log::info!("rebuilt on screen without taking focus");
             } else {
                 window.set_focus()?;
+                core.note_window_used(&label);
             }
             core.set_phase_for(&label, Phase::Visible);
         }
@@ -426,6 +429,8 @@ pub fn create_window_in_for(
         "window created in {} ms, target {target:?}",
         created_at.elapsed().as_millis()
     );
+    // The tray profile rows name this window live now (gate 4).
+    crate::tray::sync_profile_states(app);
     // Compact shell strips follow the window they overlay. With the
     // mode off this is a no-op and the stock window stands alone.
     // The strips overlay the primary window only, so syncing a
@@ -494,11 +499,14 @@ pub fn effective_rebuild_target(captured: RebuildTarget, phase: Phase) -> Rebuil
     }
 }
 
-/// Summons the primary window. Tray, hotkey and single-instance
-/// callers mean the primary window until the gate 4 summon rule
-/// decides which window comes forward.
+/// Summons the most recently used live window (issue #7,
+/// gate 4). Tray, hotkey and single-instance callers all mean
+/// the window the user used last; a destroyed most-recent
+/// window is skipped for the next live one, and with no live
+/// window the primary window is recreated, exactly as the
+/// single-window shell behaved.
 pub fn summon(app: &AppHandle) {
-    let label = app.state::<AppCore>().primary_label();
+    let label = app.state::<AppCore>().summon_target_label();
     summon_for(app, &label);
 }
 
@@ -507,6 +515,7 @@ pub fn summon(app: &AppHandle) {
 /// window, never on the primary by default.
 pub fn summon_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
+    core.note_window_used(label);
     // A summon asks for focus, so this window's pending
     // rebuild-without-focus choice no longer applies (P8). Only
     // this slot's flag clears (gate 3).
@@ -521,7 +530,9 @@ pub fn summon_for(app: &AppHandle, label: &str) {
 }
 
 pub fn toggle_from_tray(app: &AppHandle) {
-    let label = app.state::<AppCore>().primary_label();
+    // A tray click toggles the most recently used live window,
+    // the same window a summon would bring forward (gate 4).
+    let label = app.state::<AppCore>().summon_target_label();
     toggle_from_tray_for(app, &label);
 }
 
@@ -544,7 +555,9 @@ pub fn toggle_from_tray_for(app: &AppHandle, label: &str) {
 }
 
 pub fn toggle(app: &AppHandle) {
-    let label = app.state::<AppCore>().primary_label();
+    // The global hotkey toggles the most recently used live
+    // window, like the tray click (gate 4).
+    let label = app.state::<AppCore>().summon_target_label();
     toggle_for(app, &label);
 }
 
@@ -1113,6 +1126,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 // cleared (gate 2b).
                 crate::downloads::window_destroyed(&label);
                 core.clear_threshold_hold_logged_for(&label);
+                // The tray row for this profile reads destroyed
+                // from here on (gate 4).
+                crate::tray::sync_profile_states(app);
                 if core.take_summon_pending_for(&label) {
                     log::info!(
                         "a summon waited for this destroy, rebuilding once the window is gone"
@@ -1190,11 +1206,17 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 command_palette::sync(app);
             }
         }
-        WindowEvent::Focused(true) if is_primary => {
-            // The main window taking focus while the palette is
-            // open means the user clicked the page: dismiss it.
-            command_palette::on_main_focused(app);
-            shell_chrome::sync_for(app, &label);
+        WindowEvent::Focused(true) => {
+            // Focus is what makes a window the most recently used
+            // one for the summon rule (gate 4), whichever profile
+            // it belongs to.
+            core.note_window_used(&label);
+            if is_primary {
+                // The main window taking focus while the palette is
+                // open means the user clicked the page: dismiss it.
+                command_palette::on_main_focused(app);
+                shell_chrome::sync_for(app, &label);
+            }
         }
         _ => {}
     }
@@ -1311,8 +1333,7 @@ pub fn threshold_check(
 /// The hidden-threshold watch (issue #7, gate 3): every fifteen
 /// seconds it iterates the live slots and checks each one against
 /// its own profile's destroy choice and threshold, its own hidden
-/// clock, and its own downloads. Only the primary slot exists
-/// today, so behaviour is unchanged; when a second window opens
+/// clock, and its own downloads. With a second window open
 /// (gate 4), hiding one profile can never destroy the other, and
 /// a visible window is never destroyed by another slot's clock.
 /// The snapshot is taken under one lock and released before any
