@@ -14,11 +14,15 @@
 //! primary window only. Each slot owns its profile's config (gate 1 of
 //! `docs/multi-window.md`), loaded from and saved to that profile's own
 //! config file, so a second window can never write its settings into
-//! the primary profile's file.
+//! the primary profile's file. Since gate 2a the state accessors and
+//! the windowing actions are label-keyed and mini mode geometry lives
+//! in the slot; gate 2b routes the remaining primary-addressed
+//! handlers (tray, hotkeys, zoom, shell chrome, downloads,
+//! permissions, webview hooks).
 
 use std::time::Instant;
 
-use crate::config::Config;
+use crate::config::{Config, WindowState};
 use crate::profiles::ProfilePaths;
 use crate::state::{Phase, RebuildTarget, WINDOW_LABEL};
 
@@ -78,6 +82,19 @@ pub struct WindowSlot {
     pub rebuild_pending: bool,
     /// Completed muse.ai urls for this window, oldest first.
     pub last_urls: Vec<String>,
+    /// Mini mode pre-collapse geometry for this window, in memory
+    /// only. `Some` means this window is collapsed to the strip.
+    /// Per slot since gate 2a of `docs/multi-window.md`: one
+    /// window's strip geometry must never be restored onto, or
+    /// saved over, another window's normal geometry.
+    pub mini_restore: Option<WindowState>,
+    /// Trailing-edge geometry save bookkeeping for this window:
+    /// the generation of the latest move or resize, and whether a
+    /// settle worker is already waiting on it. Per slot for the
+    /// same reason as `mini_restore`; a shared generation would
+    /// let one window's drag cancel another window's save.
+    pub settle_generation: u64,
+    pub settle_worker: bool,
 }
 
 impl WindowSlot {
@@ -100,6 +117,9 @@ impl WindowSlot {
             rebuild_target: None,
             rebuild_pending: false,
             last_urls: Vec::new(),
+            mini_restore: None,
+            settle_generation: 0,
+            settle_worker: false,
         }
     }
 
@@ -157,12 +177,6 @@ impl WindowRegistry {
             .expect("the primary slot is registered at construction and never removed")
     }
 
-    pub fn primary_mut(&mut self) -> &mut WindowSlot {
-        let primary = self.primary_profile_id.clone();
-        self.get_mut(&primary)
-            .expect("the primary slot is registered at construction and never removed")
-    }
-
     pub fn get(&self, profile_id: &str) -> Option<&WindowSlot> {
         self.slots.iter().find(|slot| slot.profile_id == profile_id)
     }
@@ -171,6 +185,18 @@ impl WindowRegistry {
         self.slots
             .iter_mut()
             .find(|slot| slot.profile_id == profile_id)
+    }
+
+    /// The slot addressed by a window label, if one is registered.
+    /// Window events arrive by label, including events for shell
+    /// chrome overlays, which have no slot and are not handled as
+    /// profile windows.
+    pub fn get_by_label(&self, label: &str) -> Option<&WindowSlot> {
+        self.slots.iter().find(|slot| slot.label == label)
+    }
+
+    pub fn get_by_label_mut(&mut self, label: &str) -> Option<&mut WindowSlot> {
+        self.slots.iter_mut().find(|slot| slot.label == label)
     }
 
     /// Registers a secondary window slot. Refuses a profile that
