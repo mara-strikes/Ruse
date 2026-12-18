@@ -32,6 +32,19 @@ how the shell and the native client drift into two different apps, and
 that is explicitly not the plan. Each stage below is sized to be one
 short branch, one PR, and one reviewable diff.
 
+## Specification ownership
+
+This document, together with the replay fixtures and event shapes under
+`ui/native-replay/`, is the canonical specification for the native and
+protocol surface that ships in Ruse. Experimental protocol work may be
+explored privately before it is ready to describe in public, but it does
+not become part of the shipped surface by existing elsewhere: anything
+adopted must land here first, as an update to this document and, where the
+event shapes change, to the replay fixtures, so there is exactly one
+specification to implement against and to review. If a private experiment
+and this document disagree, this document is the one that describes what
+Ruse ships.
+
 ## Where Ruse is today
 
 The shipped app is a Tauri 2 shell in Rust (`src-tauri/`) hosting the
