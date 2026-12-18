@@ -21,6 +21,7 @@ const turnsEl = document.getElementById("turns");
 const spacerTop = document.getElementById("spacer-top");
 const spacerBottom = document.getElementById("spacer-bottom");
 const statusEl = document.getElementById("status");
+const announceEl = document.getElementById("stream-announce");
 const draftEl = document.getElementById("draft");
 
 /* Per-speaker bubble styles (#48), saved per profile on this device.
@@ -135,6 +136,7 @@ function estimateHeight(turn) {
 function rebuildPrefix() { prefix = makePrefix(heights); }
 
 function setTurns(next, note) {
+  turnsEl.setAttribute("role", "list");
   turns = next;
   heights = turns.map(estimateHeight);
   rebuildPrefix();
@@ -161,6 +163,7 @@ function renderWindow(force) {
       (i === selected ? " selected" : "") +
       (t.streaming ? " streaming" : "");
     article.dataset.index = String(i);
+    article.setAttribute("role", "listitem");
     article.tabIndex = -1;
     article.setAttribute("aria-label",
       "Turn " + (i + 1) + " of " + turns.length + ", " +
@@ -222,6 +225,10 @@ scroller.addEventListener("scroll", queueRender, { passive: true });
 window.addEventListener("resize", () => { measured = turns.map(() => false); renderWindow(true); });
 
 function setStatus(msg) { statusEl.textContent = msg; }
+function announce(msg) {
+  announceEl.textContent = "";
+  announceEl.textContent = msg;
+}
 function nearBottom() {
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
 }
@@ -240,6 +247,7 @@ function streamReply(fullText) {
   rebuildPrefix();
   measured.push(false);
   const index = turns.length - 1;
+  announce("streaming reply from the local fixture");
   const chunks = [];
   let buf = "";
   for (const ch of fullText) {
@@ -256,6 +264,7 @@ function streamReply(fullText) {
     rebuildPrefix();
     renderWindow(true);
     scrollToEnd();
+    announce("streaming arrived in one step because reduced motion is on");
     setStatus("stream done in one step (reduced motion), local fixture only");
     return;
   }
@@ -273,6 +282,7 @@ function streamReply(fullText) {
       streamTimer = null;
       turn.streaming = false;
       renderWindow(true);
+      announce("streaming complete");
       setStatus("stream done: " + chunks.length + " chunks in " +
         Math.round(performance.now() - started) + " ms, local fixture only");
     }
