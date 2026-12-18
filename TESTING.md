@@ -423,7 +423,18 @@ reason; the default profile's delete row is likewise disabled.
 Cancel a delete confirmation and check nothing changed, then delete a
 spare profile from the rail and check it leaves the rail and tray.
 Right-click the strip away from the rail: the strip context menu, not
-an account menu, opens.
+an account menu, opens. Drag an account up and down the rail with the
+mouse and check the neighbours show the drop gap, the order persists
+across a restart, and the tray **Profiles** menu, the command palette
+and the `Ctrl+Shift+digit` positions follow it. On touch, long-press
+an account to lift it, drag without the rail scrolling under the
+finger, and release; long-press and release without moving still
+opens its menu. With many accounts, drag toward the top and bottom
+edges and check the rail auto-scrolls. Press `Esc` mid-drag and drop
+outside the rail: the order is unchanged. Focus an account and move
+it with `Alt+ArrowUp` and `Alt+ArrowDown`: focus follows it, its
+position is announced, and at the first and last positions it stays
+put and says so.
 
 ### 23. Command palette
 

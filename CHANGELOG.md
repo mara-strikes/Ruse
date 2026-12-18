@@ -123,8 +123,7 @@ Account rail:
   direct profile keys are enabled). The slim
   strip window is 44 pixels wide and cannot float a tooltip
   outside itself, so the label lives in the strip and the expanded
-  panel shows the name and state on each row. Drag reorder is a
-  later slice.
+  panel shows the name and state on each row.
 - Right-click, long-press or `Shift+F10` on an account opens its
   own native menu: open or switch (stating that switching
   restarts Ruse), rename, accent colour presets and custom hex
@@ -135,6 +134,12 @@ Account rail:
   There is no open in new window row, because profiles do not
   run side by side yet. Right-clicking elsewhere in a strip
   still opens the strip context menu.
+- Accounts can be reordered on the rail: drag with the mouse,
+  long-press to lift and drag on touch, or focus an account and
+  press `Alt+ArrowUp` or `Alt+ArrowDown`. The order persists and
+  is the one order the rail, tray menu, command palette and
+  `Ctrl+Shift+digit` all follow. `Esc` or dropping outside the
+  rail cancels a drag and changes nothing.
 - The rail exists only inside compact mode. Turning compact mode
   off closes both strips and restores the standard shell exactly.
 

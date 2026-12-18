@@ -263,6 +263,26 @@ pub fn profile_at_position(registry: &Registry, position: usize) -> Option<&Prof
     registry.profiles.get(position - 1)
 }
 
+/// Moves one profile to a new position in registry order, which
+/// is the single order the tray menu, the account rail, the
+/// command palette and Ctrl+Shift+digit all read, so a reorder
+/// shows up on every surface at once. The index is clamped to the
+/// registry bounds, moving to the current position is a no-op
+/// success, and `active_id` never changes. An unknown id is
+/// refused and changes nothing. No schema change: the registry
+/// file already stores order.
+pub fn reorder(registry: &mut Registry, id: &str, new_index: usize) -> Result<(), ProfileError> {
+    let Some(current) = registry.profiles.iter().position(|p| p.id == id) else {
+        return Err(ProfileError::NotFound(id.to_string()));
+    };
+    let target = new_index.min(registry.profiles.len() - 1);
+    if target != current {
+        let profile = registry.profiles.remove(current);
+        registry.profiles.insert(target, profile);
+    }
+    Ok(())
+}
+
 /// Returns the current Unix timestamp in seconds.
 pub fn now() -> i64 {
     SystemTime::now()
@@ -1334,6 +1354,81 @@ mod tests {
         assert_eq!(renamed.accent, profile.accent); // unchanged
         assert_eq!(renamed.created, profile.created); // unchanged
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn reorder_registry() -> Registry {
+        let profile = |id: &str| Profile {
+            id: id.to_string(),
+            name: id.to_string(),
+            ..Profile::default()
+        };
+        Registry {
+            version: 1,
+            active_id: "work".to_string(),
+            profiles: vec![profile("default"), profile("work"), profile("side")],
+        }
+    }
+
+    fn registry_ids(registry: &Registry) -> Vec<&str> {
+        registry
+            .profiles
+            .iter()
+            .map(|profile| profile.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn reorder_moves_profiles_and_keeps_the_active_id() {
+        let mut registry = reorder_registry();
+        reorder(&mut registry, "side", 0).expect("move up");
+        assert_eq!(registry_ids(&registry), ["side", "default", "work"]);
+        reorder(&mut registry, "side", 2).expect("move down");
+        assert_eq!(registry_ids(&registry), ["default", "work", "side"]);
+        // Moving to the current position changes nothing.
+        reorder(&mut registry, "work", 1).expect("no-op move");
+        assert_eq!(registry_ids(&registry), ["default", "work", "side"]);
+        assert_eq!(registry.active_id, "work");
+        // The position lookups every surface shares follow the
+        // new order, Ctrl+Shift+digit included.
+        assert_eq!(
+            profile_at_position(&registry, 2).map(|p| p.id.as_str()),
+            Some("work")
+        );
+    }
+
+    #[test]
+    fn reorder_clamps_the_index_to_the_registry() {
+        let mut registry = reorder_registry();
+        reorder(&mut registry, "default", 99).expect("clamp to the end");
+        assert_eq!(registry_ids(&registry), ["work", "side", "default"]);
+        reorder(&mut registry, "default", 0).expect("back to the front");
+        assert_eq!(registry_ids(&registry), ["default", "work", "side"]);
+    }
+
+    #[test]
+    fn reorder_refuses_an_unknown_id_and_handles_one_profile() {
+        let mut registry = reorder_registry();
+        assert_eq!(
+            reorder(&mut registry, "gone", 0),
+            Err(ProfileError::NotFound("gone".to_string()))
+        );
+        assert_eq!(registry_ids(&registry), ["default", "work", "side"]);
+        let mut single = Registry::default();
+        reorder(&mut single, DEFAULT_ID, 5).expect("single profile clamps");
+        assert_eq!(registry_ids(&single), [DEFAULT_ID]);
+        assert_eq!(single.active_id, DEFAULT_ID);
+    }
+
+    #[test]
+    fn reorder_persists_through_save_and_load() {
+        let root = temp_root("reorder-persist");
+        let mut registry = reorder_registry();
+        reorder(&mut registry, "side", 0).expect("reorder");
+        save(&root, &registry).expect("save registry");
+        let loaded = load_or_migrate(&root);
+        assert_eq!(registry_ids(&loaded), ["side", "default", "work"]);
+        assert_eq!(loaded.active_id, "work");
         let _ = fs::remove_dir_all(&root);
     }
 }
