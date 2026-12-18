@@ -181,16 +181,30 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     }
 }
 
-/// Ctrl+1 to Ctrl+9 inside the window switches to the profile at
-/// that position. Ctrl alone: Shift and Alt combinations belong to
-/// the page, and AltGr arrives as Ctrl plus Alt on many layouts.
+/// Whether the direct profile selection keys are enabled, from the
+/// `profile_direct_hotkeys` config value. Unset (or `"on"`) enables
+/// them; `"off"`, empty, or any unrecognised value disables them, so
+/// a combination another application or the page needs can be handed
+/// back without guessing what a typo meant.
+pub fn direct_hotkeys_enabled(configured: Option<&str>) -> bool {
+    match configured {
+        None => true,
+        Some(value) => value.trim().eq_ignore_ascii_case("on"),
+    }
+}
+
+/// Ctrl+Shift+1 to Ctrl+Shift+9 inside the window switches to the
+/// profile at that menu position. Ctrl+digit alone is reserved for
+/// chat navigation and has no profile effect. Alt combinations
+/// belong to the page, and AltGr arrives as Ctrl plus Alt on many
+/// layouts, so Alt is never part of this combination.
 pub fn profile_position_key(
     virtual_key: u32,
     ctrl_down: bool,
     shift_down: bool,
     alt_down: bool,
 ) -> Option<usize> {
-    if !ctrl_down || shift_down || alt_down {
+    if !ctrl_down || !shift_down || alt_down {
         return None;
     }
     match virtual_key {
@@ -200,9 +214,10 @@ pub fn profile_position_key(
     }
 }
 
-/// Installs the Ctrl+digit profile keys on the page controller,
-/// beside the zoom keys. No script runs in the page. A position with
-/// no profile is not marked handled, so the page keeps that key.
+/// Installs the Ctrl+Shift+digit profile keys on the page
+/// controller, beside the zoom keys. No script runs in the page.
+/// When the keys are disabled in the config, or a position has no
+/// profile, the key is not marked handled, so the page keeps it.
 pub fn install_profile_keys(window: &WebviewWindow, app: &AppHandle) {
     let handle = app.clone();
     crate::webview_windows::install_key_handler(window, "profile", move |press| {
@@ -211,7 +226,11 @@ pub fn install_profile_keys(window: &WebviewWindow, app: &AppHandle) {
         else {
             return false;
         };
-        let registry = handle.state::<AppCore>().registry_snapshot();
+        let core = handle.state::<AppCore>();
+        if !direct_hotkeys_enabled(core.config_snapshot().profile_direct_hotkeys.as_deref()) {
+            return false;
+        }
+        let registry = core.registry_snapshot();
         if crate::profiles::profile_at_position(&registry, position).is_none() {
             return false;
         }
@@ -263,15 +282,30 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_digits_map_to_profile_positions_only() {
-        assert_eq!(profile_position_key(0x31, true, false, false), Some(1));
-        assert_eq!(profile_position_key(0x39, true, false, false), Some(9));
-        assert_eq!(profile_position_key(0x65, true, false, false), Some(5));
-        assert_eq!(profile_position_key(0x30, true, false, false), None);
-        assert_eq!(profile_position_key(0x31, false, false, false), None);
-        assert_eq!(profile_position_key(0x31, true, true, false), None);
+    fn ctrl_shift_digits_map_to_profile_positions_only() {
+        assert_eq!(profile_position_key(0x31, true, true, false), Some(1));
+        assert_eq!(profile_position_key(0x39, true, true, false), Some(9));
+        assert_eq!(profile_position_key(0x65, true, true, false), Some(5));
+        assert_eq!(profile_position_key(0x30, true, true, false), None);
+        assert_eq!(profile_position_key(0x31, false, true, false), None);
+        // Ctrl+digit is reserved for chat navigation: no profile effect.
+        assert_eq!(profile_position_key(0x31, true, false, false), None);
+        assert_eq!(profile_position_key(0x39, true, false, false), None);
         // AltGr arrives as Ctrl plus Alt and is never ours.
-        assert_eq!(profile_position_key(0x31, true, false, true), None);
+        assert_eq!(profile_position_key(0x31, true, true, true), None);
+    }
+
+    #[test]
+    fn direct_hotkeys_can_be_disabled_in_the_config() {
+        assert!(direct_hotkeys_enabled(None));
+        assert!(direct_hotkeys_enabled(Some("on")));
+        assert!(direct_hotkeys_enabled(Some(" ON ")));
+        assert!(!direct_hotkeys_enabled(Some("off")));
+        assert!(!direct_hotkeys_enabled(Some(" OFF ")));
+        assert!(!direct_hotkeys_enabled(Some("")));
+        // An unrecognised value disables rather than guessing, so a
+        // conflicting combination is never silently kept.
+        assert!(!direct_hotkeys_enabled(Some("ctrl+shift")));
     }
 
     #[test]

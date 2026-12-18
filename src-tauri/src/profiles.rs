@@ -157,15 +157,23 @@ pub fn active_profile(registry: &Registry) -> Option<&Profile> {
         .find(|p| p.id == registry.active_id)
 }
 
-/// The menu label for one profile in a switcher. The active profile is
-/// named as such in words, not only by a checkmark, so the current
-/// account is never ambiguous. Only the active profile can have a live
-/// window in the restart based model, so no other row claims a state.
-pub fn switcher_label(profile: &Profile, active_id: &str) -> String {
-    if profile.id == active_id {
+/// The menu label for one profile in a switcher. The one based menu
+/// position leads, and positions 1 to 9 carry their Ctrl+Shift+digit
+/// shortcut, so the mapping is discoverable from the menu itself.
+/// The active profile is named as such in words, not only by a
+/// checkmark, so the current account is never ambiguous. Only the
+/// active profile can have a live window in the restart based model,
+/// so no other row claims a state.
+pub fn switcher_label(profile: &Profile, active_id: &str, position: usize) -> String {
+    let name = if profile.id == active_id {
         format!("{} (active)", profile.name)
     } else {
         profile.name.clone()
+    };
+    if (1..=9).contains(&position) {
+        format!("{position}. {name} (Ctrl+Shift+{position})")
+    } else {
+        format!("{position}. {name}")
     }
 }
 
@@ -186,7 +194,8 @@ pub fn cycle_target(registry: &Registry) -> Option<&Profile> {
         .get((active + 1) % registry.profiles.len())
 }
 
-/// The profile at a one based position, for Ctrl+1 to Ctrl+9.
+/// The profile at a one based position, for Ctrl+Shift+1 to
+/// Ctrl+Shift+9.
 /// Positions past the end are `None`, and the key then belongs to the
 /// page untouched.
 pub fn profile_at_position(registry: &Registry, position: usize) -> Option<&Profile> {
@@ -314,6 +323,7 @@ pub fn copied_settings(source: &Config) -> Config {
         compact_right_tab: source.compact_right_tab,
         update_check_enabled: source.update_check_enabled,
         profile_cycle_hotkey: source.profile_cycle_hotkey.clone(),
+        profile_direct_hotkeys: source.profile_direct_hotkeys.clone(),
         notifications_quiet: source.notifications_quiet,
         ..Config::default()
     }
@@ -1085,10 +1095,18 @@ mod tests {
         let registry = Registry::default();
         let active = active_profile(&registry).expect("default profile");
         assert_eq!(
-            switcher_label(active, &registry.active_id),
-            "Default (active)"
+            switcher_label(active, &registry.active_id, 1),
+            "1. Default (active) (Ctrl+Shift+1)"
         );
-        assert_eq!(switcher_label(active, "someone-else"), "Default");
+        assert_eq!(
+            switcher_label(active, "someone-else", 2),
+            "2. Default (Ctrl+Shift+2)"
+        );
+        // Past position 9 there is no shortcut to advertise.
+        assert_eq!(
+            switcher_label(active, "someone-else", 10),
+            "10. Default"
+        );
         let mut dangling = registry.clone();
         dangling.active_id = "ghost".to_string();
         assert!(active_profile(&dangling).is_none());
