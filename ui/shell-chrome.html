@@ -186,6 +186,35 @@
       .rail-btn {
         position: relative;
         flex: 0 0 auto;
+        /* A touch drag on an account reorders it instead of
+           scrolling the rail or the page. The rail region outside
+           the buttons keeps pan-y scrolling. */
+        touch-action: none;
+        cursor: grab;
+      }
+      /* Lifted by long-press, or being dragged: the account
+         follows the pointer above its neighbours, which shift to
+         show the gap it will drop into. */
+      .rail-btn.lifted .rail-avatar,
+      .rail-btn.dragging .rail-avatar {
+        box-shadow:
+          0 0 0 2px #000000,
+          0 0 0 4px var(--rail-accent, #2b7fd4),
+          0 0 12px var(--rail-accent, #2b7fd4);
+      }
+      .rail-btn.dragging {
+        z-index: 3;
+        opacity: 0.92;
+        cursor: grabbing;
+        background: #10161d;
+      }
+      .rail-live {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
       }
       body.slim .rail-btn {
         justify-content: center;
@@ -320,6 +349,12 @@
         body.expanded .rail-btn:hover .rail-avatar {
           transform: scale(1.06);
         }
+        /* Neighbours ease into the drop gap. The dragged button
+           itself has no transform transition, so it tracks the
+           pointer exactly. */
+        .rail.dragging-rail .rail-btn:not(.dragging) {
+          transition: transform 120ms ease;
+        }
       }
     </style>
   </head>
@@ -332,6 +367,11 @@
       var leaveTimer = null;
       var pressTimer = null;
       var touchStartX = null;
+      var touchStartY = null;
+      var railDrag = null;
+      var pendingFocusId = null;
+      var pendingAnnounce = null;
+      var railLive = null;
       var focusInside = false;
       var suppressClickUntil = 0;
       var railTip = null;
@@ -420,12 +460,21 @@
         return /^#[0-9a-f]{6}$/.test(value || "") ? value : fallback;
       }
 
-      function railAccessibleName(profile) {
+      function railAccessibleName(profile, index, total) {
         var parts = [profile.name || "Profile", profile.stateLabel || ""];
+        if (typeof index === "number" && total > 1) {
+          parts.push("position " + (index + 1) + " of " + total);
+        }
         if (profile.shortcut) {
           parts.push(profile.shortcut);
         }
         return parts.filter(Boolean).join(", ");
+      }
+
+      function announceRail(text) {
+        if (railLive) {
+          railLive.textContent = text;
+        }
       }
 
       function showRailTip(profile) {
@@ -449,14 +498,18 @@
         }
       }
 
-      function railButton(profile) {
+      function railButton(profile, index, total) {
         var el = document.createElement("button");
         el.type = "button";
         el.className = "rail-btn";
         el.dataset.profileId = profile.id;
         // No title attribute: the in-strip label replaces the OS
         // tooltip, and both must never appear together.
-        el.setAttribute("aria-label", railAccessibleName(profile));
+        el.setAttribute(
+          "aria-label",
+          railAccessibleName(profile, index, total)
+        );
+        el.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
         if (profile.active) {
           el.setAttribute("aria-current", "true");
         }
@@ -512,21 +565,39 @@
         rail.setAttribute("role", "group");
         rail.setAttribute("aria-label", "Accounts");
         var activeButton = null;
-        profiles.forEach(function (profile) {
-          var el = railButton(profile);
+        var pendingButton = null;
+        profiles.forEach(function (profile, index) {
+          var el = railButton(profile, index, profiles.length);
           if (profile.active) {
             activeButton = el;
+          }
+          if (profile.id === pendingFocusId) {
+            pendingButton = el;
           }
           rail.appendChild(el);
         });
         root.appendChild(rail);
+        railLive = document.createElement("div");
+        railLive.className = "rail-live";
+        railLive.setAttribute("aria-live", "polite");
+        root.appendChild(railLive);
         railTip = document.createElement("div");
         railTip.className = "rail-tip";
         railTip.setAttribute("aria-hidden", "true");
         root.appendChild(railTip);
         var add = button("rail-add", "+", "Add account");
         root.appendChild(add);
-        if (activeButton) {
+        if (pendingButton) {
+          // A reorder re-rendered the rail: focus follows the
+          // moved account and the move is announced.
+          pendingButton.focus();
+          pendingButton.scrollIntoView({ block: "nearest" });
+          if (pendingAnnounce) {
+            announceRail(pendingAnnounce);
+          }
+          pendingFocusId = null;
+          pendingAnnounce = null;
+        } else if (activeButton) {
           activeButton.scrollIntoView({ block: "nearest" });
         }
       }
@@ -754,33 +825,270 @@
         }
       }
 
+
+      // Drag reorder (issue 24). Mouse: press and move. Touch:
+      // long-press lifts the account, then move; releasing a
+      // lifted account without moving opens its menu, as a
+      // long-press did before reorder existed. The dragged
+      // button follows the pointer and its neighbours shift to
+      // show the drop gap. Dropping sends one rail-reorder; the
+      // Rust shell persists it and re-renders from the registry,
+      // so the rail never claims an order that was not saved.
+      // Esc, pointer cancel and dropping outside the rail cancel
+      // and change nothing. HTML5 drag and drop is not used: it
+      // has no touch path.
+      function railButtonForEvent(event) {
+        return event.target && event.target.closest
+          ? event.target.closest("[data-profile-id]")
+          : null;
+      }
+
+      function beginRailCandidate(event, profile, el) {
+        var buttons = Array.prototype.slice.call(
+          document.querySelectorAll(".rail-btn")
+        );
+        railDrag = {
+          phase: "candidate",
+          pointerId: event.pointerId,
+          pointerType: event.pointerType,
+          profile: profile,
+          el: el,
+          rail: el.parentElement,
+          buttons: buttons,
+          fromIndex: buttons.indexOf(el),
+          toIndex: buttons.indexOf(el),
+          rowHeight: el.offsetHeight || 44,
+          startY: event.clientY,
+          lastY: event.clientY,
+          startScroll: el.parentElement ? el.parentElement.scrollTop : 0,
+          raf: null,
+        };
+      }
+
+      function liftRailDrag() {
+        if (!railDrag || railDrag.phase !== "candidate") {
+          return;
+        }
+        railDrag.phase = "lifted";
+        railDrag.el.classList.add("lifted");
+        showRailTip(railDrag.profile);
+        suppressClickUntil = Date.now() + 700;
+      }
+
+      function startRailDrag() {
+        railDrag.phase = "dragging";
+        railDrag.el.classList.remove("lifted");
+        railDrag.el.classList.add("dragging");
+        if (railDrag.rail) {
+          railDrag.rail.classList.add("dragging-rail");
+        }
+        hideRailTip();
+        suppressClickUntil = Date.now() + 700;
+        railDrag.raf = window.requestAnimationFrame(autoScrollRail);
+      }
+
+      function updateRailDrag() {
+        var drag = railDrag;
+        var scrollDelta = drag.rail
+          ? drag.rail.scrollTop - drag.startScroll
+          : 0;
+        var dy = drag.lastY - drag.startY + scrollDelta;
+        var target = drag.fromIndex + Math.round(dy / drag.rowHeight);
+        drag.toIndex = Math.max(
+          0,
+          Math.min(drag.buttons.length - 1, target)
+        );
+        drag.el.style.transform = "translateY(" + dy + "px)";
+        drag.buttons.forEach(function (button, index) {
+          if (button === drag.el) {
+            return;
+          }
+          var shift = 0;
+          if (drag.fromIndex < drag.toIndex && index > drag.fromIndex && index <= drag.toIndex) {
+            shift = -drag.rowHeight;
+          } else if (
+            drag.toIndex < drag.fromIndex &&
+            index >= drag.toIndex &&
+            index < drag.fromIndex
+          ) {
+            shift = drag.rowHeight;
+          }
+          button.style.transform = shift
+            ? "translateY(" + shift + "px)"
+            : "";
+        });
+      }
+
+      function autoScrollRail() {
+        if (!railDrag || railDrag.phase !== "dragging") {
+          return;
+        }
+        var rail = railDrag.rail;
+        if (rail) {
+          var rect = rail.getBoundingClientRect();
+          var step = 0;
+          if (railDrag.lastY < rect.top + 28) {
+            step = -8;
+          } else if (railDrag.lastY > rect.bottom - 28) {
+            step = 8;
+          }
+          if (step) {
+            rail.scrollTop += step;
+            updateRailDrag();
+          }
+        }
+        railDrag.raf = window.requestAnimationFrame(autoScrollRail);
+      }
+
+      function clearRailDragVisual() {
+        if (!railDrag) {
+          return;
+        }
+        if (railDrag.raf) {
+          window.cancelAnimationFrame(railDrag.raf);
+        }
+        railDrag.buttons.forEach(function (button) {
+          button.style.transform = "";
+          button.classList.remove("dragging", "lifted");
+        });
+        if (railDrag.rail) {
+          railDrag.rail.classList.remove("dragging-rail");
+        }
+      }
+
+      function cancelRailDrag() {
+        window.clearTimeout(pressTimer);
+        clearRailDragVisual();
+        railDrag = null;
+      }
+
+      function finishRailDrag(event) {
+        var drag = railDrag;
+        window.clearTimeout(pressTimer);
+        if (drag.phase === "lifted") {
+          // Long-press without a move is still the menu.
+          clearRailDragVisual();
+          railDrag = null;
+          suppressClickUntil = Date.now() + 700;
+          openMenuFor(drag.profile);
+          return true;
+        }
+        if (drag.phase !== "dragging") {
+          railDrag = null;
+          return false;
+        }
+        var rect = drag.rail ? drag.rail.getBoundingClientRect() : null;
+        var inside =
+          rect &&
+          event.clientY >= rect.top - drag.rowHeight &&
+          event.clientY <= rect.bottom + drag.rowHeight;
+        suppressClickUntil = Date.now() + 700;
+        if (inside && drag.toIndex !== drag.fromIndex) {
+          // Keep the dragged visual until the shell re-renders
+          // from the persisted registry; it re-renders on a
+          // refusal too, so the visual cannot outlive the truth.
+          pendingFocusId = drag.profile.id;
+          pendingAnnounce =
+            (drag.profile.name || "Profile") +
+            " moved to position " +
+            (drag.toIndex + 1) +
+            " of " +
+            drag.buttons.length;
+          if (drag.raf) {
+            window.cancelAnimationFrame(drag.raf);
+          }
+          railDrag = null;
+          act("rail-reorder", drag.profile.id, drag.toIndex);
+        } else {
+          clearRailDragVisual();
+          railDrag = null;
+        }
+        return true;
+      }
+
       document.addEventListener("contextmenu", function (event) {
         event.preventDefault();
         openMenuFor(profileForEvent(event));
       });
 
       document.addEventListener("pointerdown", function (event) {
+        var profile = profileForEvent(event);
+        var el = railButtonForEvent(event);
         if (event.pointerType === "mouse") {
+          if (event.button === 0 && profile && el && !railDrag) {
+            beginRailCandidate(event, profile, el);
+          }
           return;
         }
         touchStartX = event.clientX;
-        var profile = profileForEvent(event);
+        touchStartY = event.clientY;
+        if (profile && el && !railDrag) {
+          beginRailCandidate(event, profile, el);
+          // Long-press lifts the account for a touch drag;
+          // releasing it without moving opens its menu.
+          pressTimer = window.setTimeout(liftRailDrag, 550);
+          return;
+        }
         pressTimer = window.setTimeout(function () {
           // The release after a long-press fires a click. Suppress
-          // it, or a long-press on an inactive account would open
-          // the menu and then switch accounts.
+          // it, or a long-press would open the menu and then run
+          // the button underneath it.
           suppressClickUntil = Date.now() + 700;
-          openMenuFor(profile);
+          openMenuFor(null);
         }, 550);
+      });
+      document.addEventListener("pointermove", function (event) {
+        if (railDrag && event.pointerId === railDrag.pointerId) {
+          railDrag.lastY = event.clientY;
+          var dy = event.clientY - railDrag.startY;
+          if (railDrag.phase === "candidate") {
+            if (railDrag.pointerType === "mouse" && Math.abs(dy) > 6) {
+              startRailDrag();
+              updateRailDrag();
+            } else if (
+              railDrag.pointerType !== "mouse" &&
+              Math.abs(dy) > 10
+            ) {
+              // Moved before the lift: a swipe or scroll, not a
+              // reorder. The pointerup swipe handling still runs.
+              cancelRailDrag();
+            }
+          } else if (railDrag.phase === "lifted") {
+            if (Math.abs(dy) > 8) {
+              startRailDrag();
+              updateRailDrag();
+            }
+          } else if (railDrag.phase === "dragging") {
+            updateRailDrag();
+          }
+          return;
+        }
+        if (
+          touchStartX !== null &&
+          (Math.abs(event.clientX - touchStartX) > 10 ||
+            Math.abs(event.clientY - touchStartY) > 10)
+        ) {
+          window.clearTimeout(pressTimer);
+        }
       });
       ["pointerup", "pointercancel"].forEach(function (name) {
         document.addEventListener(name, function (event) {
+          if (railDrag && event.pointerId === railDrag.pointerId) {
+            if (name === "pointercancel") {
+              cancelRailDrag();
+            } else if (finishRailDrag(event)) {
+              touchStartX = null;
+              touchStartY = null;
+              return;
+            }
+          }
           window.clearTimeout(pressTimer);
           if (touchStartX === null || event.clientX === undefined) {
             return;
           }
           var dx = event.clientX - touchStartX;
           touchStartX = null;
+          touchStartY = null;
           if (state.side === "left" && dx > 24 && autoExpand()) {
             act("expand-left");
           } else if (state.side === "left" && dx < -24 && autoCollapse()) {
@@ -791,9 +1099,6 @@
             act("collapse-right");
           }
         });
-      });
-      document.addEventListener("pointermove", function () {
-        window.clearTimeout(pressTimer);
       });
 
       document.addEventListener("keydown", function (event) {
@@ -815,7 +1120,48 @@
           document.querySelectorAll("button:not(:disabled)")
         );
         var index = buttons.indexOf(document.activeElement);
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && railDrag) {
+          // Esc cancels a drag or a lift and changes nothing; it
+          // does not also collapse the strip.
+          event.preventDefault();
+          cancelRailDrag();
+          suppressClickUntil = Date.now() + 700;
+        } else if (
+          event.altKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")
+        ) {
+          var focused = profileForEvent({
+            target: document.activeElement,
+          });
+          if (!focused || !Array.isArray(state.profiles)) {
+            return;
+          }
+          event.preventDefault();
+          var from = state.profiles.findIndex(function (profile) {
+            return profile.id === focused.id;
+          });
+          var to =
+            from + (event.key === "ArrowDown" ? 1 : -1);
+          to = Math.max(0, Math.min(state.profiles.length - 1, to));
+          if (to === from) {
+            announceRail(
+              (focused.name || "Profile") +
+                " is already " +
+                (from === 0 ? "first" : "last")
+            );
+            return;
+          }
+          pendingFocusId = focused.id;
+          pendingAnnounce =
+            (focused.name || "Profile") +
+            " moved to position " +
+            (to + 1) +
+            " of " +
+            state.profiles.length;
+          act("rail-reorder", focused.id, to);
+        } else if (event.key === "Escape") {
           event.preventDefault();
           act(state.side === "left" ? "collapse-left" : "collapse-right");
         } else if (
