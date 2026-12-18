@@ -31,6 +31,15 @@ Experimental compact shell chrome:
   profile button is a disabled placeholder until the profile manager
   lands; it does not fake a switch.
 
+Mini mode:
+
+- A tray **Mini mode** toggle collapses the window to the 200 by 120
+  minimum as a status strip and expands it back to the exact
+  pre-collapse position, size and maximized state. Mini geometry is
+  never written over the saved normal geometry, and collapsing does not
+  hide, suspend, or start the destroy clock. Double clicking the strip
+  title bar also expands it.
+
 Per-profile window restore:
 
 - Window position, size and maximized state are stored per profile
