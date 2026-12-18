@@ -397,7 +397,20 @@ shows the pin states checked. Turn compact shell off from
 that menu, from the inspector, and with `Ctrl+Shift+C`: both strips close
 at once and the standard shell is back exactly, with no settings lost.
 Hide to the tray, minimize, destroy and summon with the mode on: the strips
-follow the main window and never outlive it.
+follow the main window and never outlive it. In the left strip, the account
+rail shows one button per profile in its accent colour with initials, in
+slim and expanded states, with the active account ringed and its dot filled
+while the window is live. Hover, tab to and long-press an account: the
+in-strip label names the account and no OS tooltip appears; the expanded
+row shows its state and `Ctrl+Shift+digit` shortcut. Click another account: the restart
+confirmation appears and cancelling changes nothing. Click the active
+account: focus returns to the chat and nothing restarts. Add an account
+from the plus button and check it appears in the rail and the tray menu;
+rename it and change its accent from the tray and check the rail follows.
+With many profiles at 200 by 120, the rail scrolls and the collapse and
+pin buttons stay reachable. With `profile_direct_hotkeys` set to `"off"`,
+no shortcut is printed on the rail. Destroy the window, summon it back,
+and check the active dot and state label stay honest throughout.
 
 ### 23. Command palette
 
