@@ -27,10 +27,7 @@ const DEFAULT_CACHE_TTL_SECONDS: i64 = 120;
 /// Refreshes the tray status line on a worker thread so opening the menu is
 /// never blocked on the network.
 pub fn refresh(app: &AppHandle) {
-    let endpoint = app
-        .state::<AppCore>()
-        .config_snapshot()
-        .hud_status_endpoint;
+    let endpoint = app.state::<AppCore>().config_snapshot().hud_status_endpoint;
     let Some(endpoint) = endpoint else {
         crate::tray::set_status_line(app, "Status: not configured");
         return;
@@ -49,9 +46,7 @@ fn fetch_status_line(endpoint: &str) -> Option<String> {
     let (host, port, path) = parse_endpoint(endpoint)?;
     let address = (host.as_str(), port).to_socket_addrs().ok()?.next()?;
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
     stream
         .set_write_timeout(Some(Duration::from_secs(3)))
         .ok()?;
