@@ -27,7 +27,7 @@ row is shipped, and the badges at the top describe the shell that exists today.
 | --- | --- |
 | Shell v1 (WebView window, memory states, OLED black) | Merged and live on `main` |
 | Profiles and multi-account | In progress, not in a release yet |
-| Compact shell mode (account rail, collapsible sides, inspector) | Experimental opt-in, designed and in progress, not shipped |
+| Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail waits on profiles |
 | Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/`, synthetic data, no live transport, not shipped. It waits on RAM measurements before any go decision |
 
 ## How it differs from upstream Rusty Muse
@@ -161,6 +161,10 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `first_hide_notice_shown` | boolean | `false` | Set by Ruse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
 | `zoom_factor` | number | `1.0` | Page zoom as a factor: `1.5` is 150 percent. The tray **Zoom** menu and the Ctrl keys write this. Clamped to 0.5 to 3.0. |
+| `experimental_compact_shell` | boolean | `false` | Experimental compact shell chrome: slim shell owned strips at both window edges with navigation, a collapsible sidebar and an auto hiding inspector, overlaying the page without resizing it. Off by default and set in the config file; while it is off the standard shell is unchanged. Turning it off from the chrome restores the standard shell exactly. |
+| `compact_left_mode` | string | `"hover"` | Left strip behaviour in compact mode: `"expanded"`, `"slim"` or `"hover"` (slim until hovered, tapped or reached by keyboard). |
+| `compact_right_pinned` | boolean | `false` | Keep the right inspector open in compact mode instead of auto hiding it to its edge strip. |
+| `compact_right_tab` | string | `"shell"` | Inspector tab last shown in compact mode: `"shell"` or `"window"`. |
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Ruse. |
 | `last_update_failure` | string or null | `null` | UTC timestamp of the last failed automatic check. The next automatic attempt waits six hours from it. |
