@@ -411,6 +411,19 @@ With many profiles at 200 by 120, the rail scrolls and the collapse and
 pin buttons stay reachable. With `profile_direct_hotkeys` set to `"off"`,
 no shortcut is printed on the rail. Destroy the window, summon it back,
 and check the active dot and state label stay honest throughout.
+Right-click, long-press and `Shift+F10` an inactive account: its menu
+offers switch (stating the restart), rename, accent colour and delete
+below a separator, and no quiet or destroy row. Rename it and change
+its accent, preset and custom, from that menu and check the rail and
+tray follow without the window border or tray icon changing. Do the
+same on the active account: open, quiet notifications checked as the
+tray has it, destroy window now greyed with its reason while destroy
+is disabled and working once enabled, and delete disabled with its
+reason; the default profile's delete row is likewise disabled.
+Cancel a delete confirmation and check nothing changed, then delete a
+spare profile from the rail and check it leaves the rail and tray.
+Right-click the strip away from the rail: the strip context menu, not
+an account menu, opens.
 
 ### 23. Command palette
 
