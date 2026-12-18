@@ -21,6 +21,7 @@ pub struct TrayHandles {
     pub start_with_windows: Mutex<CheckMenuItem<Wry>>,
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
     pub download_dialog: Mutex<CheckMenuItem<Wry>>,
+    pub always_on_top: Mutex<CheckMenuItem<Wry>>,
     /// One entry per zoom step, in menu order: the factor and its check item.
     pub zoom: Mutex<Vec<(f64, CheckMenuItem<Wry>)>>,
 }
@@ -75,6 +76,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         config.update_check_enabled,
         None::<&str>,
     )?;
+    let always_on_top = CheckMenuItem::with_id(
+        app,
+        "always-on-top",
+        "Always on top",
+        true,
+        config.always_on_top,
+        None::<&str>,
+    )?;
     let send_log = MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;
     let downloads = MenuItem::with_id(
         app,
@@ -121,6 +130,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &zoom_menu,
             &check_updates,
             &update_checks,
+            &always_on_top,
             &send_log,
             &downloads,
             &destroy_now,
@@ -158,6 +168,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         start_with_windows: Mutex::new(start_with_windows),
         update_checks: Mutex::new(update_checks),
         download_dialog: Mutex::new(download_dialog),
+        always_on_top: Mutex::new(always_on_top),
         zoom: Mutex::new(zoom_items),
     });
     Ok(())
@@ -213,6 +224,18 @@ fn on_menu(app: &AppHandle, id: &str) {
             log::info!("automatic update checks set to {wanted}");
             if let Some(handles) = app.try_state::<TrayHandles>() {
                 if let Ok(item) = handles.update_checks.lock() {
+                    let _ = item.set_checked(wanted);
+                }
+            }
+        }
+        "always-on-top" => {
+            let core = app.state::<AppCore>();
+            let wanted = !core.config_snapshot().always_on_top;
+            windowing::change_config(app, |config| config.always_on_top = wanted);
+            log::info!("always on top set to {wanted}");
+            windowing::apply_always_on_top(app, wanted);
+            if let Some(handles) = app.try_state::<TrayHandles>() {
+                if let Ok(item) = handles.always_on_top.lock() {
                     let _ = item.set_checked(wanted);
                 }
             }
