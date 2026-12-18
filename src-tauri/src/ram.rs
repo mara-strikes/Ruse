@@ -197,7 +197,7 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
         let size = (buffer.len() * std::mem::size_of::<usize>()) as u32;
         let pointer = buffer.as_mut_ptr() as *mut core::ffi::c_void;
         let ok = unsafe { QueryWorkingSet(handle, pointer, size) };
-        if ok.as_bool() {
+        if ok.is_ok() {
             let reported = buffer[0].min(buffer.len() - 1);
             let private = count_private_pages(&buffer[1..1 + reported]);
             return Some(private as u64 * page);
