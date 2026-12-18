@@ -12,6 +12,13 @@ exact gates that remain.
   slot owns the state that used to be process-wide singletons in
   `AppCore`: phase, hidden clock, destroy and rebuild flags, recorded
   muse.ai pages, and the profile's resolved config and WebView2 paths.
+- Per-slot config (gate 1): each slot owns its profile's `Config`,
+  loaded from and saved to that profile's own config file.
+  `AppCore::config_snapshot_for` and `AppCore::update_config_for` are
+  keyed by profile id; `config_snapshot` and `update_config` remain as
+  primary-slot wrappers, so existing single-window callers are
+  unchanged. The config lives under the windows lock, which is now
+  the config lock (see the lock-order note in `state.rs`).
 - Only the primary slot is created, for the active profile, and it
   keeps the historical `main` label. A secondary window will be
   labelled `profile-<id>`; non-slug ids are refused a label.
@@ -39,11 +46,6 @@ unchanged: switching profiles still restarts Ruse.
 The state machine is per-window now, but the rest of the shell still
 addresses one window:
 
-- `AppCore.config` is the active profile's config alone. A second
-  window needs its own config (window state, zoom, OLED, GPU mode,
-  destroy threshold), loaded from its slot's config file and saved
-  back to it. Sharing the primary config would write one profile's
-  window state into another profile's file.
 - Tray, hotkeys, zoom, compact shell chrome, downloads, permissions
   and the webview hooks look up the `main` label or act on the
   primary slot. A summon, hide, destroy or zoom aimed at one window
@@ -65,7 +67,7 @@ addresses one window:
 ## Remaining gates, in order
 
 1. Per-slot config: load, snapshot, update and save keyed by profile,
-   with the primary behaviour unchanged.
+   with the primary behaviour unchanged. Done; see above.
 2. Label-keyed routing for tray, hotkeys, zoom, shell chrome,
    downloads, permissions and webview hooks, so every handler acts
    on the window it was invoked for.
