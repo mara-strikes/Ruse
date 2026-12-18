@@ -600,7 +600,9 @@
           event.key.toLowerCase() === "k"
         ) {
           event.preventDefault();
-          act("palette-close");
+          if (!event.repeat) {
+            act("palette-close");
+          }
         } else if (event.key === "Escape") {
           event.preventDefault();
           act("palette-close");
