@@ -24,8 +24,9 @@
 //! only, never in the hosted page.
 //!
 //! Cost, stated plainly: each strip is a WebView2 window with its own
-//! profile folder under the app data directory, so the mode spends
-//! memory the stock shell does not. That is part of why it is opt-in.
+//! profile folder under the app data directory (`shell-chrome-webview2-left`
+//! and `shell-chrome-webview2-right`), so the mode spends memory the stock
+//! shell does not. That is part of why it is opt-in.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -739,7 +740,7 @@ fn create_overlay(app: &AppHandle, host: &WebviewWindow, side: Side) -> tauri::R
     let data_directory = app
         .path()
         .app_local_data_dir()?
-        .join("shell-chrome-webview2");
+        .join(format!("shell-chrome-webview2-{}", side.name()));
     let builder = WebviewWindowBuilder::new(
         app,
         side.label(),
@@ -777,7 +778,8 @@ fn create_overlay(app: &AppHandle, host: &WebviewWindow, side: Side) -> tauri::R
         }
         is_chrome_page(url)
     });
-    builder.build()?;
+    let window = builder.build()?;
+    install_keys(&window, app);
     log::info!("{} shell strip created", side.name());
     Ok(())
 }
@@ -1055,10 +1057,10 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
             }
         }
         Action::PinLeft => {
-            let mode = if config.compact_left_mode == CompactLeftMode::Expanded {
-                CompactLeftMode::Hover
-            } else {
-                CompactLeftMode::Expanded
+            let mode = match config.compact_left_mode {
+                CompactLeftMode::Expanded => CompactLeftMode::Hover,
+                CompactLeftMode::Hover => CompactLeftMode::Slim,
+                CompactLeftMode::Slim => CompactLeftMode::Expanded,
             };
             set_left_mode(app, mode);
         }
