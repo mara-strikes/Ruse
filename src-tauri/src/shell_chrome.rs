@@ -511,7 +511,7 @@ fn create_overlay(app: &AppHandle, main: &WebviewWindow, side: Side) -> tauri::R
     .focused(false)
     .visible(false)
     .shadow(false)
-    .parent(main)
+    .parent(main)?
     .data_directory(data_directory)
     // The chrome is a static local page. It keeps its own small
     // profile and no GPU process; the page profile and its sign-in
