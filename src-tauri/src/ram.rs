@@ -40,5 +40,25 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
         return None;
     }
     let pages = counters.WorkingSetSize as u64 / page.max(1);
-    Some(pages * page)
+    let mut entries = pages + 1024;
+    if entries < 8192 {
+        entries = 8192;
+    }
+    for _ in 0..4 {
+        let mut buffer: Vec<usize> = vec![0; entries as usize + 1];
+        let size = (buffer.len() * size_of::<usize>()) as u32;
+        let pointer = buffer.as_mut_ptr() as *mut core::ffi::c_void;
+        let ok = unsafe { QueryWorkingSet(handle, pointer, size) };
+        if ok.as_bool() {
+            let reported = buffer[0].min(buffer.len() - 1);
+            let private = count_private_pages(&buffer[1..1 + reported]);
+            return Some(private as u64 * page);
+        }
+        let needed = buffer[0] as u64;
+        if needed <= entries {
+            return None;
+        }
+        entries = needed + 1024;
+    }
+    None
 }
