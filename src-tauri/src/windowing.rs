@@ -111,6 +111,8 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     start_threshold_watch(app.clone());
+    // The memory line refreshes on menu open and on a slow timer only.
+    crate::ram::start_watch(app.clone());
     Ok(())
 }
 
