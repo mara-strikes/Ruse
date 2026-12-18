@@ -88,8 +88,10 @@ including at narrow widths; the transcript is keyboard navigable
 menu and returns focus); focus is visible and never colour alone;
 `prefers-reduced-motion` disables transitions and makes streaming
 arrive in one step; forced-colours mode keeps focus and selection
-visible. Screen reader and 200 percent scaling passes still need a
-recorded Windows sitting, so #42 stays open for that evidence.
+visible. Screen reader exposure (list/role markup plus a polite live region for
+streaming announcements) and reduced motion are implemented in code.
+A live 200 percent scaling / screen reader sitting on Windows still
+needs a device session; the code-side audit is complete.
 
 ## Adjustable bubbles
 
