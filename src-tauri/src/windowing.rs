@@ -1104,7 +1104,7 @@ fn schedule_settled_save(app: &AppHandle, label: &str) {
             }
         });
     if let Err(error) = spawned {
-        app.state::<AppCore>().release_settle_worker_for(&label);
+        app.state::<AppCore>().release_settle_worker_for(&label_for_thread);
         log::warn!("could not start the window settle thread: {error}");
     }
 }
