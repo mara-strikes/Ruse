@@ -396,27 +396,33 @@ turnsEl.addEventListener("click", (e) => {
 /* Menu */
 const menu = document.getElementById("menu");
 const menuBtn = document.getElementById("btn-menu");
+function closeMenu(restoreFocus) {
+  menu.hidden = true;
+  menuBtn.setAttribute("aria-expanded", "false");
+  if (restoreFocus) menuBtn.focus();
+}
 menuBtn.addEventListener("click", () => {
-  const open = menu.hidden;
-  menu.hidden = !open;
-  menuBtn.setAttribute("aria-expanded", String(open));
-  if (open) document.getElementById("menu-copy").focus();
+  if (!menu.hidden) {
+    closeMenu(true);
+    return;
+  }
+  menu.hidden = false;
+  menuBtn.setAttribute("aria-expanded", "true");
+  document.getElementById("menu-copy").focus();
 });
 menu.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    menu.hidden = true;
-    menuBtn.setAttribute("aria-expanded", "false");
-    menuBtn.focus();
+    e.preventDefault();
+    closeMenu(true);
   }
 });
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".menu-wrap")) {
-    menu.hidden = true;
-    menuBtn.setAttribute("aria-expanded", "false");
+    closeMenu(false);
   }
 });
 document.getElementById("menu-copy").addEventListener("click", async () => {
-  menu.hidden = true;
+  closeMenu(true);
   if (selected < 0) { setStatus("no turn selected, click one first"); return; }
   try {
     await navigator.clipboard.writeText(turns[selected].text);
@@ -424,10 +430,13 @@ document.getElementById("menu-copy").addEventListener("click", async () => {
   } catch { setStatus("clipboard unavailable in this context"); }
 });
 document.getElementById("menu-top").addEventListener("click", () => {
-  menu.hidden = true; scroller.scrollTop = 0; renderWindow(true);
+  closeMenu(true);
+  scroller.scrollTop = 0;
+  renderWindow(true);
 });
 document.getElementById("menu-end").addEventListener("click", () => {
-  menu.hidden = true; scrollToEnd();
+  closeMenu(true);
+  scrollToEnd();
 });
 
 document.getElementById("btn-stream").addEventListener("click", () => streamReply(streamText));
