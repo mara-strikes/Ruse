@@ -462,6 +462,23 @@ active row is named. Set `command_palette_enabled` to `false` and
 restart: `Ctrl+K` reaches the page and no palette opens. While another
 application is focused, `Ctrl+K` does nothing to Ruse.
 
+### 24. Native replay (experimental)
+
+With `experimental_native_replay` absent or `false`, open the tray menu:
+there is no Native replay entry and the stock shell is unchanged. Set it
+to `true` in the config file and restart: the tray menu gains a Native
+replay (experimental, synthetic data) entry. Open it: a separate window
+titled as experimental synthetic replay shows the local fixture
+transcript, labelled as replay with synthetic local data, and the main
+window keeps working beside it. Keyboard only: arrows move between
+turns, Home and End jump to the first and last turn, and every control
+is reachable and visibly focused. Close the replay window: the stock
+shell is exactly as it was, with no profile state changed. Set
+`native_mode_retired` to `true` as well and restart: the tray entry is
+gone again, whatever the experimental flag says. Record the WebView2
+process count with the replay window open honestly; this surface is a
+local WebView window and makes no zero-process claim.
+
 ## Results
 
 | # | Test | Pass or fail | Notes |
@@ -490,6 +507,7 @@ application is focused, `Ctrl+K` does nothing to Ruse.
 | 21 | Page zoom | | |
 | 22 | Experimental compact shell chrome | | |
 | 23 | Command palette | | |
+| 24 | Native replay (experimental) | | |
 
 Weight, filled in from Task Manager:
 

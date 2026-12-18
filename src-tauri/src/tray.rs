@@ -8,7 +8,9 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::{AppCore, Phase};
-use crate::{dialogs, hud, profiles, ram, report, shell_chrome, updater, windowing, zoom};
+use crate::{
+    dialogs, hud, native_replay, profiles, ram, report, shell_chrome, updater, windowing, zoom,
+};
 
 const TRAY_ID: &str = "muse-tray";
 
@@ -215,6 +217,21 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         false,
         None::<&str>,
     )?;
+    // Native replay entry (issue #40): present only while the
+    // config gate allows the surface. With the experimental flag
+    // off or the retirement switch on there is no entry at all,
+    // and opening re-checks the gate, so retirement always wins.
+    let native_replay_item = if native_replay::tray_entry_visible(&config) {
+        Some(MenuItem::with_id(
+            app,
+            "native-replay",
+            native_replay::TRAY_LABEL,
+            true,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
     let quit = MenuItem::with_id(app, "quit", "Quit Ruse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
@@ -385,31 +402,31 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         .item(&switch_note)
         .build()?;
 
-    let menu = MenuBuilder::new(app)
-        .items(&[
-            &open,
-            &screenshot,
-            &first_separator,
-            &destroy_enabled,
-            &start_with_windows,
-            &download_dialog,
-            &quiet,
-            &zoom_menu,
-            &profiles_menu,
-            &check_updates,
-            &update_checks,
-            &always_on_top,
-            &mini,
-            &compact_shell,
-            &send_log,
-            &downloads,
-            &memory,
-            &status,
-            &destroy_now,
-            &second_separator,
-            &quit,
-        ])
-        .build()?;
+    let mut menu = MenuBuilder::new(app).items(&[
+        &open,
+        &screenshot,
+        &first_separator,
+        &destroy_enabled,
+        &start_with_windows,
+        &download_dialog,
+        &quiet,
+        &zoom_menu,
+        &profiles_menu,
+        &check_updates,
+        &update_checks,
+        &always_on_top,
+        &mini,
+        &compact_shell,
+        &send_log,
+        &downloads,
+        &memory,
+        &status,
+        &destroy_now,
+    ]);
+    if let Some(item) = &native_replay_item {
+        menu = menu.item(item);
+    }
+    let menu = menu.items(&[&second_separator, &quit]).build()?;
 
     Ok((
         menu,
@@ -1372,6 +1389,7 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
                 None => log::warn!("unknown zoom menu id {id}"),
             }
         }
+        "native-replay" => native_replay::open(app),
         "quit" => windowing::quit(app),
         _ => {}
     }
