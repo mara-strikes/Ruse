@@ -38,35 +38,42 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
     // The buffer is NumberOfEntries followed by one Flags word per page.
     // It is sized from the working set, then retried larger, because the
     // working set can grow between sizing and querying.
-    let sized = unsafe { GetProcessMemoryInfo(handle, &mut counters, counters.cb) }.is_ok();
-    let mut entries = if sized {
-        (counters.WorkingSetSize as u64 / page.max(1)).max(1) + 1024
-    } else {
-        8192
-    };
-    entries = entries.max(8192);
+    let sized = unsafe { GetProcessMemoryInfo(handle, &mut counters, counters.cb) };
+    let mut entries: u64 = 8192;
+    if sized.is_ok() {
+        let pages = counters.WorkingSetSize as u64 / page.max(1);
+        entries = entries.max(pages + 1024);
+    }
     for _ in 0..4 {
         let mut buffer = vec![0usize; entries as usize + 1];
-        let ok = unsafe {
-            QueryWorkingSet(
-                handle,
-                buffer.as_mut_ptr() as *mut core::ffi::c_void,
-                (buffer.len() * size_of::<usize>()) as u32,
-            )
-        };
+        let size = (buffer.len() * size_of::<usize>()) as u32;
+        let pointer = buffer.as_mut_ptr() as *mut core::ffi::c_void;
+        let ok = unsafe { QueryWorkingSet(handle, pointer, size) };
         if ok.as_bool() {
-            let reported = buffer[0].min(buffer.len().saturating_sub(1));
+            let reported = buffer[0].min(buffer.len() - 1);
             let slice = &buffer[1..1 + reported];
             return Some(count_private_pages(slice) as u64 * page);
         }
-        let needed = buffer[0];
-        if needed > entries as usize {
-            entries = (needed + 1024) as u64;
-            continue;
+        let needed = buffer[0] as u64;
+        if needed <= entries {
+            return None;
         }
-        return None;
+        entries = needed + 1024;
     }
     None
+}
+
+fn descendant_working_set(pid: u32, expected_created: u64, page: u64) -> Option<u64> {
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ;
+    let handle = unsafe { OpenProcess(access, false, pid) }.ok()?;
+    let owned = OwnedHandle::new(handle);
+    // The snapshot and the read are not atomic. If this PID was reused in
+    // between, its creation time no longer matches and it is not part of
+    // the tree any more.
+    if expected_created != 0 && creation_ticks(owned.0) != expected_created {
+        return None;
+    }
+    private_working_set(owned.0, page)
 }
 
 pub fn read_tree_private_working_set() -> Option<u64> {
@@ -74,33 +81,23 @@ pub fn read_tree_private_working_set() -> Option<u64> {
     let procs = snapshot_processes()?;
     let root = std::process::id();
     let pids = tree_pids(root, &procs);
-    let created: HashMap<u32, u64> = procs.iter().map(|proc| (proc.pid, proc.created)).collect();
+    let mut created: HashMap<u32, u64> = HashMap::new();
+    for proc in &procs {
+        created.insert(proc.pid, proc.created);
+    }
     let page = page_size();
     let mut total: u64 = 0;
-    let mut read_any = false;
     let mut root_read = false;
     for pid in &pids {
         let bytes = if *pid == root {
             private_working_set(unsafe { GetCurrentProcess() }, page)
         } else {
-            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, *pid) }
-                .ok()
-                .and_then(|handle| {
-                    let owned = OwnedHandle::new(handle);
-                    // The snapshot and the read are not atomic. If this PID
-                    // was reused in between, its creation time no longer
-                    // matches and it is not part of the tree any more.
-                    let expected = created.get(pid).copied().unwrap_or(0);
-                    if expected != 0 && creation_ticks(owned.0) != expected {
-                        return None;
-                    }
-                    private_working_set(owned.0, page)
-                })
+            let expected = created.get(pid).copied().unwrap_or(0);
+            descendant_working_set(*pid, expected, page)
         };
         match bytes {
-            Some(b) => {
-                total += b;
-                read_any = true;
+            Some(bytes) => {
+                total += bytes;
                 if *pid == root {
                     root_read = true;
                 }
@@ -111,21 +108,18 @@ pub fn read_tree_private_working_set() -> Option<u64> {
             None => log::debug!("memory read skipped pid {pid}"),
         }
     }
-    if !root_read || !read_any {
+    if !root_read {
         log::warn!("memory read failed: the shell process could not be read");
         return None;
     }
     // The elapsed time is the measured cost of a read, logged every time
     // so the refresh cadence can be judged from real numbers.
+    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
     log::info!(
-        "private working set {} across {} processes, read in {:.1} ms",
+        "private working set {} across {} processes, read in {elapsed_ms:.1} ms",
         format_mib(total),
-        pids.len(),
-        start.elapsed().as_secs_f64() * 1000.0
+        pids.len()
     );
     Some(total)
 }
-
-static REFRESHING: AtomicBool = AtomicBool::new(false);
-static CROSSING: Mutex<Crossing> = Mutex::new(Crossing::new());
 
