@@ -223,11 +223,6 @@ pub fn create_window_for(app: &AppHandle, label: &str) -> tauri::Result<()> {
 /// Builds the window and leaves it in the state the caller asks for. A normal
 /// start and a summon show it; a rebuild restores what the window was before it
 /// was lost, so a window the user had hidden does not appear (N2).
-pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result<()> {
-    let label = app.state::<AppCore>().primary_label();
-    create_window_in_for(app, &label, target)
-}
-
 pub fn create_window_in_for(
     app: &AppHandle,
     label: &str,
@@ -707,11 +702,6 @@ fn clear_mini(app: &AppHandle, label: &str) {
     if core.clear_mini_restore_for(label) && label == core.primary_label() {
         crate::tray::sync_mini(app, false);
     }
-}
-
-pub fn hide_to_tray(app: &AppHandle) {
-    let label = app.state::<AppCore>().primary_label();
-    hide_to_tray_for(app, &label);
 }
 
 pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
@@ -1400,15 +1390,15 @@ mod tests {
                 Phase::HiddenSuspended,
             ),
         );
-        core.rearm_hidden();
+        core.rearm_hidden_for(crate::state::WINDOW_LABEL);
         let actions = core.dispatch(Event::Threshold);
         assert_eq!(actions, vec![Action::Destroy]);
         // The flag is already up the instant dispatch returns. A summon at this
         // point must queue instead of showing the closing window.
-        assert!(core.destroy_in_flight());
+        assert!(core.destroy_in_flight_for(crate::state::WINDOW_LABEL));
         assert_eq!(core.phase_now(), Phase::Destroying);
-        assert!(core.take_destroy_allowed());
-        assert!(!core.destroy_in_flight());
+        assert!(core.take_destroy_allowed_for(crate::state::WINDOW_LABEL));
+        assert!(!core.destroy_in_flight_for(crate::state::WINDOW_LABEL));
     }
 
     #[test]

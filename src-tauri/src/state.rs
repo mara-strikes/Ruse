@@ -405,10 +405,6 @@ impl AppCore {
         }
     }
 
-    pub fn take_summon_pending(&self) -> bool {
-        self.take_summon_pending_for(&self.primary_label())
-    }
-
     pub fn set_rebuild_pending_for(&self, label: &str, pending: bool) -> bool {
         match self
             .windows
@@ -440,10 +436,6 @@ impl AppCore {
         }
     }
 
-    pub fn take_rebuild_pending(&self) -> bool {
-        self.take_rebuild_pending_for(&self.primary_label())
-    }
-
     pub fn set_rebuild_target_for(&self, label: &str, target: Option<RebuildTarget>) -> bool {
         match self
             .windows
@@ -465,10 +457,6 @@ impl AppCore {
             .expect("windows lock")
             .get_by_label_mut(label)
             .and_then(|slot| slot.rebuild_target.take())
-    }
-
-    pub fn take_rebuild_target(&self) -> Option<RebuildTarget> {
-        self.take_rebuild_target_for(&self.primary_label())
     }
 
     /// How many windows currently hold a WebView.
@@ -517,10 +505,6 @@ impl AppCore {
             }
             None => false,
         }
-    }
-
-    pub fn rearm_hidden(&self) {
-        self.rearm_hidden_for(&self.primary_label());
     }
 
     /// The last muse.ai URL one window's webview settled on, kept
@@ -581,10 +565,6 @@ impl AppCore {
             .unwrap_or(false)
     }
 
-    pub fn destroy_in_flight(&self) -> bool {
-        self.destroy_in_flight_for(&self.primary_label())
-    }
-
     /// Clears one slot's `destroy_allowed` under the windows lock
     /// and returns what it was. The close handler uses this so a
     /// user close and a destroy starting on another thread agree
@@ -605,19 +585,11 @@ impl AppCore {
         }
     }
 
-    pub fn take_destroy_allowed(&self) -> bool {
-        self.take_destroy_allowed_for(&self.primary_label())
-    }
-
     /// Clears one slot's `destroy_allowed` under the windows lock,
     /// for a destroy that failed to close the window or a summon
     /// that took the live window back (B12).
     pub fn clear_destroy_allowed_for(&self, label: &str) {
         self.set_destroy_allowed_for(label, false);
-    }
-
-    pub fn clear_destroy_allowed(&self) {
-        self.clear_destroy_allowed_for(&self.primary_label());
     }
 
     pub fn set_destroy_allowed_for(&self, label: &str, allowed: bool) -> bool {
@@ -655,10 +627,6 @@ impl AppCore {
         None
     }
 
-    pub fn destroy_now_refusal(&self) -> Option<&'static str> {
-        self.destroy_now_refusal_for(&self.primary_label())
-    }
-
     /// Moves one slot's phase to Destroying and raises its
     /// `destroy_allowed` as one step, so a summon that reads the
     /// phase cannot miss the close that follows (B12, M1).
@@ -676,10 +644,6 @@ impl AppCore {
             }
             None => false,
         }
-    }
-
-    pub fn begin_destroy(&self) {
-        self.begin_destroy_for(&self.primary_label());
     }
 
     /// Whether one window is collapsed to the mini strip. The
@@ -982,21 +946,24 @@ mod tests {
     #[test]
     fn destroy_now_is_refused_while_off_or_while_a_destroy_is_closing() {
         let core = core_for_urls();
-        assert_eq!(core.destroy_now_refusal(), Some("destroy is disabled"));
+        assert_eq!(
+            core.destroy_now_refusal_for(WINDOW_LABEL),
+            Some("destroy is disabled")
+        );
         core.windows
             .lock()
             .expect("windows lock")
             .primary_mut()
             .config
             .destroy_enabled = true;
-        assert_eq!(core.destroy_now_refusal(), None);
-        core.begin_destroy();
+        assert_eq!(core.destroy_now_refusal_for(WINDOW_LABEL), None);
+        core.begin_destroy_for(WINDOW_LABEL);
         assert_eq!(
-            core.destroy_now_refusal(),
+            core.destroy_now_refusal_for(WINDOW_LABEL),
             Some("a destroy is already closing the window")
         );
-        core.clear_destroy_allowed();
-        assert_eq!(core.destroy_now_refusal(), None);
+        core.clear_destroy_allowed_for(WINDOW_LABEL);
+        assert_eq!(core.destroy_now_refusal_for(WINDOW_LABEL), None);
     }
 
     #[test]
@@ -1289,14 +1256,17 @@ mod tests {
         assert_eq!(core.phase_now(), Phase::Visible);
         assert_eq!(core.hidden_since(), None);
         assert_eq!(core.last_muse_url(), None);
-        assert!(!core.take_summon_pending());
-        assert!(!core.take_rebuild_pending());
-        assert_eq!(core.take_rebuild_target(), None);
-        assert!(!core.destroy_in_flight());
+        assert!(!core.take_summon_pending_for(WINDOW_LABEL));
+        assert!(!core.take_rebuild_pending_for(WINDOW_LABEL));
+        assert_eq!(core.take_rebuild_target_for(WINDOW_LABEL), None);
+        assert!(!core.destroy_in_flight_for(WINDOW_LABEL));
 
         // Destroy now is gated by each profile's own config: the
         // primary profile has it off, the work profile on.
-        assert_eq!(core.destroy_now_refusal(), Some("destroy is disabled"));
+        assert_eq!(
+            core.destroy_now_refusal_for(WINDOW_LABEL),
+            Some("destroy is disabled")
+        );
         assert_eq!(core.destroy_now_refusal_for("profile-work"), None);
         assert!(core.begin_destroy_for("profile-work"));
         assert_eq!(core.phase_now_for("profile-work"), Some(Phase::Destroying));
@@ -1306,7 +1276,7 @@ mod tests {
             Some("a destroy is already closing the window")
         );
         assert_eq!(core.phase_now(), Phase::Visible);
-        assert!(!core.destroy_in_flight());
+        assert!(!core.destroy_in_flight_for(WINDOW_LABEL));
 
         // Threshold dispatch on the hidden work slot uses the work
         // config; a summon for the primary does not clear the work
@@ -1355,7 +1325,7 @@ mod tests {
         assert_eq!(core.phase_now(), Phase::Visible);
         assert_eq!(core.hidden_since(), None);
         assert_eq!(core.last_muse_url(), None);
-        assert!(!core.destroy_in_flight());
+        assert!(!core.destroy_in_flight_for(WINDOW_LABEL));
         let _ = std::fs::remove_dir_all(&root);
     }
 
