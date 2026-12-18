@@ -163,11 +163,7 @@ fn snapshot_processes() -> Option<Vec<ProcInfo>> {
                 Err(_) => 0,
             }
         };
-        vec.push(ProcInfo {
-            pid,
-            parent_pid: parent,
-            created,
-        });
+        vec.push(ProcInfo { pid, parent_pid: parent, created });
         if unsafe { Process32NextW(snapshot, &mut entry) }.is_err() {
             break;
         }
@@ -366,11 +362,7 @@ mod tests {
 
     #[test]
     fn pid_reuse_guard_excludes_older_child() {
-        let procs = &[
-            proc(1, 0, 100),
-            proc(2, 1, 50),
-            proc(3, 2, 60),
-        ];
+        let procs = &[proc(1, 0, 100), proc(2, 1, 50), proc(3, 2, 60)];
         let res = tree_pids(1, procs);
         assert_eq!(res, vec![1]);
     }

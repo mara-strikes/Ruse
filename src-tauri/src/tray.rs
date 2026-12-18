@@ -103,13 +103,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     )?;
     // No number is shown before the first successful read, and a failed
     // read clears it again, so the line never shows a stale figure.
-    let memory = MenuItem::with_id(
-        app,
-        "memory",
-        "Memory: not measured yet",
-        false,
-        None::<&str>,
-    )?;
+    let memory = MenuItem::with_id(app, "memory", "Memory: not measured yet", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Ruse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
