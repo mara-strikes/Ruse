@@ -1066,6 +1066,7 @@ fn schedule_settled_save(app: &AppHandle, label: &str) {
     }
     let handle = app.clone();
     let label = label.to_string();
+    let label_for_thread = label.clone();
     let spawned = thread::Builder::new()
         .name("muse-window-settle".to_string())
         .spawn(move || loop {
