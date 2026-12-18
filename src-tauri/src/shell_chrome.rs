@@ -386,7 +386,7 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
         },
         can_go_back,
         can_go_forward,
-        host: current_host(),
+        host: current_host(app),
         profile_label: profile_label(),
         zoom_percent: zoom::percent(config.zoom_factor),
         memory: chrome
@@ -404,8 +404,9 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
 /// The host of the last completed muse.ai page, for the compact
 /// address field. Origin only: the path can carry a chat identifier
 /// and the chrome does not need it.
-fn current_host() -> String {
-    AppCore::last_muse_url()
+fn current_host(app: &AppHandle) -> String {
+    app.state::<AppCore>()
+        .last_muse_url()
         .and_then(|text| text.parse::<Url>().ok())
         .and_then(|url| url.host_str().map(str::to_string))
         .unwrap_or_else(|| "muse.ai".to_string())
