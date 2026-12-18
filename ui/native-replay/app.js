@@ -10,12 +10,44 @@ const OVERSCAN_PX = 900;
 const { MAX_MEASURED_CACHE: MEASURED_CAP, prefixSums: makePrefix,
   windowRange: calcWindow, percentile: pct } = window.replayWindowing;
 const gate = window.nativeReplayGate(location.search);
+const bubbles = window.replayBubbles;
 const scroller = document.getElementById("scroller");
 const turnsEl = document.getElementById("turns");
 const spacerTop = document.getElementById("spacer-top");
 const spacerBottom = document.getElementById("spacer-bottom");
 const statusEl = document.getElementById("status");
 const draftEl = document.getElementById("draft");
+
+/* Per-speaker bubble styles (#48), saved per profile on this device.
+   The profile name comes from ?profile= until the profile system (#10)
+   supplies a real one; it is sanitised before it touches storage. */
+const profileName = (new URLSearchParams(location.search).get("profile") || "default")
+  .replace(/[^a-z0-9_-]/gi, "").slice(0, 40) || "default";
+const bubbleStorageKey = "ruse.bubbleTheme." + profileName;
+let bubbleStyles = bubbles.defaultBubbleStyles();
+let bubblePreset = "minimal";
+try {
+  const saved = localStorage.getItem(bubbleStorageKey);
+  if (saved) { bubbleStyles = bubbles.importTheme(saved); bubblePreset = "custom"; }
+} catch { /* storage unavailable or theme invalid: defaults stand */ }
+
+function saveBubbleStyles() {
+  try { localStorage.setItem(bubbleStorageKey, bubbles.exportTheme(bubbleStyles, bubblePreset)); }
+  catch { /* storage full or blocked: styles still apply for this session */ }
+}
+
+function applyBubbleStyle(el, slot) {
+  const style = bubbleStyles[slot];
+  el.style.setProperty("--bubble-bg", style.background);
+  el.style.setProperty("--bubble-fg", style.color);
+  el.style.setProperty("--bubble-radius", Math.min(style.radius, 40) + "px");
+  el.style.setProperty("--bubble-width", style.width + "%");
+  el.classList.toggle("bubble-border", style.border);
+  el.classList.toggle("bubble-glow", style.glow);
+  el.classList.toggle("bubble-compact", style.density === "compact");
+  el.classList.toggle("align-right", style.align === "right");
+  el.classList.toggle("align-center", style.align === "center");
+}
 
 /* Embedded fallback so file:// opens work; replay.json is the fixture
    of record when served over http (python3 -m http.server). */
@@ -128,9 +160,19 @@ function renderWindow(force) {
     article.setAttribute("aria-label",
       "Turn " + (i + 1) + " of " + turns.length + ", " +
       (t.role === "user" ? "you" : t.role));
+    const slot = bubbles.slotForTurn(t);
+    article.dataset.slot = slot;
+    applyBubbleStyle(article, slot);
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = slot === "you" ? "Y" : slot === "tool" ? "T" : "A";
+    avatar.hidden = !bubbleStyles[slot].showAvatar;
+    article.appendChild(avatar);
     const who = document.createElement("p");
     who.className = "who";
     who.textContent = t.role === "user" ? "you" : t.role === "system" ? "system" : "reply";
+    who.hidden = !bubbleStyles[slot].showName;
     article.appendChild(who);
     article.appendChild(buildBody(t.text));
     frag.appendChild(article);
@@ -413,12 +455,169 @@ draftEl.addEventListener("keydown", (e) => {
   }
 });
 
+
+/* Bubble panel (#48): presets first, fine controls per speaker, live
+   preview, and a contrast guard that warns in plain language and
+   blocks export while any slot is unreadable. */
+const PREVIEW_TURNS = [
+  { role: "user", slot: "you", text: "Can my bubbles look different from yours?" },
+  { role: "assistant", slot: "assistant", text: "Yes. Each speaker has its own slot, and this preview updates as you adjust it.\n\n```js\nconst slot = \"assistant\";\n```" },
+  { role: "assistant", slot: "other", text: "Other assistants get their own colours too, so a shared transcript stays readable at a glance." },
+  { role: "system", slot: "system", text: "System row: the conversation was restored from a local fixture." },
+  { role: "system", slot: "tool", tool: true, text: "Tool row: searched 12 synthetic notes in 40 ms." }
+];
+
+function renderBubblePreview() {
+  const preview = document.getElementById("bubble-preview");
+  const frag = document.createDocumentFragment();
+  for (const turn of PREVIEW_TURNS) {
+    const article = document.createElement("article");
+    article.className = "turn " + turn.role;
+    const slot = bubbles.slotForTurn(turn);
+    applyBubbleStyle(article, slot);
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = slot === "you" ? "Y" : slot === "tool" ? "T" : "A";
+    avatar.hidden = !bubbleStyles[slot].showAvatar;
+    article.appendChild(avatar);
+    const who = document.createElement("p");
+    who.className = "who";
+    who.textContent = slot === "you" ? "you" : slot;
+    who.hidden = !bubbleStyles[slot].showName;
+    article.appendChild(who);
+    article.appendChild(buildBody(turn.text));
+    frag.appendChild(article);
+  }
+  preview.replaceChildren(frag);
+}
+
+function refreshBubbleControls() {
+  const slot = document.getElementById("bubble-slot").value;
+  const style = bubbleStyles[slot];
+  document.getElementById("bubble-preset").value = bubblePreset;
+  document.getElementById("bubble-bg").value = style.background;
+  document.getElementById("bubble-fg").value = style.color;
+  document.getElementById("bubble-radius").value = Math.min(style.radius, 28);
+  document.getElementById("bubble-width").value = style.width;
+  document.getElementById("bubble-align").value = style.align;
+  document.getElementById("bubble-density").value = style.density;
+  document.getElementById("bubble-border").checked = style.border;
+  document.getElementById("bubble-glow").checked = style.glow;
+  document.getElementById("bubble-name").checked = style.showName;
+  document.getElementById("bubble-avatar").checked = style.showAvatar;
+  const problems = bubbles.contrastProblems(bubbleStyles);
+  const warning = document.getElementById("bubble-warning");
+  const fix = document.getElementById("bubble-fix");
+  const exportBtn = document.getElementById("bubble-export");
+  if (problems.length) {
+    const first = problems[0];
+    warning.textContent = "The " + first.slot + " text is hard to read on its bubble " +
+      "(contrast " + first.ratio + " to 1; readable text needs at least 4.5 to 1). " +
+      "Export is paused until every speaker is readable.";
+    warning.hidden = false;
+    fix.hidden = false;
+    exportBtn.disabled = true;
+  } else {
+    warning.hidden = true;
+    fix.hidden = true;
+    exportBtn.disabled = false;
+  }
+}
+
+function bubbleStylesChanged() {
+  saveBubbleStyles();
+  renderBubblePreview();
+  refreshBubbleControls();
+  /* Bubble size changes turn heights; keep the reader where they were
+     by anchoring on the selected turn when there is one. */
+  const anchor = selected >= 0 ? offsetOf(selected) : null;
+  const scroll = scroller.scrollTop;
+  measured = turns.map(() => false);
+  heights = turns.map(estimateHeight);
+  rebuildPrefix();
+  renderWindow(true);
+  scroller.scrollTop = anchor === null ? scroll : Math.max(0, offsetOf(selected) - 80);
+  renderWindow(true);
+}
+
+function wireBubblePanel() {
+  const panel = document.getElementById("bubble-panel");
+  const toggle = document.getElementById("btn-bubbles");
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) { renderBubblePreview(); refreshBubbleControls(); }
+  });
+  document.getElementById("bubble-preset").addEventListener("change", (e) => {
+    if (e.target.value === "custom") return;
+    bubblePreset = e.target.value;
+    bubbleStyles = bubbles.presetStyles(bubblePreset);
+    bubbleStylesChanged();
+    setStatus("bubble preset applied: " + bubblePreset);
+  });
+  document.getElementById("bubble-slot").addEventListener("change", refreshBubbleControls);
+  const edit = (id, apply) => document.getElementById(id).addEventListener("input", (e) => {
+    const slot = document.getElementById("bubble-slot").value;
+    apply(bubbleStyles[slot], e.target);
+    bubblePreset = "custom";
+    bubbleStylesChanged();
+  });
+  edit("bubble-bg", (s, el) => { s.background = el.value; });
+  edit("bubble-fg", (s, el) => { s.color = el.value; });
+  edit("bubble-radius", (s, el) => { s.radius = Number(el.value); });
+  edit("bubble-width", (s, el) => { s.width = Number(el.value); });
+  edit("bubble-align", (s, el) => { s.align = el.value; });
+  edit("bubble-density", (s, el) => { s.density = el.value; });
+  edit("bubble-border", (s, el) => { s.border = el.checked; });
+  edit("bubble-glow", (s, el) => { s.glow = el.checked; });
+  edit("bubble-name", (s, el) => { s.showName = el.checked; });
+  edit("bubble-avatar", (s, el) => { s.showAvatar = el.checked; });
+  document.getElementById("bubble-fix").addEventListener("click", () => {
+    for (const problem of bubbles.contrastProblems(bubbleStyles)) {
+      bubbleStyles[problem.slot].color = bubbles.readableTextOn(bubbleStyles[problem.slot].background);
+    }
+    bubblePreset = "custom";
+    bubbleStylesChanged();
+    setStatus("text colours adjusted so every speaker is readable");
+  });
+  document.getElementById("bubble-export").addEventListener("click", () => {
+    const blob = new Blob([bubbles.exportTheme(bubbleStyles, bubblePreset)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "ruse-bubble-theme.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setStatus("bubble theme exported");
+  });
+  document.getElementById("bubble-import").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      bubbleStyles = bubbles.importTheme(await file.text());
+      bubblePreset = "custom";
+      bubbleStylesChanged();
+      setStatus("bubble theme imported");
+    } catch {
+      setStatus("that file is not a valid bubble theme; nothing changed");
+    }
+    e.target.value = "";
+  });
+  document.getElementById("bubble-preview-width").addEventListener("click", (e) => {
+    const preview = document.getElementById("bubble-preview");
+    const narrow = preview.classList.toggle("narrow");
+    e.target.setAttribute("aria-pressed", String(narrow));
+    e.target.textContent = narrow ? "Wide preview" : "Narrow preview";
+  });
+  if (new URLSearchParams(location.search).get("bubbles") === "1") toggle.click();
+}
+
 async function boot(reset) {
   if (!gate.enabled) {
     document.getElementById("disabled").hidden = false;
     scroller.hidden = true;
     document.querySelector(".composer-wrap").hidden = true;
-    for (const id of ["btn-stream", "btn-500", "btn-reset", "btn-menu"]) {
+    for (const id of ["btn-stream", "btn-500", "btn-reset", "btn-menu", "btn-bubbles"]) {
       document.getElementById(id).hidden = true;
     }
     setStatus(gate.retired
@@ -469,4 +668,5 @@ async function boot(reset) {
     }
   }
 }
+wireBubblePanel();
 void boot(false);

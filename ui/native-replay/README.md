@@ -90,3 +90,25 @@ menu and returns focus); focus is visible and never colour alone;
 arrive in one step; forced-colours mode keeps focus and selection
 visible. Screen reader and 200 percent scaling passes still need a
 recorded Windows sitting, so #42 stays open for that evidence.
+
+## Adjustable bubbles
+
+With the experimental flag on, **Bubbles** opens per-speaker styling
+(#48): you, this assistant, other assistants, system rows, and tool
+rows each have their own slot. Presets (true black minimal, pill,
+squared, no-bubble plain text) apply to all slots at once; fine
+controls then adjust colour, text colour, corner radius, width,
+alignment, density, border, glow, name, and avatar per speaker, with a
+live sample preview that can switch between wide and narrow.
+
+The contrast guard checks every slot against WCAG AA (4.5 to 1). If a
+combination is hard to read, the panel says so in plain language,
+offers a one-click text fix, and pauses theme export until every
+speaker is readable, so unreadable bubbles are never produced
+silently. Styles are saved per profile on this device
+(`?profile=name` selects the slot until the profile system supplies a
+real one) and export or import as a small versioned JSON theme file;
+imports are validated field by field and unknown keys are dropped.
+Changing bubbles re-measures turn heights while keeping the selected
+turn anchored, and reduced-motion settings are respected.
+
