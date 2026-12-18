@@ -53,6 +53,29 @@ Profiles:
   profile. The old build ignores `profiles.json` and `profiles\`; if a
   different profile was active, it starts on the default profile's data.
 
+Command palette:
+
+- `Ctrl+K` inside the window opens a centered command palette
+  listing profiles, shell actions and settings toggles, grouped
+  and fuzzy searched. Arrow keys, Enter and Esc work, mouse and
+  touch targets are at least 44 pixels, reduced motion is
+  honoured, and the palette is announced as a dialog. Profile
+  rows switch through the same path as the tray menu, including
+  the restart confirmation; settings rows toggle through the tray
+  menu handler, so the check marks agree afterwards.
+- The palette works with compact shell mode on or off and never
+  resizes the page, so the chat does not reflow. It is a shell
+  owned overlay window created on first use and closed with the
+  main window. The search query never leaves the palette page,
+  and the hosted page is not read or injected into.
+- `command_palette_enabled` in the config file is the kill
+  switch, on by default. While it is off no palette window is
+  created and `Ctrl+K` reaches the page untouched. `Ctrl+K` is an
+  in-window key only, never a global shortcut.
+- Chat search, new side chat and temporary chat are not in the
+  palette yet. They need the native renderer and the chat
+  navigation work; no placeholder rows are shown for them.
+
 Experimental compact shell chrome:
 
 - A new `experimental_compact_shell` config switch, off by default.

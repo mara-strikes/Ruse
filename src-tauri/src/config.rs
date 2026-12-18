@@ -91,6 +91,13 @@ pub struct Config {
     /// the stock shell is unchanged. Set in the config file; turning it
     /// off again from the chrome itself restores the stock shell.
     pub experimental_compact_shell: bool,
+    /// Command palette (issue 78): Ctrl+K inside the window opens
+    /// a centered overlay listing profiles, shell actions and
+    /// settings toggles. On by default, in and out of compact
+    /// shell mode. This is the kill switch: while it is off no
+    /// palette window is created and Ctrl+K reaches the page
+    /// untouched, restoring the stock keyboard exactly.
+    pub command_palette_enabled: bool,
     /// How the left strip behaves while compact shell mode is on:
     /// always expanded, always slim, or slim until hovered, tapped or
     /// reached by keyboard. Persisted across restarts.
@@ -261,6 +268,7 @@ impl Default for Config {
             native_mode_retired: false,
             ram_warning_threshold_mib: 0,
             experimental_compact_shell: false,
+            command_palette_enabled: true,
             compact_left_mode: CompactLeftMode::Hover,
             compact_right_pinned: false,
             compact_right_tab: CompactRightTab::Shell,
@@ -772,6 +780,24 @@ mod tests {
         assert!(loaded.compact_right_pinned);
         assert_eq!(loaded.compact_right_tab, CompactRightTab::Window);
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn command_palette_is_on_by_default_and_round_trips_off() {
+        let path = temp_config_path("command-palette");
+        let _ = fs::remove_file(&path);
+        // A config written before the switch existed loads with
+        // the palette on; only an explicit false turns it off.
+        fs::write(&path, "{\"zoom_factor\": 1.0}").expect("write old config");
+        assert!(load(&path).command_palette_enabled);
+        assert!(Config::default().command_palette_enabled);
+        let config = Config {
+            command_palette_enabled: false,
+            ..Config::default()
+        };
+        save(&path, &config).expect("save config");
+        assert!(!load(&path).command_palette_enabled);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
