@@ -65,12 +65,12 @@ pub struct Config {
     /// check item turns it on and the choice persists across restarts.
     pub always_on_top: bool,
     /// Experimental native replay renderer (#40). Off by default and
-    /// config file only. When on, the synthetic local replay surface in
-    /// `ui/native-replay/` may run; it has no live transport, no sign-in
+    /// config file only. When on, the tray menu gains a Native replay
+    /// entry that opens the synthetic local replay surface in
+    /// `ui/native-replay/`; it has no live transport, no sign-in
     /// and no network access. The shipped shell surface is unchanged
     /// either way, and native mode has not shipped.
     #[serde(default)]
-    #[allow(dead_code)] // read through native_replay_enabled until shell wiring lands
     pub experimental_native_replay: bool,
     /// Native mode retirement switch (#44). One config change disables
     /// native mode everywhere and returns every profile to the WebView
@@ -78,7 +78,6 @@ pub struct Config {
     /// break is an inconvenience and not a trap. Off by default;
     /// turning it on is the deliberate act.
     #[serde(default)]
-    #[allow(dead_code)] // read through native_replay_enabled until shell wiring lands
     pub native_mode_retired: bool,
     /// Memory warning threshold in MiB of private working set for the shell
     /// plus its WebView2 descendants. 0 means off. Off by default because no
@@ -355,7 +354,6 @@ impl Config {
     /// switch (#44) overrides the experimental flag here rather than at
     /// call sites: retired means every profile uses the WebView surface,
     /// with no other config change needed.
-    #[allow(dead_code)] // decision point for the shell surface switch, not yet wired
     pub fn native_replay_enabled(&self) -> bool {
         self.experimental_native_replay && !self.native_mode_retired
     }

@@ -9,7 +9,12 @@
 const OVERSCAN_PX = 900;
 const { MAX_MEASURED_CACHE: MEASURED_CAP, prefixSums: makePrefix,
   windowRange: calcWindow, percentile: pct } = window.replayWindowing;
-const gate = window.nativeReplayGate(location.search);
+/* The shell passes its opt-in as a stored value (flag.js) only
+   after the config gate has allowed this surface; the manual
+   ?experimental=1 link keeps working when the folder is served
+   by hand. A retirement signal still wins over both. */
+const gate = window.nativeReplayGate(
+  location.search, window.__ruseNativeReplayOptIn);
 const bubbles = window.replayBubbles;
 const scroller = document.getElementById("scroller");
 const turnsEl = document.getElementById("turns");
