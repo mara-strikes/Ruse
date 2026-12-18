@@ -396,6 +396,7 @@ pub fn copied_settings(source: &Config) -> Config {
         always_on_top: source.always_on_top,
         ram_warning_threshold_mib: source.ram_warning_threshold_mib,
         experimental_compact_shell: source.experimental_compact_shell,
+        experimental_parallel_windows: source.experimental_parallel_windows,
         compact_left_mode: source.compact_left_mode,
         compact_right_pinned: source.compact_right_pinned,
         compact_right_tab: source.compact_right_tab,
@@ -1266,6 +1267,7 @@ mod tests {
             destroy_enabled: true,
             hidden_threshold_minutes: 45,
             notifications_quiet: true,
+            experimental_parallel_windows: true,
             hud_status_endpoint: Some("http://127.0.0.1:9/status".to_string()),
             dismissed_version: Some("9.9.9".to_string()),
             first_hide_notice_shown: true,
@@ -1281,6 +1283,7 @@ mod tests {
         assert!(copied.destroy_enabled);
         assert_eq!(copied.hidden_threshold_minutes, 45);
         assert!(copied.notifications_quiet);
+        assert!(copied.experimental_parallel_windows);
         // Nothing private, positional, or bookkeeping travels.
         assert_eq!(copied.hud_status_endpoint, None);
         assert_eq!(copied.dismissed_version, None);

@@ -47,10 +47,21 @@ Profiles:
   unsent draft would be lost in the restart. The shell cannot see
   the draft without reading the page, so it warns about the risk
   rather than claiming a draft exists.
-- Switching profiles restarts Ruse. Profiles do not run side by side in
-  separate windows. The active profile is named in words in the tray
-  menu and, with the experimental compact shell on, in its context
-  menu under **Switch account (restarts Ruse)**.
+- Switching profiles restarts Ruse. The active profile is named in
+  words in the tray menu and, with the experimental compact shell
+  on, in its context menu under **Switch account (restarts Ruse)**.
+- Each tray profile row now says whether that profile's window is
+  live, destroyed or not open, and **Profiles**, then **Open in new
+  window** opens a profile in its own window. The memory guard is
+  consulted first and a refusal shows its figures. Parallel
+  windows stay off by default behind
+  `experimental_parallel_windows` in the active profile's config
+  file; while it is off the entry explains the refusal and
+  switching keeps restarting Ruse. With it on, a summon brings
+  forward the most recently used live window.
+- The tray memory line and tooltip now name the figure as the
+  process-tree total and show how many windows are live, instead
+  of attaching the total to the active profile alone.
 - The default profile keeps the existing data folders exactly, so an
   upgraded install keeps its sign-in, settings, and window state with
   nothing moved or copied. Other profiles live under `profiles\<id>\`,

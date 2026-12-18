@@ -91,6 +91,17 @@ pub struct Config {
     /// the stock shell is unchanged. Set in the config file; turning it
     /// off again from the chrome itself restores the stock shell.
     pub experimental_compact_shell: bool,
+    /// Experimental parallel profile windows (issue #7, gate 4).
+    /// Off by default and config file only, read from the active
+    /// profile's config. While it is off the tray "Open in new
+    /// window" entry explains the refusal and profile switching
+    /// keeps restarting Ruse exactly as before. Turning it on
+    /// allows a second live window only after the memory guard
+    /// admits it; the two-window Windows check (gate 5 in
+    /// `docs/multi-window.md`) is still owed, so this stays an
+    /// opt-in experiment, not a shipped default.
+    #[serde(default)]
+    pub experimental_parallel_windows: bool,
     /// Command palette (issue 78): Ctrl+K inside the window opens
     /// a centered overlay listing profiles, shell actions and
     /// settings toggles. On by default, in and out of compact
@@ -268,6 +279,7 @@ impl Default for Config {
             native_mode_retired: false,
             ram_warning_threshold_mib: 0,
             experimental_compact_shell: false,
+            experimental_parallel_windows: false,
             command_palette_enabled: true,
             compact_left_mode: CompactLeftMode::Hover,
             compact_right_pinned: false,
@@ -477,6 +489,7 @@ mod tests {
         assert!(config.download_complete_dialog);
         assert_eq!(config.zoom_factor, 1.0);
         assert!(!config.always_on_top);
+        assert!(!config.experimental_parallel_windows);
         assert!(!config.experimental_native_replay);
         assert!(!config.native_replay_enabled());
         assert_eq!(config.window.width, 1400);
@@ -780,6 +793,25 @@ mod tests {
         assert!(loaded.compact_right_pinned);
         assert_eq!(loaded.compact_right_tab, CompactRightTab::Window);
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn parallel_windows_are_off_by_default_and_round_trip() {
+        let path = temp_config_path("parallel-windows");
+        let _ = fs::remove_file(&path);
+        // A config written before the switch existed loads with
+        // parallel windows off, so upgrading never opens a second
+        // live window on its own (issue #7, gate 4).
+        fs::write(&path, "{\"zoom_factor\": 1.0}").expect("write old config");
+        assert!(!load(&path).experimental_parallel_windows);
+        assert!(!Config::default().experimental_parallel_windows);
+        let config = Config {
+            experimental_parallel_windows: true,
+            ..Config::default()
+        };
+        save(&path, &config).expect("save config");
+        assert!(load(&path).experimental_parallel_windows);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

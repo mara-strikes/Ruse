@@ -7,7 +7,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::state::AppCore;
+use crate::state::{AppCore, Phase};
 use crate::{dialogs, hud, profiles, ram, report, shell_chrome, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
@@ -31,9 +31,64 @@ pub struct TrayHandles {
     pub status: Mutex<MenuItem<Wry>>,
     /// One entry per zoom step, in menu order: the factor and its check item.
     pub zoom: Mutex<Vec<(f64, CheckMenuItem<Wry>)>>,
-    /// One entry per profile, in menu order: id, display name, and the check
-    /// item whose label gains the disk usage once it has been measured.
-    pub profiles: Mutex<Vec<(String, String, CheckMenuItem<Wry>)>>,
+    /// One entry per profile, in menu order. The label is composed
+    /// from the switcher label, the window state and the disk
+    /// usage once it has been measured, so a state change never
+    /// drops a measured size and a size never hides the state.
+    pub profiles: Mutex<Vec<ProfileTrayItem>>,
+}
+
+/// One profile row in the tray Profiles submenu (issue #7,
+/// gate 4).
+pub struct ProfileTrayItem {
+    pub id: String,
+    pub switcher_label: String,
+    pub disk_bytes: Option<u64>,
+    pub item: CheckMenuItem<Wry>,
+}
+
+/// What the tray row says about one profile's window. A profile
+/// with no window slot is not open; a destroyed slot holds no
+/// WebView; every other phase is a live window, hidden and
+/// minimized included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileWindowState {
+    Live,
+    Destroyed,
+    NotOpen,
+}
+
+impl ProfileWindowState {
+    pub fn from_phase(phase: Option<Phase>) -> Self {
+        match phase {
+            None => ProfileWindowState::NotOpen,
+            Some(Phase::Destroyed) => ProfileWindowState::Destroyed,
+            Some(_) => ProfileWindowState::Live,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            ProfileWindowState::Live => "live",
+            ProfileWindowState::Destroyed => "destroyed",
+            ProfileWindowState::NotOpen => "not open",
+        }
+    }
+}
+
+/// One tray profile row: the switcher label, the window state,
+/// and the disk usage once measured. Pure, so the row text is
+/// tested without a tray.
+pub fn profile_row_label(
+    switcher_label: &str,
+    state: ProfileWindowState,
+    disk_bytes: Option<u64>,
+) -> String {
+    let mut label = format!("{switcher_label} - {}", state.word());
+    if let Some(bytes) = disk_bytes {
+        label.push_str(&format!(" - {}", profiles::human_size(bytes)));
+    }
+    label
 }
 
 /// Builds the whole tray menu and the handles that go with it. Profile
@@ -168,11 +223,14 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
     }
     let zoom_menu = zoom_menu.build()?;
 
-    let registry = app.state::<AppCore>().registry_snapshot();
-    let mut profile_items: Vec<(String, String, CheckMenuItem<Wry>)> = Vec::new();
+    let core = app.state::<AppCore>();
+    let registry = core.registry_snapshot();
+    let mut profile_items: Vec<ProfileTrayItem> = Vec::new();
     let mut profiles_menu = SubmenuBuilder::new(app, "Profiles");
     for (index, profile) in registry.profiles.iter().enumerate() {
-        let label = profiles::switcher_label(profile, &registry.active_id, index + 1);
+        let switcher_label = profiles::switcher_label(profile, &registry.active_id, index + 1);
+        let state = ProfileWindowState::from_phase(core.phase_for_profile(&profile.id));
+        let label = profile_row_label(&switcher_label, state, None);
         let item = CheckMenuItem::with_id(
             app,
             format!("profile-switch:{}", profile.id),
@@ -182,8 +240,32 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
             None::<&str>,
         )?;
         profiles_menu = profiles_menu.item(&item);
-        profile_items.push((profile.id.clone(), label, item));
+        profile_items.push(ProfileTrayItem {
+            id: profile.id.clone(),
+            switcher_label,
+            disk_bytes: None,
+            item,
+        });
     }
+    // Opening a profile in its own window (issue #7, gate 4).
+    // The entry is always present so the refusal can explain
+    // itself: the memory guard is consulted first, then the
+    // experimental parallel windows switch. Picking a profile
+    // whose window is already live focuses that window instead.
+    let mut open_items: Vec<MenuItem<Wry>> = Vec::new();
+    let mut open_menu = SubmenuBuilder::new(app, "Open in new window");
+    for profile in &registry.profiles {
+        let item = MenuItem::with_id(
+            app,
+            format!("profile-open-new:{}", profile.id),
+            &profile.name,
+            true,
+            None::<&str>,
+        )?;
+        open_menu = open_menu.item(&item);
+        open_items.push(item);
+    }
+    let open_menu = open_menu.build()?;
     let profiles_separator = PredefinedMenuItem::separator(app)?;
     let profile_new = MenuItem::with_id(
         app,
@@ -282,6 +364,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
     )?;
     let profiles_menu = profiles_menu
         .item(&profiles_separator)
+        .item(&open_menu)
         .item(&profile_new)
         .item(&rename_menu)
         .item(&delete_menu)
@@ -359,9 +442,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                     button_state: MouseButtonState::Up,
                     ..
                 } => {
-                    // Opening the menu refreshes the memory line. The read
-                    // runs on a worker thread so the menu is not blocked,
+                    // Opening the menu refreshes the memory line and
+                    // the per-profile window states. The read runs
+                    // on a worker thread so the menu is not blocked,
                     // and the fresh number lands when the read finishes.
+                    sync_profile_states(tray.app_handle());
                     ram::refresh(tray.app_handle());
                     hud::refresh(tray.app_handle());
                 }
@@ -459,21 +544,76 @@ fn refresh_profile_sizes(app: &AppHandle) {
             .iter()
             .map(|p| (p.id.clone(), profiles::disk_usage(&root, &p.id)))
             .collect();
+        // States are read before the tray lock, so the row label
+        // composed below carries the state as it is now, not as
+        // it was when the menu was built.
+        let states: Vec<(String, ProfileWindowState)> = registry
+            .profiles
+            .iter()
+            .map(|p| {
+                (
+                    p.id.clone(),
+                    ProfileWindowState::from_phase(core.phase_for_profile(&p.id)),
+                )
+            })
+            .collect();
         let Some(handles) = app.try_state::<TrayHandles>() else {
             return;
         };
-        let Ok(items) = handles.profiles.lock() else {
+        let Ok(mut items) = handles.profiles.lock() else {
             return;
         };
-        for (id, name, item) in items.iter() {
-            if let Some((_, Some(bytes))) = sizes.iter().find(|(size_id, _)| size_id == id) {
-                let label = format!("{name} \u{2014} {}", profiles::human_size(*bytes));
-                if let Err(error) = item.set_text(label) {
-                    log::warn!("could not set a profile size label: {error}");
-                }
+        for row in items.iter_mut() {
+            if let Some((_, Some(bytes))) = sizes.iter().find(|(size_id, _)| size_id == &row.id) {
+                row.disk_bytes = Some(*bytes);
+            }
+            let state = states
+                .iter()
+                .find(|(state_id, _)| state_id == &row.id)
+                .map(|(_, state)| *state)
+                .unwrap_or(ProfileWindowState::NotOpen);
+            let label = profile_row_label(&row.switcher_label, state, row.disk_bytes);
+            if let Err(error) = row.item.set_text(label) {
+                log::warn!("could not set a profile size label: {error}");
             }
         }
     });
+}
+
+/// Puts the live, destroyed and not open words on the tray
+/// profile rows back on what is actually true (issue #7,
+/// gate 4). Called when the menu opens and whenever a window is
+/// created or destroyed; measured disk sizes are kept.
+pub fn sync_profile_states(app: &AppHandle) {
+    let core = app.state::<AppCore>();
+    let registry = core.registry_snapshot();
+    let states: Vec<(String, ProfileWindowState)> = registry
+        .profiles
+        .iter()
+        .map(|profile| {
+            (
+                profile.id.clone(),
+                ProfileWindowState::from_phase(core.phase_for_profile(&profile.id)),
+            )
+        })
+        .collect();
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    let Ok(items) = handles.profiles.lock() else {
+        return;
+    };
+    for row in items.iter() {
+        let state = states
+            .iter()
+            .find(|(state_id, _)| state_id == &row.id)
+            .map(|(_, state)| *state)
+            .unwrap_or(ProfileWindowState::NotOpen);
+        let label = profile_row_label(&row.switcher_label, state, row.disk_bytes);
+        if let Err(error) = row.item.set_text(label) {
+            log::warn!("could not set a profile state label: {error}");
+        }
+    }
 }
 
 fn profile_name(app: &AppHandle, id: &str) -> Option<String> {
@@ -578,6 +718,137 @@ pub fn switch_to_position(app: &AppHandle, position: usize) {
     }
 }
 
+/// What picking a profile in "Open in new window" does
+/// (issue #7, gate 4).
+#[derive(Debug, PartialEq, Eq)]
+pub enum NewWindowDecision {
+    /// Admission and the experimental switch both allow it:
+    /// register the slot if needed and build the window.
+    Open,
+    /// The profile already has a live window: focus it instead
+    /// of building a second one on the same data directory.
+    FocusExisting,
+    /// Do not open, and tell the user why, with the figures.
+    Refuse(String),
+}
+
+/// The new-window decision, pure so the refusal text is tested
+/// without a tray. The memory guard is consulted first: a
+/// memory refusal is reported with its figures even while the
+/// experimental switch is off, so the numbers can be judged
+/// before anyone opts in. Only an admitted window reaches the
+/// switch, and the switch-off refusal names the config key and
+/// the gate 5 Windows check that is still owed.
+pub fn new_window_decision(
+    profile_name: &str,
+    admission: ram::Admission,
+    parallel_windows_enabled: bool,
+) -> NewWindowDecision {
+    match admission {
+        ram::Admission::AlreadyOpen => NewWindowDecision::FocusExisting,
+        ram::Admission::RefuseUnmeasured => NewWindowDecision::Refuse(format!(
+            "Ruse has no memory measurement yet, so a window for \
+             \"{profile_name}\" cannot be priced against the memory guard. \
+             Wait for the Memory line in the tray menu to show a figure, then try again."
+        )),
+        ram::Admission::RefuseMemory {
+            projected_mib,
+            threshold_mib,
+        } => NewWindowDecision::Refuse(format!(
+            "Opening a window for \"{profile_name}\" is projected to take Ruse \
+             to about {projected_mib} MiB of private working set, above the \
+             {threshold_mib} MiB threshold set by ram_warning_threshold_mib in \
+             the config file. One more live window is estimated at {} MiB. \
+             Raise the threshold, or destroy a live window first.",
+            ram::PER_WINDOW_ESTIMATE_MIB
+        )),
+        ram::Admission::Allow if !parallel_windows_enabled => {
+            NewWindowDecision::Refuse(format!(
+                "Parallel profile windows are off, so \"{profile_name}\" was not \
+                 opened in a new window. Set experimental_parallel_windows to \
+                 true in the active profile's config file to try it. It stays \
+                 experimental until the gate 5 Windows check in \
+                 docs/multi-window.md passes with two profiles live at once. \
+                 Switching profiles still restarts Ruse."
+            ))
+        }
+        ram::Admission::Allow => NewWindowDecision::Open,
+    }
+}
+
+/// Opens one profile in its own window from the tray (issue #7,
+/// gate 4). Admission first, then the experimental switch; a
+/// refusal explains itself in a dialog and opens nothing. When
+/// both allow it, a destroyed slot is recreated through the
+/// summon path and a profile with no slot is registered with
+/// its own paths and config before the window is built from
+/// that slot, so the new window can never land on another
+/// profile's data directory. No window is reported live before
+/// it is built: a failed build leaves the row destroyed.
+pub fn open_profile_in_new_window(app: &AppHandle, id: &str) {
+    let core = app.state::<AppCore>();
+    let Some(name) = profile_name(app, id) else {
+        log::warn!("open in new window for unknown profile {id} refused");
+        return;
+    };
+    let admission = core.window_admission(id);
+    let parallel_windows_enabled = core.config_snapshot().experimental_parallel_windows;
+    match new_window_decision(&name, admission, parallel_windows_enabled) {
+        NewWindowDecision::FocusExisting => {
+            if let Some(label) = core.label_for_profile_id(id) {
+                log::info!("profile {id} already has a live window, focusing it");
+                windowing::summon_for(app, &label);
+            }
+        }
+        NewWindowDecision::Refuse(message) => {
+            log::info!("open in new window for profile {id} refused: {message}");
+            thread::spawn(move || dialogs::tell("Ruse profiles", &message));
+        }
+        NewWindowDecision::Open => {
+            if let Some(label) = core.label_for_profile_id(id) {
+                // A destroyed slot: recreate its window. A live
+                // slot never reaches here, admission focuses it.
+                log::info!("recreating the destroyed window for profile {id}");
+                windowing::summon_for(app, &label);
+                sync_profile_states(app);
+                return;
+            }
+            let paths = profiles::resolve_paths(&core.paths.root, id);
+            if let Some(parent) = paths.config_file.parent() {
+                if let Err(error) = std::fs::create_dir_all(parent) {
+                    log::warn!("could not create the profile folder: {error}");
+                    let message = format!("The window for \"{name}\" could not be opened: {error}");
+                    thread::spawn(move || dialogs::tell("Ruse profiles", &message));
+                    return;
+                }
+            }
+            let config = crate::config::load(&paths.config_file);
+            let label = match core.register_secondary_slot(id, paths, config) {
+                Ok(label) => label,
+                Err(error) => {
+                    log::warn!("could not register a window slot for profile {id}: {error}");
+                    let message = format!("The window for \"{name}\" could not be opened: {error}");
+                    thread::spawn(move || dialogs::tell("Ruse profiles", &message));
+                    return;
+                }
+            };
+            match windowing::create_window_for(app, &label) {
+                Ok(()) => {
+                    log::info!("opened profile {id} in a new window ({label})");
+                    sync_profile_states(app);
+                }
+                Err(error) => {
+                    log::warn!("could not create the window for profile {id}: {error}");
+                    core.set_phase_for(&label, Phase::Destroyed);
+                    sync_profile_states(app);
+                    let message = format!("The window for \"{name}\" could not be opened: {error}");
+                    thread::spawn(move || dialogs::tell("Ruse profiles", &message));
+                }
+            }
+        }
+    }
+}
+
 pub fn new_profile_flow(app: AppHandle) {
     thread::spawn(move || {
         let Some(entered) = dialogs::ask_text("New profile", "Profile name:", "") else {
@@ -663,6 +934,26 @@ pub(crate) fn delete_profile_flow(app: AppHandle, id: String) {
             return;
         }
         let core = app.state::<AppCore>();
+        // A profile with a live window owns its data directory
+        // right now; deleting under it would strand the window
+        // (issue #7, gate 4). A destroyed slot is unregistered
+        // first, so no stale row or summon target survives.
+        match core.phase_for_profile(&id) {
+            Some(Phase::Destroyed) => {
+                core.unregister_destroyed_slot(&id);
+            }
+            Some(_) => {
+                dialogs::tell(
+                    "Ruse profiles",
+                    &format!(
+                        "\"{name}\" has a live window, so it was not deleted. \
+                         Destroy its window or quit Ruse first."
+                    ),
+                );
+                return;
+            }
+            None => {}
+        }
         let deleted = {
             let mut registry = core.registry.lock().expect("registry lock");
             profiles::delete(&core.paths.root, &mut registry, &id)
@@ -807,10 +1098,8 @@ pub fn set_memory_line(app: &AppHandle, bytes: Option<u64>) {
     let Ok(item) = handles.memory.lock() else {
         return;
     };
-    let text = match bytes {
-        Some(bytes) => format!("Memory: {} private working set", ram::format_mib(bytes)),
-        None => "Memory: not measured yet".to_string(),
-    };
+    let live_windows = app.state::<AppCore>().live_window_count();
+    let text = memory_line_text(bytes, live_windows);
     if let Err(error) = item.set_text(text) {
         log::warn!("could not update the tray memory line: {error}");
     }
@@ -824,18 +1113,42 @@ pub fn set_memory_line(app: &AppHandle, bytes: Option<u64>) {
     set_tooltip(app, &profile_tooltip(app, bytes));
 }
 
-/// The tray tooltip: the active profile, plus the measured memory
-/// when there is a current number. Windows truncates long tooltips,
-/// so the profile name is shortened to keep the whole line honest
+/// The tray memory line. The figure is the private working set
+/// of the whole process tree, shell plus every live window's
+/// WebView2 descendants, so it is named as a total beside the
+/// live window count and never presented as one profile's
+/// memory (issue #7, gate 4; issue #26). A failed read clears
+/// the number; the live count is still true and still shown.
+pub fn memory_line_text(bytes: Option<u64>, live_windows: usize) -> String {
+    match bytes {
+        Some(bytes) => format!(
+            "Memory: {} total private working set, {live_windows} live window(s)",
+            ram::format_mib(bytes)
+        ),
+        None => format!("Memory: not measured yet, {live_windows} live window(s)"),
+    }
+}
+
+/// The tray tooltip: the active profile, the measured
+/// process-tree memory total when there is a current number,
+/// and how many windows are live. The total covers every live
+/// window, so it is labelled total rather than attached to the
+/// named profile. Windows truncates long tooltips, so the
+/// profile name is shortened to keep the whole line honest
 /// instead of letting the memory fall off the end.
-pub fn tooltip_text(profile_name: &str, position: Option<usize>, memory: Option<u64>) -> String {
+pub fn tooltip_text(
+    profile_name: &str,
+    position: Option<usize>,
+    memory: Option<u64>,
+    live_windows: usize,
+) -> String {
     let shortcut = match position {
         Some(position) if (1..=9).contains(&position) => format!(" (Ctrl+Shift+{position})"),
         _ => String::new(),
     };
     let suffix = match memory {
-        Some(bytes) => format!(" - {}", ram::format_mib(bytes)),
-        None => String::new(),
+        Some(bytes) => format!(" - {} total, {live_windows} live", ram::format_mib(bytes)),
+        None => format!(" - {live_windows} live"),
     };
     let budget = 110usize.saturating_sub("Ruse - ".len() + shortcut.len() + suffix.len());
     let name: String = profile_name.chars().take(budget).collect();
@@ -852,7 +1165,8 @@ fn profile_tooltip(app: &AppHandle, memory: Option<u64>) -> String {
         .iter()
         .position(|profile| profile.id == registry.active_id)
         .map(|index| index + 1);
-    tooltip_text(name, position, memory)
+    let live_windows = app.state::<AppCore>().live_window_count();
+    tooltip_text(name, position, memory, live_windows)
 }
 
 /// Sets the tray tooltip. A missing tray or a refused call is logged, never
@@ -886,6 +1200,10 @@ pub fn restore_tooltip_after(app: &AppHandle, delay: Duration) {
 pub(crate) fn on_menu(app: &AppHandle, id: &str) {
     if let Some(profile_id) = id.strip_prefix("profile-switch:") {
         switch_profile(app, profile_id);
+        return;
+    }
+    if let Some(profile_id) = id.strip_prefix("profile-open-new:") {
+        open_profile_in_new_window(app, profile_id);
         return;
     }
     if let Some(profile_id) = id.strip_prefix("profile-rename:") {
@@ -1102,22 +1420,132 @@ mod tests {
     }
 
     #[test]
-    fn tooltip_names_the_profile_and_only_measured_memory() {
-        assert_eq!(tooltip_text("Work", None, None), "Ruse - Work");
+    fn tooltip_names_the_profile_the_total_and_the_live_count() {
+        // No measurement yet: no number is invented, and the
+        // live count is still shown.
+        assert_eq!(tooltip_text("Work", None, None, 1), "Ruse - Work - 1 live");
         assert_eq!(
-            tooltip_text("Work", Some(2), None),
-            "Ruse - Work (Ctrl+Shift+2)"
+            tooltip_text("Work", Some(2), None, 1),
+            "Ruse - Work (Ctrl+Shift+2) - 1 live"
+        );
+        // The figure is the process-tree total across every live
+        // window, and it says so beside the live count.
+        assert_eq!(
+            tooltip_text("Work", Some(2), Some(1_200 * 1_048_576), 2),
+            "Ruse - Work (Ctrl+Shift+2) - 1200 MiB total, 2 live"
         );
         assert_eq!(
-            tooltip_text("Work", Some(2), Some(600 * 1_048_576)),
-            "Ruse - Work (Ctrl+Shift+2) - 600 MiB"
+            tooltip_text("Work", None, Some(600 * 1_048_576), 0),
+            "Ruse - Work - 600 MiB total, 0 live"
         );
         // Past position 9 there is no shortcut to advertise.
-        assert_eq!(tooltip_text("Work", Some(10), None), "Ruse - Work");
+        assert_eq!(tooltip_text("Work", Some(10), None, 1), "Ruse - Work - 1 live");
         let long = "x".repeat(300);
-        let text = tooltip_text(&long, Some(1), Some(600 * 1_048_576));
+        let text = tooltip_text(&long, Some(1), Some(600 * 1_048_576), 2);
         assert!(text.len() <= 110, "{}", text.len());
-        assert!(text.ends_with("600 MiB"));
+        assert!(text.ends_with("600 MiB total, 2 live"));
+    }
+
+    #[test]
+    fn the_memory_line_names_the_total_and_the_live_count() {
+        assert_eq!(
+            memory_line_text(Some(1_200 * 1_048_576), 2),
+            "Memory: 1200 MiB total private working set, 2 live window(s)"
+        );
+        assert_eq!(
+            memory_line_text(None, 0),
+            "Memory: not measured yet, 0 live window(s)"
+        );
+    }
+
+    #[test]
+    fn profile_rows_name_the_window_state() {
+        assert_eq!(
+            ProfileWindowState::from_phase(None),
+            ProfileWindowState::NotOpen
+        );
+        assert_eq!(
+            ProfileWindowState::from_phase(Some(Phase::Destroyed)),
+            ProfileWindowState::Destroyed
+        );
+        for phase in [
+            Phase::Visible,
+            Phase::Minimized,
+            Phase::HiddenSuspended,
+            Phase::Destroying,
+        ] {
+            assert_eq!(
+                ProfileWindowState::from_phase(Some(phase)),
+                ProfileWindowState::Live,
+                "{phase:?} holds a WebView"
+            );
+        }
+        assert_eq!(
+            profile_row_label("1. Work (active) (Ctrl+Shift+1)", ProfileWindowState::Live, None),
+            "1. Work (active) (Ctrl+Shift+1) - live"
+        );
+        assert_eq!(
+            profile_row_label("2. Home (Ctrl+Shift+2)", ProfileWindowState::NotOpen, None),
+            "2. Home (Ctrl+Shift+2) - not open"
+        );
+        assert_eq!(
+            profile_row_label(
+                "2. Home (Ctrl+Shift+2)",
+                ProfileWindowState::Destroyed,
+                Some(2 * 1_048_576)
+            ),
+            "2. Home (Ctrl+Shift+2) - destroyed - 2.0 MiB"
+        );
+    }
+
+    #[test]
+    fn a_new_window_is_admitted_before_the_switch_is_consulted() {
+        use ram::Admission;
+        // Already live: focus it, whatever the switch says.
+        assert_eq!(
+            new_window_decision("Work", Admission::AlreadyOpen, false),
+            NewWindowDecision::FocusExisting
+        );
+        // A memory refusal carries its figures even with the
+        // switch off, because admission is consulted first.
+        let NewWindowDecision::Refuse(message) = new_window_decision(
+            "Work",
+            Admission::RefuseMemory {
+                projected_mib: 1_501,
+                threshold_mib: 1_500,
+            },
+            false,
+        ) else {
+            panic!("a memory refusal must refuse");
+        };
+        assert!(message.contains("1501 MiB"), "{message}");
+        assert!(message.contains("1500 MiB"), "{message}");
+        assert!(message.contains("600 MiB"), "{message}");
+        assert!(message.contains("ram_warning_threshold_mib"), "{message}");
+        // No measurement yet: refused rather than priced on a guess.
+        let NewWindowDecision::Refuse(message) =
+            new_window_decision("Work", Admission::RefuseUnmeasured, true)
+        else {
+            panic!("an unmeasured guard must refuse");
+        };
+        assert!(message.contains("no memory measurement yet"), "{message}");
+    }
+
+    #[test]
+    fn the_switch_off_refusal_names_the_key_and_gate_5() {
+        let NewWindowDecision::Refuse(message) =
+            new_window_decision("Work", ram::Admission::Allow, false)
+        else {
+            panic!("the switch off must refuse an admitted window");
+        };
+        assert!(message.contains("experimental_parallel_windows"), "{message}");
+        assert!(message.contains("gate 5"), "{message}");
+        assert!(message.contains("still restarts Ruse"), "{message}");
+        // Admission plus the switch on is the only way in.
+        assert_eq!(
+            new_window_decision("Work", ram::Admission::Allow, true),
+            NewWindowDecision::Open
+        );
     }
 
     #[test]

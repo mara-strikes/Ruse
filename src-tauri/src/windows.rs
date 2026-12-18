@@ -20,8 +20,13 @@
 //! routing) act on the window they were invoked for. Since gate 3
 //! the lifecycle is per slot too: the threshold watch iterates the
 //! live slots, and each slot carries its own download-hold log flag
-//! and rebuild focus flag. The tray and the single-instance summon
-//! rule remain primary-addressed until gate 4.
+//! and rebuild focus flag. Since gate 4 each slot also carries a
+//! most-recently-used sequence, so a summon brings forward the
+//! live window the user used last and falls back to the primary
+//! window when no live window has been used, and the tray can
+//! register a secondary slot behind the experimental parallel
+//! windows switch. Only the primary slot is created at startup;
+//! a secondary slot exists only after the tray entry opens one.
 
 use std::time::Instant;
 
@@ -112,6 +117,12 @@ pub struct WindowSlot {
     /// reason as `threshold_hold_logged`: a summon of one window
     /// must not clear another window's pending focus choice.
     pub rebuild_without_focus: bool,
+    /// Most-recently-used order for the summon rule (issue #7,
+    /// gate 4). Zero means this window has never been focused or
+    /// summoned in this run; higher is more recent. The sequence
+    /// is handed out by the registry, so two slots never share a
+    /// value once both have been used.
+    pub last_used_seq: u64,
 }
 
 impl WindowSlot {
@@ -139,6 +150,7 @@ impl WindowSlot {
             settle_worker: false,
             threshold_hold_logged: false,
             rebuild_without_focus: false,
+            last_used_seq: 0,
         }
     }
 
@@ -176,14 +188,22 @@ impl std::fmt::Display for RegisterError {
 pub struct WindowRegistry {
     slots: Vec<WindowSlot>,
     primary_profile_id: String,
+    /// Next most-recently-used sequence to hand out. Starts after
+    /// the primary slot's opening value.
+    next_use_seq: u64,
 }
 
 impl WindowRegistry {
-    pub fn new(primary: WindowSlot) -> Self {
+    pub fn new(mut primary: WindowSlot) -> Self {
         let primary_profile_id = primary.profile_id.clone();
+        // The primary window is the opening most-recently-used
+        // window, so a summon before any focus event still means
+        // the window the user started with.
+        primary.last_used_seq = 1;
         Self {
             slots: vec![primary],
             primary_profile_id,
+            next_use_seq: 2,
         }
     }
 
@@ -221,11 +241,9 @@ impl WindowRegistry {
     /// Registers a secondary window slot. Refuses a profile that
     /// already has a slot and a label that is already taken, so two
     /// windows can never share a data directory or an address.
-    ///
-    /// Staged for issue #7: the first production caller is the tray
-    /// new-window entry, which lands with per-window tray and hotkey
-    /// routing. Until then this is exercised by tests only.
-    #[allow(dead_code)]
+    /// The tray new-window entry is the production caller (issue
+    /// #7, gate 4), behind the memory guard and the experimental
+    /// parallel windows switch.
     pub fn register(&mut self, slot: WindowSlot) -> Result<(), RegisterError> {
         if self.get(&slot.profile_id).is_some() {
             return Err(RegisterError::DuplicateProfile(slot.profile_id));
@@ -246,9 +264,55 @@ impl WindowRegistry {
     }
 
     /// How many windows currently hold a WebView. The memory guard in
-    /// `ram.rs` prices a new window against this count.
+    /// `ram.rs` prices a new window against this count, and the
+    /// tray tooltip reports it beside the process-tree total.
     pub fn live_count(&self) -> usize {
         self.slots.iter().filter(|slot| slot.is_live()).count()
+    }
+
+    /// Records that the window addressed by `label` was focused or
+    /// summoned, making it the most recently used window. An
+    /// unregistered label changes nothing.
+    pub fn note_used(&mut self, label: &str) {
+        let seq = self.next_use_seq;
+        self.next_use_seq = self.next_use_seq.saturating_add(1);
+        if let Some(slot) = self.get_by_label_mut(label) {
+            slot.last_used_seq = seq;
+        }
+    }
+
+    /// The label a summon brings forward (issue #7, gate 4): the
+    /// most recently used live window. A destroyed window is
+    /// skipped even when it was used last, so the summon lands on
+    /// the next live window instead of rebuilding a window the
+    /// user left destroyed while another is still up. When no
+    /// window is live the primary label is the fallback, so a
+    /// summon from the tray or a second launch recreates the
+    /// primary window exactly as the single-window shell did.
+    pub fn summon_target_label(&self) -> String {
+        self.slots
+            .iter()
+            .filter(|slot| slot.is_live())
+            .max_by_key(|slot| slot.last_used_seq)
+            .map(|slot| slot.label.clone())
+            .unwrap_or_else(|| self.primary().label.clone())
+    }
+
+    /// Removes a destroyed secondary slot, for profile deletion.
+    /// A live slot and the primary slot are never removed: a live
+    /// window owns its data directory, and the primary slot is
+    /// registered for the whole run. Returns whether a slot went.
+    pub fn remove_destroyed(&mut self, profile_id: &str) -> bool {
+        if profile_id == self.primary_profile_id {
+            return false;
+        }
+        let Some(index) = self.slots.iter().position(|slot| {
+            slot.profile_id == profile_id && slot.phase == Phase::Destroyed
+        }) else {
+            return false;
+        };
+        self.slots.remove(index);
+        true
     }
 }
 
@@ -349,6 +413,51 @@ mod tests {
         // The destroyed slot holds no WebView, so the memory guard
         // only prices the primary window.
         assert_eq!(registry.live_count(), 1);
+    }
+
+    #[test]
+    fn a_summon_brings_forward_the_most_recently_used_live_window() {
+        let mut registry = WindowRegistry::new(slot("default", true));
+        registry.register(slot("work", false)).expect("registers");
+        // Nothing focused yet: the primary window is the opening
+        // most recently used window.
+        assert_eq!(registry.summon_target_label(), "main");
+        registry.note_used("profile-work");
+        assert_eq!(registry.summon_target_label(), "profile-work");
+        registry.note_used("main");
+        assert_eq!(registry.summon_target_label(), "main");
+        // An unregistered label changes nothing.
+        registry.note_used("shell-chrome-left");
+        assert_eq!(registry.summon_target_label(), "main");
+    }
+
+    #[test]
+    fn a_destroyed_most_recent_window_falls_back_to_the_next_live_one() {
+        let mut registry = WindowRegistry::new(slot("default", true));
+        registry.register(slot("work", false)).expect("registers");
+        registry.note_used("profile-work");
+        registry.get_mut("work").expect("work slot").phase = Phase::Destroyed;
+        assert_eq!(
+            registry.summon_target_label(),
+            "main",
+            "a destroyed window must not be rebuilt while another is live"
+        );
+        // With nothing live, the primary window is recreated.
+        registry.get_mut("default").expect("primary slot").phase = Phase::Destroyed;
+        assert_eq!(registry.summon_target_label(), "main");
+        assert_eq!(registry.live_count(), 0);
+    }
+
+    #[test]
+    fn only_a_destroyed_secondary_slot_can_be_removed() {
+        let mut registry = WindowRegistry::new(slot("default", true));
+        registry.register(slot("work", false)).expect("registers");
+        assert!(!registry.remove_destroyed("work"), "a live slot stays");
+        assert!(!registry.remove_destroyed("default"), "the primary stays");
+        registry.get_mut("work").expect("work slot").phase = Phase::Destroyed;
+        assert!(registry.remove_destroyed("work"));
+        assert!(registry.get("work").is_none());
+        assert!(!registry.remove_destroyed("work"), "already gone");
     }
 
     #[test]
