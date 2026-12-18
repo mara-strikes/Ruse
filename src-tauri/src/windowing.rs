@@ -151,6 +151,17 @@ fn sync_autostart(app: &AppHandle, config: &Config) {
     }
 }
 
+/// Applies the always-on-top choice to the live window, if one exists.
+/// Recreated windows pick the persisted value up in the builder, so this
+/// only covers the immediate toggle. Focus is not touched.
+pub fn apply_always_on_top(app: &AppHandle, wanted: bool) {
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        if let Err(error) = window.set_always_on_top(wanted) {
+            log::warn!("could not set always on top to {wanted}: {error}");
+        }
+    }
+}
+
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     create_window_in(app, RebuildTarget::Visible)
 }
@@ -207,6 +218,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
             config::MIN_WINDOW_HEIGHT as f64,
         )
         .visible(false)
+        .always_on_top(config.always_on_top)
         .data_directory(data_directory)
         // The page script is also set as the builder's initialization
         // script, so it runs on the very first document rather than only after
