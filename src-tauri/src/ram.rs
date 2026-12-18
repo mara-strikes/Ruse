@@ -37,13 +37,7 @@ fn creation_ticks(handle: HANDLE) -> u64 {
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
-    let read = unsafe { GetProcessTimes(
-        handle,
-        &mut creation,
-        &mut exit,
-        &mut kernel,
-        &mut user,
-    ) };
+    let read = unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
     if read.is_err() {
         return 0;
     }
