@@ -742,13 +742,21 @@
         );
       }
 
-      document.addEventListener("contextmenu", function (event) {
-        event.preventDefault();
-        var profile = profileForEvent(event);
+      // Right-click, long-press and Shift+F10 act on what was
+      // targeted: a rail button opens that account's native
+      // menu, anything else opens the strip menu.
+      function openMenuFor(profile) {
         if (profile) {
           showRailTip(profile);
+          act("rail-menu", profile.id);
+        } else {
+          act(state.side === "left" ? "menu-left" : "menu-right");
         }
-        act(state.side === "left" ? "menu-left" : "menu-right");
+      }
+
+      document.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+        openMenuFor(profileForEvent(event));
       });
 
       document.addEventListener("pointerdown", function (event) {
@@ -758,14 +766,11 @@
         touchStartX = event.clientX;
         var profile = profileForEvent(event);
         pressTimer = window.setTimeout(function () {
-          if (profile) {
-            showRailTip(profile);
-          }
           // The release after a long-press fires a click. Suppress
           // it, or a long-press on an inactive account would open
           // the menu and then switch accounts.
           suppressClickUntil = Date.now() + 700;
-          act(state.side === "left" ? "menu-left" : "menu-right");
+          openMenuFor(profile);
         }, 550);
       });
       ["pointerup", "pointercancel"].forEach(function (name) {
@@ -818,13 +823,9 @@
           (event.shiftKey && event.key === "F10")
         ) {
           event.preventDefault();
-          var focusedProfile = profileForEvent({
-            target: document.activeElement,
-          });
-          if (focusedProfile) {
-            showRailTip(focusedProfile);
-          }
-          act(state.side === "left" ? "menu-left" : "menu-right");
+          openMenuFor(
+            profileForEvent({ target: document.activeElement })
+          );
         } else if (event.key === "ArrowDown" && buttons.length) {
           event.preventDefault();
           buttons[(index + 1 + buttons.length) % buttons.length].focus();
