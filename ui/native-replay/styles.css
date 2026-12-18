@@ -59,7 +59,7 @@ button {
   font: inherit; font-size: 13px;
   color: var(--text); background: var(--raised-2);
   border: 1px solid var(--line); border-radius: 6px;
-  padding: 5px 11px; cursor: pointer; min-height: 32px;
+  padding: 5px 11px; cursor: pointer; min-height: 44px; min-width: 44px;
 }
 button:hover { border-color: #3a3a42; }
 button:active { background: #1f1f24; }
@@ -75,7 +75,7 @@ button:active { background: #1f1f24; }
 .menu[hidden] { display: none; }
 .menu button {
   text-align: left; background: none; border: none;
-  border-radius: 5px; padding: 8px 10px; min-height: 36px;
+  border-radius: 5px; padding: 8px 10px; min-height: 44px;
 }
 .menu button:hover { background: #222228; }
 
@@ -144,10 +144,27 @@ p code {
 #btn-send { min-height: 44px; padding: 0 18px; font-weight: 600; }
 
 /* slim window (the 200x120 floor): keep composer reachable, drop the note */
+#disabled { max-width: 640px; margin: 12vh auto; padding: 0 22px; }
+#disabled a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  color: var(--accent); padding: 0 6px;
+}
+.turn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Reduced motion: no transitions, no animated caret, streaming text
+   simply arrives (app.js also appends it in one step). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  :focus-visible, .turn:focus-visible { outline: 2px solid Highlight; }
+  .turn.selected { box-shadow: inset 3px 0 0 Highlight; }
+}
+
 @media (max-width: 420px) {
   .bar-note { display: none; }
   .bar { padding: 6px 8px; gap: 5px; }
-  button { padding: 4px 7px; font-size: 12px; }
+  button { padding: 4px 7px; font-size: 12px; min-height: 44px; }
   #turns, #spacer-top, #spacer-bottom { padding: 0 12px; }
   .composer-wrap { padding: 7px 8px 8px; }
   #btn-send { padding: 0 11px; }

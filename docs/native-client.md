@@ -493,5 +493,7 @@ branch and one PR.
 - #15 persistent sessions, #7 to #10 profile system, #24 account
   rail: the stage 6 integration surface.
 - #34 compact shell mode: the shell chrome boundary this plan respects.
+- `docs/native-protocol-spec.md`: the research-only protocol
+  specification for stage 3, including its list of unknowns.
 - `TESTING.md` fixed v1 numbers, the baseline every budget is assessed
   against.
