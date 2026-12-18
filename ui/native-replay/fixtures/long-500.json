@@ -1,0 +1,2007 @@
+{
+ "label": "synthetic fixture: 500 turns with code blocks",
+ "seed": 500,
+ "turns": [
+  {
+   "role": "user",
+   "text": "Synthetic turn 1. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 2. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 3. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 4. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 5. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 6. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 7. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 8. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 9. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 10. Invented content for renderer testing.\n\n```rust\nfn synthetic_9() -> u32 { 9 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 11. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 12. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 13. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 14. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 15. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 16. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 17. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 18. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 19. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 20. Invented content for renderer testing.\n\n```rust\nfn synthetic_19() -> u32 { 19 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 21. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 22. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 23. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 24. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 25. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 26. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 27. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 28. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 29. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 30. Invented content for renderer testing.\n\n```rust\nfn synthetic_29() -> u32 { 29 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 31. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 32. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 33. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 34. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 35. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 36. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 37. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 38. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 39. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 40. Invented content for renderer testing.\n\n```rust\nfn synthetic_39() -> u32 { 39 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 41. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 42. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 43. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 44. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 45. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 46. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 47. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 48. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 49. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 50. Invented content for renderer testing.\n\n```rust\nfn synthetic_49() -> u32 { 49 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 51. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 52. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 53. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 54. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 55. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 56. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 57. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 58. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 59. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 60. Invented content for renderer testing.\n\n```rust\nfn synthetic_59() -> u32 { 59 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 61. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 62. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 63. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 64. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 65. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 66. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 67. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 68. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 69. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 70. Invented content for renderer testing.\n\n```rust\nfn synthetic_69() -> u32 { 69 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 71. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 72. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 73. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 74. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 75. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 76. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 77. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 78. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 79. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 80. Invented content for renderer testing.\n\n```rust\nfn synthetic_79() -> u32 { 79 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 81. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 82. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 83. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 84. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 85. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 86. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 87. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 88. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 89. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 90. Invented content for renderer testing.\n\n```rust\nfn synthetic_89() -> u32 { 89 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 91. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 92. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 93. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 94. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 95. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 96. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 97. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 98. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 99. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 100. Invented content for renderer testing.\n\n```rust\nfn synthetic_99() -> u32 { 99 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 101. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 102. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 103. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 104. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 105. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 106. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 107. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 108. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 109. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 110. Invented content for renderer testing.\n\n```rust\nfn synthetic_109() -> u32 { 109 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 111. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 112. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 113. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 114. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 115. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 116. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 117. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 118. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 119. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 120. Invented content for renderer testing.\n\n```rust\nfn synthetic_119() -> u32 { 119 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 121. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 122. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 123. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 124. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 125. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 126. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 127. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 128. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 129. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 130. Invented content for renderer testing.\n\n```rust\nfn synthetic_129() -> u32 { 129 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 131. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 132. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 133. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 134. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 135. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 136. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 137. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 138. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 139. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 140. Invented content for renderer testing.\n\n```rust\nfn synthetic_139() -> u32 { 139 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 141. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 142. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 143. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 144. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 145. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 146. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 147. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 148. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 149. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 150. Invented content for renderer testing.\n\n```rust\nfn synthetic_149() -> u32 { 149 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 151. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 152. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 153. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 154. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 155. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 156. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 157. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 158. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 159. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 160. Invented content for renderer testing.\n\n```rust\nfn synthetic_159() -> u32 { 159 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 161. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 162. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 163. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 164. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 165. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 166. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 167. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 168. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 169. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 170. Invented content for renderer testing.\n\n```rust\nfn synthetic_169() -> u32 { 169 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 171. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 172. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 173. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 174. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 175. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 176. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 177. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 178. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 179. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 180. Invented content for renderer testing.\n\n```rust\nfn synthetic_179() -> u32 { 179 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 181. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 182. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 183. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 184. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 185. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 186. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 187. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 188. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 189. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 190. Invented content for renderer testing.\n\n```rust\nfn synthetic_189() -> u32 { 189 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 191. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 192. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 193. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 194. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 195. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 196. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 197. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 198. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 199. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 200. Invented content for renderer testing.\n\n```rust\nfn synthetic_199() -> u32 { 199 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 201. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 202. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 203. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 204. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 205. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 206. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 207. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 208. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 209. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 210. Invented content for renderer testing.\n\n```rust\nfn synthetic_209() -> u32 { 209 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 211. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 212. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 213. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 214. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 215. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 216. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 217. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 218. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 219. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 220. Invented content for renderer testing.\n\n```rust\nfn synthetic_219() -> u32 { 219 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 221. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 222. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 223. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 224. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 225. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 226. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 227. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 228. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 229. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 230. Invented content for renderer testing.\n\n```rust\nfn synthetic_229() -> u32 { 229 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 231. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 232. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 233. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 234. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 235. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 236. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 237. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 238. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 239. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 240. Invented content for renderer testing.\n\n```rust\nfn synthetic_239() -> u32 { 239 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 241. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 242. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 243. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 244. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 245. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 246. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 247. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 248. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 249. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 250. Invented content for renderer testing.\n\n```rust\nfn synthetic_249() -> u32 { 249 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 251. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 252. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 253. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 254. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 255. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 256. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 257. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 258. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 259. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 260. Invented content for renderer testing.\n\n```rust\nfn synthetic_259() -> u32 { 259 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 261. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 262. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 263. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 264. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 265. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 266. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 267. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 268. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 269. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 270. Invented content for renderer testing.\n\n```rust\nfn synthetic_269() -> u32 { 269 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 271. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 272. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 273. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 274. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 275. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 276. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 277. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 278. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 279. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 280. Invented content for renderer testing.\n\n```rust\nfn synthetic_279() -> u32 { 279 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 281. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 282. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 283. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 284. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 285. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 286. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 287. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 288. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 289. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 290. Invented content for renderer testing.\n\n```rust\nfn synthetic_289() -> u32 { 289 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 291. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 292. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 293. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 294. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 295. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 296. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 297. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 298. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 299. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 300. Invented content for renderer testing.\n\n```rust\nfn synthetic_299() -> u32 { 299 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 301. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 302. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 303. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 304. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 305. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 306. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 307. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 308. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 309. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 310. Invented content for renderer testing.\n\n```rust\nfn synthetic_309() -> u32 { 309 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 311. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 312. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 313. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 314. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 315. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 316. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 317. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 318. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 319. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 320. Invented content for renderer testing.\n\n```rust\nfn synthetic_319() -> u32 { 319 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 321. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 322. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 323. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 324. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 325. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 326. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 327. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 328. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 329. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 330. Invented content for renderer testing.\n\n```rust\nfn synthetic_329() -> u32 { 329 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 331. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 332. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 333. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 334. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 335. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 336. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 337. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 338. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 339. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 340. Invented content for renderer testing.\n\n```rust\nfn synthetic_339() -> u32 { 339 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 341. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 342. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 343. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 344. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 345. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 346. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 347. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 348. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 349. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 350. Invented content for renderer testing.\n\n```rust\nfn synthetic_349() -> u32 { 349 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 351. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 352. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 353. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 354. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 355. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 356. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 357. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 358. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 359. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 360. Invented content for renderer testing.\n\n```rust\nfn synthetic_359() -> u32 { 359 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 361. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 362. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 363. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 364. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 365. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 366. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 367. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 368. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 369. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 370. Invented content for renderer testing.\n\n```rust\nfn synthetic_369() -> u32 { 369 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 371. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 372. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 373. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 374. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 375. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 376. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 377. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 378. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 379. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 380. Invented content for renderer testing.\n\n```rust\nfn synthetic_379() -> u32 { 379 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 381. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 382. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 383. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 384. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 385. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 386. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 387. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 388. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 389. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 390. Invented content for renderer testing.\n\n```rust\nfn synthetic_389() -> u32 { 389 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 391. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 392. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 393. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 394. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 395. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 396. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 397. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 398. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 399. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 400. Invented content for renderer testing.\n\n```rust\nfn synthetic_399() -> u32 { 399 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 401. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 402. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 403. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 404. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 405. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 406. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 407. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 408. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 409. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 410. Invented content for renderer testing.\n\n```rust\nfn synthetic_409() -> u32 { 409 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 411. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 412. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 413. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 414. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 415. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 416. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 417. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 418. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 419. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 420. Invented content for renderer testing.\n\n```rust\nfn synthetic_419() -> u32 { 419 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 421. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 422. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 423. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 424. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 425. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 426. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 427. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 428. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 429. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 430. Invented content for renderer testing.\n\n```rust\nfn synthetic_429() -> u32 { 429 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 431. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 432. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 433. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 434. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 435. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 436. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 437. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 438. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 439. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 440. Invented content for renderer testing.\n\n```rust\nfn synthetic_439() -> u32 { 439 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 441. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 442. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 443. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 444. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 445. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 446. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 447. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 448. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 449. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 450. Invented content for renderer testing.\n\n```rust\nfn synthetic_449() -> u32 { 449 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 451. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 452. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 453. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 454. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 455. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 456. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 457. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 458. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 459. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 460. Invented content for renderer testing.\n\n```rust\nfn synthetic_459() -> u32 { 459 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 461. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 462. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 463. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 464. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 465. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 466. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 467. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 468. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 469. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 470. Invented content for renderer testing.\n\n```rust\nfn synthetic_469() -> u32 { 469 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 471. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 472. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 473. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 474. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 475. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 476. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 477. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 478. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 479. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 480. Invented content for renderer testing.\n\n```rust\nfn synthetic_479() -> u32 { 479 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 481. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 482. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 483. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 484. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 485. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 486. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 487. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 488. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 489. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 490. Invented content for renderer testing.\n\n```rust\nfn synthetic_489() -> u32 { 489 }\n```"
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 491. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 492. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 493. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 494. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 495. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 496. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 497. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 498. Invented content for renderer testing."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 499. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 500. Invented content for renderer testing.\n\n```rust\nfn synthetic_499() -> u32 { 499 }\n```"
+  }
+ ],
+ "streamReply": "Synthetic streamed reply."
+}

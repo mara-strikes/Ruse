@@ -1,0 +1,27 @@
+{
+ "label": "synthetic fixture: reconnect notice",
+ "seed": 4,
+ "turns": [
+  {
+   "role": "user",
+   "text": "Synthetic turn 1. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 2. Invented content for renderer testing."
+  },
+  {
+   "role": "system",
+   "text": "Synthetic reconnect: connection restored, no turns were lost."
+  },
+  {
+   "role": "user",
+   "text": "Synthetic turn 1. Invented content for renderer testing."
+  },
+  {
+   "role": "assistant",
+   "text": "Synthetic turn 2. Invented content for renderer testing."
+  }
+ ],
+ "streamReply": ""
+}
