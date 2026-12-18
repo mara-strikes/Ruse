@@ -1205,13 +1205,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 command_palette::sync(app);
             }
         }
-        WindowEvent::Focused(true) => {
-            if is_primary {
-                // The main window taking focus while the palette is
-                // open means the user clicked the page: dismiss it.
-                command_palette::on_main_focused(app);
-                shell_chrome::sync(app);
-            }
+        WindowEvent::Focused(true) if is_primary => {
+            // The main window taking focus while the palette is
+            // open means the user clicked the page: dismiss it.
+            command_palette::on_main_focused(app);
+            shell_chrome::sync(app);
         }
         _ => {}
     }
