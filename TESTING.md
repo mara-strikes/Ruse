@@ -379,7 +379,11 @@ range.
 
 With `experimental_compact_shell` absent or `false`, start Ruse: no strips
 appear and `Ctrl+Shift+B`, `Ctrl+Shift+I` and `Ctrl+Shift+C` reach the page.
-Set it to `true` in the config file and restart: a slim strip sits at each
+The tray menu also carries a Compact shell (experimental) check item:
+its checkmark matches the config value, turning it on shows the strips
+without a restart, and turning it off there closes both strips and
+restores the standard shell exactly. Set it to `true` in the config
+file and restart: a slim strip sits at each
 window edge, 44 pixels wide, overlaying the page. Hover the left strip: it
 expands after a short delay without the chat reflowing, and collapses when
 the pointer leaves. Back, forward, reload and home work, with back and
@@ -395,7 +399,8 @@ panels, arrows move inside a strip, `Shift+F10` opens its menu and `Esc`
 collapses it and returns focus to the chat. Right-click a strip: the menu
 shows the pin states checked. Turn compact shell off from
 that menu, from the inspector, and with `Ctrl+Shift+C`: both strips close
-at once and the standard shell is back exactly, with no settings lost.
+at once, the tray checkmark clears, and the standard shell is back
+exactly, with no settings lost.
 Hide to the tray, minimize, destroy and summon with the mode on: the strips
 follow the main window and never outlive it. In the left strip, the account
 rail shows one button per profile in its accent colour with initials, in
