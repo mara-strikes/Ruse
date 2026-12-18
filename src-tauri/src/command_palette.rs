@@ -192,7 +192,7 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
     let setting = |name: &str, title: &str, checked: bool, keywords: Vec<&'static str>| {
         let mut entry = PaletteEntry::new(format!("setting:{name}"), "setting", "Settings", title);
         entry.checked = Some(checked);
-        entry.subtitle = Some(if checked { "On" } else { "Off" }.to_string());
+        entry.subtitle = Some((if checked { "On" } else { "Off" }).to_string());
         entry.keywords = keywords;
         entry
     };
