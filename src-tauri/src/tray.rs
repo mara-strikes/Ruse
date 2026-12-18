@@ -415,7 +415,8 @@ pub fn sync_mini(app: &AppHandle, active: bool) {
     let Some(handles) = app.try_state::<TrayHandles>() else {
         return;
     };
-    if let Ok(item) = handles.mini.lock() {
-        let _ = item.set_checked(active);
-    }
+    let Ok(item) = handles.mini.lock() else {
+        return;
+    };
+    let _ = item.set_checked(active);
 }
