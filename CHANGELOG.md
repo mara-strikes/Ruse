@@ -20,9 +20,14 @@ Profiles:
   window title names the active profile. Shell surfaces only; the
   page is never recoloured.
 - `Ctrl+Alt+P` (or `Ctrl+Shift+P`) cycles to the next profile from
-  anywhere, and `Ctrl+1` to `Ctrl+9` inside the window switch to the
-  profile at that menu position. `profile_cycle_hotkey` in the config
-  file names another combination or turns the global hotkey off.
+  anywhere, and `Ctrl+Shift+1` to `Ctrl+Shift+9` inside the window
+  switch to the profile at that menu position; the **Profiles** menu
+  and the tray tooltip show the position and shortcut. `Ctrl+1` to
+  `Ctrl+9` no longer switch profiles and are reserved for chat
+  navigation. `profile_cycle_hotkey` in the config file names another
+  combination or turns the global hotkey off, and
+  `profile_direct_hotkeys` set to `"off"` disables the direct
+  selection keys.
 - **Quiet notifications (this profile)** in the tray menu suppresses
   shell toasts and the download dialog for the active profile only.
   The tray tooltip names the active profile and, once measured, the

@@ -855,8 +855,8 @@ fn show_context_menu(app: &AppHandle, side: Side) {
             // implies the switch is instant.
             let mut submenu = SubmenuBuilder::new(app, spec.label);
             let mut failed = false;
-            for profile in &registry.profiles {
-                let label = profiles::switcher_label(profile, &registry.active_id);
+            for (index, profile) in registry.profiles.iter().enumerate() {
+                let label = profiles::switcher_label(profile, &registry.active_id, index + 1);
                 match CheckMenuItem::with_id(
                     app,
                     format!("{SWITCH_PROFILE_PREFIX}{}", profile.id),

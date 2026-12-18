@@ -119,6 +119,12 @@ pub struct Config {
     /// `"Ctrl+Alt+P"`. Read from the active profile's config, so each
     /// profile can carry its own choice.
     pub profile_cycle_hotkey: Option<String>,
+    /// Direct profile selection keys inside the window
+    /// (Ctrl+Shift+1 to Ctrl+Shift+9, by menu position). `None` or
+    /// `"on"` enables them; `"off"` disables them so the combination
+    /// stays with the page or another application. Read from the
+    /// active profile's config, like `profile_cycle_hotkey`.
+    pub profile_direct_hotkeys: Option<String>,
     /// Quiet notifications for this profile: shell toasts and the
     /// download complete dialog are suppressed while it is on. The
     /// config file is per profile, so muting one account never mutes
@@ -263,6 +269,7 @@ impl Default for Config {
             last_update_check: None,
             last_update_failure: None,
             profile_cycle_hotkey: None,
+            profile_direct_hotkeys: None,
             notifications_quiet: false,
             dismissed_version: None,
             dismissed_at: None,
