@@ -56,6 +56,11 @@ pub struct Config {
     /// Keep the window above other windows. Off by default; the tray
     /// check item turns it on and the choice persists across restarts.
     pub always_on_top: bool,
+    /// Memory warning threshold in MiB of private working set for the shell
+    /// plus its WebView2 descendants. 0 means off. Off by default because no
+    /// measured baseline has landed yet, so no default is invented. Set in
+    /// the config file only.
+    pub ram_warning_threshold_mib: u32,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -106,6 +111,7 @@ impl Default for Config {
             download_complete_dialog: true,
             zoom_factor: DEFAULT_ZOOM_FACTOR,
             always_on_top: false,
+            ram_warning_threshold_mib: 0,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
@@ -143,6 +149,8 @@ impl Config {
             .hidden_threshold_minutes
             .clamp(MIN_THRESHOLD_MINUTES, MAX_THRESHOLD_MINUTES);
         self.window.width = self.window.width.clamp(MIN_WINDOW_WIDTH, 10_000);
+        // A hand edited threshold above this is a typo, not a memory budget.
+        self.ram_warning_threshold_mib = self.ram_warning_threshold_mib.min(65_536);
         self.window.height = self.window.height.clamp(MIN_WINDOW_HEIGHT, 10_000);
         // A hand edited file can hold `null`, a string of digits or a division
         // by zero result. Clamping alone would keep a NaN a NaN, so a value
