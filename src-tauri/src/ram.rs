@@ -49,25 +49,6 @@ impl Drop for OwnedHandle {
 fn creation_ticks(handle: HANDLE) -> u64 {
     let mut creation = FILETIME::default();
     let mut exit = FILETIME::default();
-    let mut kernel = FILETIME::default();
-    let mut user = FILETIME::default();
-    let read = unsafe {
-        GetProcessTimes(
-            handle,
-            &mut creation,
-            &mut exit,
-            &mut kernel,
-            &mut user,
-        )
-    };
-    if read.is_err() {
-        return 0;
-    }
-    (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime)
-}
-
-fn page_size() -> u64 {
-    let mut info = SYSTEM_INFO::default();
     unsafe { GetSystemInfo(&mut info) };
     u64::from(info.dwPageSize).max(4096)
 }
