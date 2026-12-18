@@ -232,7 +232,7 @@ pub fn create_window_in_for(
     let created_at = std::time::Instant::now();
     let core = app.state::<AppCore>();
     let label = label.to_string();
-    let is_primary = label == core.primary_label();
+    let is_primary = core.is_primary_label(&label);
     if app.get_webview_window(&label).is_some() {
         log::warn!("a window already exists, not creating a second one");
         return Ok(());
@@ -517,7 +517,7 @@ pub fn summon(app: &AppHandle) {
 /// window, never on the primary by default.
 pub fn summon_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
-    let is_primary = label == core.primary_label();
+    let is_primary = core.is_primary_label(label);
     if is_primary {
         REBUILD_WITHOUT_FOCUS.store(false, Ordering::SeqCst);
     }
@@ -653,7 +653,7 @@ fn collapse_mini(app: &AppHandle, label: &str) {
     }
     let _ = window.show();
     let _ = window.set_focus();
-    if label == core.primary_label() {
+    if core.is_primary_label(label) {
         crate::tray::sync_mini(app, true);
     }
     log::info!("mini mode on");
@@ -689,7 +689,7 @@ fn expand_mini(app: &AppHandle, label: &str) {
         let _ = window.show();
         let _ = window.set_focus();
     }
-    if label == core.primary_label() {
+    if core.is_primary_label(label) {
         crate::tray::sync_mini(app, false);
     }
     log::info!("mini mode off");
@@ -700,7 +700,7 @@ fn expand_mini(app: &AppHandle, label: &str) {
 /// Only that window's slot is cleared.
 fn clear_mini(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
-    if core.clear_mini_restore_for(label) && label == core.primary_label() {
+    if core.clear_mini_restore_for(label) && core.is_primary_label(label) {
         crate::tray::sync_mini(app, false);
     }
 }
@@ -718,7 +718,7 @@ pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
 /// the command palette belong to the primary window until gate
 /// 2b, so their side effects stay primary-only here.
 fn apply(app: &AppHandle, label: &str, action: Action) {
-    let is_primary = label == app.state::<AppCore>().primary_label();
+    let is_primary = app.state::<AppCore>().is_primary_label(label);
     let window = app.get_webview_window(label);
     match action {
         Action::Show => {
@@ -785,7 +785,7 @@ fn destroy_window(app: &AppHandle, label: &str) {
     // A suspended controller cannot be resumed once it is gone, and TrySuspend
     // has already been asked for by the Hide transition. Hiding here covers the
     // path where the process was started hidden.
-    if label == core.primary_label() {
+    if core.is_primary_label(label) {
         shell_chrome::hide_overlays(app);
         command_palette::hide(app);
     }
@@ -858,7 +858,7 @@ pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
     downloads::window_destroyed();
     if let Some(window) = app.get_webview_window(label) {
         let unfocused = previous == Phase::Visible && !window.is_focused().unwrap_or(true);
-        if label == core.primary_label() {
+        if core.is_primary_label(label) {
             REBUILD_WITHOUT_FOCUS.store(unfocused, Ordering::SeqCst);
         }
         if let Err(error) = window.destroy() {
@@ -1113,7 +1113,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if !core.has_slot_for_label(&label) {
         return;
     }
-    let is_primary = label == core.primary_label();
+    let is_primary = core.is_primary_label(&label);
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             if core.take_destroy_allowed_for(&label) {

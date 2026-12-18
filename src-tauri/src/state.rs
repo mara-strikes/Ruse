@@ -281,6 +281,14 @@ impl AppCore {
             .clone()
     }
 
+    /// Whether `label` addresses the primary window. Primary-only
+    /// side effects (compact shell overlays, the command palette,
+    /// zoom) check this instead of comparing against an allocated
+    /// copy of the primary label.
+    pub fn is_primary_label(&self, label: &str) -> bool {
+        self.windows.lock().expect("windows lock").primary().label == label
+    }
+
     /// The profile id of the slot addressed by `label`, if any.
     /// Window events and handlers arrive by label; config writes
     /// are keyed by profile, and this is the one translation.
@@ -345,18 +353,12 @@ impl AppCore {
     }
 
     pub fn set_phase_for(&self, label: &str, next: Phase) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.phase = next;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.phase = next;
+        true
     }
 
     /// The hidden clock of one slot: outer `None` for an
@@ -375,80 +377,50 @@ impl AppCore {
     }
 
     pub fn set_summon_pending_for(&self, label: &str, pending: bool) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.summon_pending = pending;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.summon_pending = pending;
+        true
     }
 
     pub fn take_summon_pending_for(&self, label: &str) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                let pending = slot.summon_pending;
-                slot.summon_pending = false;
-                pending
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        let taken = slot.summon_pending;
+        slot.summon_pending = false;
+        taken
     }
 
     pub fn set_rebuild_pending_for(&self, label: &str, pending: bool) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.rebuild_pending = pending;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.rebuild_pending = pending;
+        true
     }
 
     pub fn take_rebuild_pending_for(&self, label: &str) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                let pending = slot.rebuild_pending;
-                slot.rebuild_pending = false;
-                pending
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        let taken = slot.rebuild_pending;
+        slot.rebuild_pending = false;
+        taken
     }
 
     pub fn set_rebuild_target_for(&self, label: &str, target: Option<RebuildTarget>) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.rebuild_target = target;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.rebuild_target = target;
+        true
     }
 
     pub fn take_rebuild_target_for(&self, label: &str) -> Option<RebuildTarget> {
@@ -493,18 +465,12 @@ impl AppCore {
     /// uses this so the next attempt waits another full threshold
     /// instead of firing on the next tick (B11).
     pub fn rearm_hidden_for(&self, label: &str) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.hidden_since = Some(Instant::now());
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.hidden_since = Some(Instant::now());
+        true
     }
 
     /// The last muse.ai URL one window's webview settled on, kept
@@ -570,19 +536,13 @@ impl AppCore {
     /// user close and a destroy starting on another thread agree
     /// about who owns the close (B12).
     pub fn take_destroy_allowed_for(&self, label: &str) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                let allowed = slot.destroy_allowed;
-                slot.destroy_allowed = false;
-                allowed
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        let taken = slot.destroy_allowed;
+        slot.destroy_allowed = false;
+        taken
     }
 
     /// Clears one slot's `destroy_allowed` under the windows lock,
@@ -593,18 +553,12 @@ impl AppCore {
     }
 
     pub fn set_destroy_allowed_for(&self, label: &str, allowed: bool) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.destroy_allowed = allowed;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.destroy_allowed = allowed;
+        true
     }
 
     /// Why Destroy now must not run for one window, or `None` when
@@ -631,19 +585,13 @@ impl AppCore {
     /// `destroy_allowed` as one step, so a summon that reads the
     /// phase cannot miss the close that follows (B12, M1).
     pub fn begin_destroy_for(&self, label: &str) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.destroy_allowed = true;
-                slot.phase = Phase::Destroying;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.destroy_allowed = true;
+        slot.phase = Phase::Destroying;
+        true
     }
 
     /// Whether one window is collapsed to the mini strip. The
@@ -664,18 +612,12 @@ impl AppCore {
         label: &str,
         restore: Option<crate::config::WindowState>,
     ) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => {
-                slot.mini_restore = restore;
-                true
-            }
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.mini_restore = restore;
+        true
     }
 
     /// Takes one window's pre-collapse geometry for expand,
@@ -718,15 +660,11 @@ impl AppCore {
     /// caller must spawn it; `false` when a worker is already
     /// waiting or the label is unregistered.
     pub fn claim_settle_worker_for(&self, label: &str) -> bool {
-        match self
-            .windows
-            .lock()
-            .expect("windows lock")
-            .get_by_label_mut(label)
-        {
-            Some(slot) => !std::mem::replace(&mut slot.settle_worker, true),
-            None => false,
-        }
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        !std::mem::replace(&mut slot.settle_worker, true)
     }
 
     pub fn release_settle_worker_for(&self, label: &str) {
