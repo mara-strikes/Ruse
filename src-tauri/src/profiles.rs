@@ -237,7 +237,10 @@ pub fn create(
     if profile_dir.exists() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("profile directory already exists: {}", profile_dir.display()),
+            format!(
+                "profile directory already exists: {}",
+                profile_dir.display()
+            ),
         ));
     }
     fs::create_dir_all(&profile_dir)?;
@@ -430,7 +433,9 @@ pub fn allocate_id(registry: &Registry, name: &str) -> String {
     let base = slugify(name);
 
     let taken = |candidate: &str| {
-        RESERVED_IDS.iter().any(|r| r.eq_ignore_ascii_case(candidate))
+        RESERVED_IDS
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(candidate))
             || WINDOWS_DEVICE_NAMES
                 .iter()
                 .any(|d| d.eq_ignore_ascii_case(candidate))
@@ -782,8 +787,8 @@ mod tests {
             last_used: 1,
         });
 
-        let err = delete(&root, &mut registry, "../outside")
-            .expect_err("escaping id should be refused");
+        let err =
+            delete(&root, &mut registry, "../outside").expect_err("escaping id should be refused");
         assert!(matches!(err, ProfileError::Io(_)));
         assert!(outside.join("keep.txt").exists());
         // Registry entry survives a refused delete.
