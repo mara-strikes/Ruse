@@ -288,6 +288,37 @@ pub fn resolve_paths(root: &Path, id: &str) -> ProfilePaths {
     }
 }
 
+/// The settings a new profile starts with, copied from the profile it
+/// was created from. Only shell preferences travel: OLED black, GPU
+/// mode, the destroy threshold and switch, zoom, and the other tray
+/// choices. Window geometry, the status endpoint, update bookkeeping
+/// and first run flags start fresh, and sign-in data is never copied
+/// at all, because the WebView2 directories are not created here.
+/// Start with Windows is carried over on purpose: it is machine
+/// state, and a new profile that disagreed would flip the autostart
+/// entry off on first switch.
+pub fn copied_settings(source: &Config) -> Config {
+    Config {
+        hidden_threshold_minutes: source.hidden_threshold_minutes,
+        gpu_acceleration: source.gpu_acceleration,
+        oled_black: source.oled_black,
+        destroy_enabled: source.destroy_enabled,
+        start_with_windows: source.start_with_windows,
+        download_complete_dialog: source.download_complete_dialog,
+        zoom_factor: source.zoom_factor,
+        always_on_top: source.always_on_top,
+        ram_warning_threshold_mib: source.ram_warning_threshold_mib,
+        experimental_compact_shell: source.experimental_compact_shell,
+        compact_left_mode: source.compact_left_mode,
+        compact_right_pinned: source.compact_right_pinned,
+        compact_right_tab: source.compact_right_tab,
+        update_check_enabled: source.update_check_enabled,
+        profile_cycle_hotkey: source.profile_cycle_hotkey.clone(),
+        notifications_quiet: source.notifications_quiet,
+        ..Config::default()
+    }
+}
+
 /// Creates a new profile with the given display `name`, seeding its
 /// `config.json` from `seed_config`. Allocates a unique slug `id` (collision
 /// suffix `-2`, `-3`, case-insensitive). Rejects reserved ids and Windows
@@ -334,9 +365,10 @@ pub fn create(
     }
     fs::create_dir_all(&profile_dir)?;
 
-    // Seed the profile's config.json from the active config. On failure the
-    // just-created directory is removed so a retry is not blocked by it.
-    if let Err(e) = config::save(&paths.config_file, seed_config) {
+    // Seed the profile's config.json from the copied shell settings
+    // only. On failure the just-created directory is removed so a
+    // retry is not blocked by it.
+    if let Err(e) = config::save(&paths.config_file, &copied_settings(seed_config)) {
         let _ = fs::remove_dir_all(&profile_dir);
         return Err(e);
     }
@@ -1102,6 +1134,65 @@ mod tests {
         );
         assert!(profile_at_position(&registry, 0).is_none());
         assert!(profile_at_position(&registry, 4).is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copied_settings_carry_preferences_and_nothing_else() {
+        let source = Config {
+            oled_black: true,
+            gpu_acceleration: true,
+            destroy_enabled: true,
+            hidden_threshold_minutes: 45,
+            notifications_quiet: true,
+            hud_status_endpoint: Some("http://127.0.0.1:9/status".to_string()),
+            dismissed_version: Some("9.9.9".to_string()),
+            first_hide_notice_shown: true,
+            window: crate::config::WindowState {
+                width: 640,
+                ..crate::config::WindowState::default()
+            },
+            ..Config::default()
+        };
+        let copied = copied_settings(&source);
+        assert!(copied.oled_black);
+        assert!(copied.gpu_acceleration);
+        assert!(copied.destroy_enabled);
+        assert_eq!(copied.hidden_threshold_minutes, 45);
+        assert!(copied.notifications_quiet);
+        // Nothing private, positional, or bookkeeping travels.
+        assert_eq!(copied.hud_status_endpoint, None);
+        assert_eq!(copied.dismissed_version, None);
+        assert!(!copied.first_hide_notice_shown);
+        assert_eq!(copied.window, crate::config::WindowState::default());
+        assert!(copied.window_by_profile.is_empty());
+    }
+
+    #[test]
+    fn creating_a_profile_never_creates_sign_in_directories() {
+        let root = temp_root("no-sign-in-copy");
+        let mut registry = load_or_migrate(&root);
+        let created = create(&root, &mut registry, "Fresh", &Config::default()).expect("create");
+        let paths = resolve_paths(&root, &created.id);
+        assert!(paths.config_file.exists());
+        assert!(!paths.webview_gpu_on.exists());
+        assert!(!paths.webview_gpu_off.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn last_active_profile_is_restored_on_load() {
+        let root = temp_root("restore-active");
+        let mut registry = load_or_migrate(&root);
+        let second = create(&root, &mut registry, "Second", &Config::default()).expect("create");
+        registry.active_id = second.id.clone();
+        save(&root, &registry).expect("save registry");
+        let reloaded = load_or_migrate(&root);
+        assert_eq!(reloaded.active_id, second.id);
+        assert_eq!(
+            active_profile(&reloaded).map(|p| p.name.as_str()),
+            Some("Second")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -8,11 +8,21 @@
 //! the real outcome: accepted by Windows, or failed with the error and its
 //! HRESULT.
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+use crate::state::AppCore;
 
 /// One Windows toast, off the caller's thread. Windows accepting the toast is
 /// not proof it is on screen, so the line says accepted, never shown.
 pub fn toast(app: &AppHandle, title: &str, body: &str) {
+    // Per profile quiet. Before the core exists (early setup notices)
+    // there is no profile choice to honour yet, so those still show.
+    if let Some(core) = app.try_state::<AppCore>() {
+        if core.config_snapshot().notifications_quiet {
+            log::info!("notification suppressed by quiet profile: {title}");
+            return;
+        }
+    }
     let app_id = app.config().identifier.clone();
     let title = title.to_string();
     let body = body.to_string();

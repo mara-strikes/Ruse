@@ -178,6 +178,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Ruse. |
 | `last_update_failure` | string or null | `null` | UTC timestamp of the last failed automatic check. The next automatic attempt waits six hours from it. |
+| `notifications_quiet` | boolean | `false` | Suppress shell toasts and the download complete dialog for this profile only. The tray **Quiet notifications (this profile)** checkmark writes this. |
 | `profile_cycle_hotkey` | string or null | `null` | Global hotkey that cycles to the next profile. `null` tries `Ctrl+Alt+P`, then `Ctrl+Shift+P`. `"off"` registers nothing. Any other string is the one combination to try. Read from the active profile's config file. |
 | `dismissed_version` | string or null | `null` | Version you answered Later on. Automatic checks skip that version; manual checks still offer it. |
 | `dismissed_at` | string or null | `null` | UTC timestamp of that Later answer. |

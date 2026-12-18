@@ -23,6 +23,17 @@ Profiles:
   anywhere, and `Ctrl+1` to `Ctrl+9` inside the window switch to the
   profile at that menu position. `profile_cycle_hotkey` in the config
   file names another combination or turns the global hotkey off.
+- **Quiet notifications (this profile)** in the tray menu suppresses
+  shell toasts and the download dialog for the active profile only.
+  The tray tooltip names the active profile and, once measured, the
+  memory in use.
+- A new profile copies shell preferences such as OLED black, GPU
+  mode, and the destroy threshold. It does not copy window geometry,
+  the status endpoint, update bookkeeping, or any sign-in data.
+- Switching profiles with a live window asks first, because an
+  unsent draft would be lost in the restart. The shell cannot see
+  the draft without reading the page, so it warns about the risk
+  rather than claiming a draft exists.
 - Switching profiles restarts Ruse. Profiles do not run side by side in
   separate windows. The active profile is named in words in the tray
   menu and, with the experimental compact shell on, in its context
