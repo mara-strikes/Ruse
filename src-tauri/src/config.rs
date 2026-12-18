@@ -532,8 +532,10 @@ mod tests {
     #[test]
     fn always_on_top_round_trips_through_the_config_file() {
         let path = temp_config_path("always-on-top");
-        let mut config = Config::default();
-        config.always_on_top = true;
+        let config = Config {
+            always_on_top: true,
+            ..Config::default()
+        };
         save(&path, &config).expect("save config");
         assert!(load(&path).always_on_top);
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
