@@ -110,7 +110,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         "mini-mode",
         "Mini mode",
         true,
-        windowing::mini_active(),
+        windowing::mini_active(app),
         None::<&str>,
     )?;
     let send_log = MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;

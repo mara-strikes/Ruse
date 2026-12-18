@@ -19,6 +19,18 @@ exact gates that remain.
   primary-slot wrappers, so existing single-window callers are
   unchanged. The config lives under the windows lock, which is now
   the config lock (see the lock-order note in `state.rs`).
+- Label-keyed routing, first half (gate 2a): the `state.rs`
+  accessors (phase, hidden clock, summon and rebuild pending,
+  recorded pages, the destroy-allowed family, `begin_destroy`,
+  `dispatch`, `destroy_now_refusal`, `rearm_hidden`) have
+  label-keyed variants, and the `windowing.rs` actions (apply,
+  summon, toggle, hide, destroy, destroy now, crash rebuild,
+  recreate, geometry save and its settled save, and the window
+  event handler) act on the window they were invoked for. Mini
+  mode geometry and the settled-save bookkeeping live in the
+  slot, not in process-wide statics. The un-suffixed names remain
+  primary-slot wrappers for tray, hotkey and single-instance
+  callers, so the one live window behaves exactly as before.
 - Only the primary slot is created, for the active profile, and it
   keeps the historical `main` label. A secondary window will be
   labelled `profile-<id>`; non-slug ids are refused a label.
@@ -47,9 +59,10 @@ The state machine is per-window now, but the rest of the shell still
 addresses one window:
 
 - Tray, hotkeys, zoom, compact shell chrome, downloads, permissions
-  and the webview hooks look up the `main` label or act on the
-  primary slot. A summon, hide, destroy or zoom aimed at one window
-  must not land on the other.
+  and the webview hooks still look up the `main` label or act on
+  the primary slot (gate 2b). A summon, hide, destroy or zoom
+  aimed at one window must not land on the other. Downloads
+  bookkeeping is process-wide and is keyed per label there.
 - The threshold watch, destroy-now, crash rebuild and suspend retry
   operate on the primary slot. Each window needs its own hidden
   clock check and rebuild path, keyed by label.
@@ -68,9 +81,13 @@ addresses one window:
 
 1. Per-slot config: load, snapshot, update and save keyed by profile,
    with the primary behaviour unchanged. Done; see above.
-2. Label-keyed routing for tray, hotkeys, zoom, shell chrome,
-   downloads, permissions and webview hooks, so every handler acts
-   on the window it was invoked for.
+2. Label-keyed routing, so every handler acts on the window it
+   was invoked for. Gate 2a (state accessors, windowing actions,
+   mini state in the slot) is done; see above. Gate 2b remains:
+   tray, hotkeys, zoom, shell chrome overlays, downloads,
+   permissions and webview hooks, plus the `profile-*` window
+   pattern in `src-tauri/capabilities/default.json`, verified
+   against the Tauri capability schema in the same slice.
 3. Per-slot threshold watch, destroy, suspend retry and crash
    rebuild.
 4. Tray and single-instance rules: per-profile live state, total
