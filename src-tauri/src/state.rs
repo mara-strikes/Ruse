@@ -133,8 +133,9 @@ pub struct Paths {
 }
 
 /// Process-wide state. Per-window state (phase, hidden clock, destroy
-/// and rebuild flags, recorded pages, profile paths, and since gate 1
-/// of `docs/multi-window.md` the profile's config) lives in the window
+/// and rebuild flags, recorded pages, profile paths, the profile's
+/// config since gate 1 of `docs/multi-window.md`, and mini mode
+/// geometry since gate 2a) lives in the window
 /// registry, keyed by profile; see `windows.rs`.
 ///
 /// Lock order, where locks nest: registry, then windows, then
@@ -280,73 +281,210 @@ impl AppCore {
             .clone()
     }
 
+    /// The profile id of the slot addressed by `label`, if any.
+    /// Window events and handlers arrive by label; config writes
+    /// are keyed by profile, and this is the one translation.
+    pub fn profile_id_for_label(&self, label: &str) -> Option<String> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.profile_id.clone())
+    }
+
+    /// Whether a slot is registered for `label`. Shell chrome
+    /// overlay windows have no slot, so their events are not
+    /// profile window events.
+    pub fn has_slot_for_label(&self, label: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .is_some()
+    }
+
+    /// A copy of the config of the slot addressed by `label`.
+    pub fn config_snapshot_for_label(&self, label: &str) -> Option<Config> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.config.clone())
+    }
+
+    /// The resolved paths of the slot addressed by `label`.
+    pub fn paths_for_label(&self, label: &str) -> Option<ProfilePaths> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.paths.clone())
+    }
+
+    // Label-keyed accessors (issue #7, gate 2a). Every handler that
+    // was invoked for a specific window acts on that window's slot
+    // through these; an unregistered label changes nothing and
+    // reports `None` or `false`, so an event for one window can
+    // never mutate another window's phase, clock, flags or
+    // recorded pages. The un-suffixed names below remain as
+    // primary-slot wrappers for the callers that still mean the
+    // primary window (tray, hotkeys, single instance, shell
+    // chrome); gate 2b routes those callers.
+
+    pub fn phase_now_for(&self, label: &str) -> Option<Phase> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.phase)
+    }
+
     pub fn phase_now(&self) -> Phase {
-        self.windows.lock().expect("windows lock").primary().phase
+        self.phase_now_for(&self.primary_label())
+            .expect("the primary slot is registered at construction and never removed")
+    }
+
+    pub fn set_phase_for(&self, label: &str, next: Phase) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.phase = next;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_phase(&self, next: Phase) {
+        self.set_phase_for(&self.primary_label(), next);
+    }
+
+    /// The hidden clock of one slot: outer `None` for an
+    /// unregistered label, inner `None` for a window that is not
+    /// hidden.
+    pub fn hidden_since_for(&self, label: &str) -> Option<Option<Instant>> {
         self.windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
-            .phase = next;
+            .get_by_label(label)
+            .map(|slot| slot.hidden_since)
     }
 
     pub fn hidden_since(&self) -> Option<Instant> {
-        self.windows
+        self.hidden_since_for(&self.primary_label()).flatten()
+    }
+
+    pub fn set_summon_pending_for(&self, label: &str, pending: bool) -> bool {
+        match self
+            .windows
             .lock()
             .expect("windows lock")
-            .primary()
-            .hidden_since
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.summon_pending = pending;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_summon_pending(&self, pending: bool) {
-        self.windows
+        self.set_summon_pending_for(&self.primary_label(), pending);
+    }
+
+    pub fn take_summon_pending_for(&self, label: &str) -> bool {
+        match self
+            .windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
-            .summon_pending = pending;
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                let pending = slot.summon_pending;
+                slot.summon_pending = false;
+                pending
+            }
+            None => false,
+        }
     }
 
     pub fn take_summon_pending(&self) -> bool {
-        let mut windows = self.windows.lock().expect("windows lock");
-        let slot = windows.primary_mut();
-        let pending = slot.summon_pending;
-        slot.summon_pending = false;
-        pending
+        self.take_summon_pending_for(&self.primary_label())
+    }
+
+    pub fn set_rebuild_pending_for(&self, label: &str, pending: bool) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.rebuild_pending = pending;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_rebuild_pending(&self, pending: bool) {
-        self.windows
+        self.set_rebuild_pending_for(&self.primary_label(), pending);
+    }
+
+    pub fn take_rebuild_pending_for(&self, label: &str) -> bool {
+        match self
+            .windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
-            .rebuild_pending = pending;
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                let pending = slot.rebuild_pending;
+                slot.rebuild_pending = false;
+                pending
+            }
+            None => false,
+        }
     }
 
     pub fn take_rebuild_pending(&self) -> bool {
-        let mut windows = self.windows.lock().expect("windows lock");
-        let slot = windows.primary_mut();
-        let pending = slot.rebuild_pending;
-        slot.rebuild_pending = false;
-        pending
+        self.take_rebuild_pending_for(&self.primary_label())
+    }
+
+    pub fn set_rebuild_target_for(&self, label: &str, target: Option<RebuildTarget>) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.rebuild_target = target;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_rebuild_target(&self, target: Option<RebuildTarget>) {
+        self.set_rebuild_target_for(&self.primary_label(), target);
+    }
+
+    pub fn take_rebuild_target_for(&self, label: &str) -> Option<RebuildTarget> {
         self.windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
-            .rebuild_target = target;
+            .get_by_label_mut(label)
+            .and_then(|slot| slot.rebuild_target.take())
     }
 
     pub fn take_rebuild_target(&self) -> Option<RebuildTarget> {
-        self.windows
-            .lock()
-            .expect("windows lock")
-            .primary_mut()
-            .rebuild_target
-            .take()
+        self.take_rebuild_target_for(&self.primary_label())
     }
 
     /// How many windows currently hold a WebView.
@@ -379,31 +517,47 @@ impl AppCore {
         crate::ram::admit_additional_window(already_open, current_mib, threshold_mib)
     }
 
-    /// Puts the hidden clock back to now. A failed destroy uses this so the next
-    /// attempt waits another full threshold instead of firing on the next tick
-    /// (B11).
-    pub fn rearm_hidden(&self) {
-        self.windows
+    /// Puts one slot's hidden clock back to now. A failed destroy
+    /// uses this so the next attempt waits another full threshold
+    /// instead of firing on the next tick (B11).
+    pub fn rearm_hidden_for(&self, label: &str) -> bool {
+        match self
+            .windows
             .lock()
             .expect("windows lock")
-            .primary_mut()
-            .hidden_since = Some(Instant::now());
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.hidden_since = Some(Instant::now());
+                true
+            }
+            None => false,
+        }
     }
 
-    /// The last muse.ai URL the webview settled on, kept so a crash rebuild can
-    /// go back to the chat the user was reading instead of the home page (N2,
-    /// 1.1.4). Every address change on an https muse.ai page is recorded,
-    /// in-page chat moves included (P1, P9, 1.1.5). If the shell never
-    /// saw one, the list is empty and the rebuild starts at the home page:
-    /// WebView2 does not hand its session history to the host, so there is
-    /// nothing else to go on, and the README and TESTING say so plainly.
-    pub fn record_muse_url(&self, url: &Url) {
+    pub fn rearm_hidden(&self) {
+        self.rearm_hidden_for(&self.primary_label());
+    }
+
+    /// The last muse.ai URL one window's webview settled on, kept
+    /// so a crash rebuild of that window can go back to the chat
+    /// the user was reading instead of the home page (N2, 1.1.4).
+    /// Every address change on an https muse.ai page is recorded,
+    /// in-page chat moves included (P1, P9, 1.1.5). If the shell
+    /// never saw one, the list is empty and the rebuild starts at
+    /// the home page: WebView2 does not hand its session history
+    /// to the host, so there is nothing else to go on, and the
+    /// README and TESTING say so plainly.
+    pub fn record_muse_url_for(&self, label: &str, url: &Url) {
         if !is_restorable_muse_url(url) {
             return;
         }
         let uri = url.as_str().to_string();
         let mut windows = self.windows.lock().expect("windows lock");
-        let urls = &mut windows.primary_mut().last_urls;
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return;
+        };
+        let urls = &mut slot.last_urls;
         if urls.last().map(|last| last == &uri).unwrap_or(false) {
             return;
         }
@@ -412,83 +566,246 @@ impl AppCore {
         urls.drain(..keep);
     }
 
-    /// The rebuild target of a crashed window: the newest recorded muse.ai URL,
-    /// or `None` when nothing was recorded and the rebuild must use the home
-    /// page.
+    pub fn record_muse_url(&self, url: &Url) {
+        self.record_muse_url_for(&self.primary_label(), url);
+    }
+
+    /// The rebuild target of one crashed window: the newest
+    /// recorded muse.ai URL for that slot, or `None` when nothing
+    /// was recorded and the rebuild must use the home page.
+    pub fn last_muse_url_for(&self, label: &str) -> Option<String> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .and_then(|slot| slot.last_urls.last().cloned())
+    }
+
     pub fn last_muse_url(&self) -> Option<String> {
+        self.last_muse_url_for(&self.primary_label())
+    }
+
+    /// Reads one slot's `destroy_allowed` under the windows lock,
+    /// so the read cannot land between the phase moving to
+    /// Destroying and the flag being set (B12, M1).
+    pub fn destroy_in_flight_for(&self, label: &str) -> bool {
         self.windows
             .lock()
             .expect("windows lock")
-            .primary()
-            .last_urls
-            .last()
-            .cloned()
+            .get_by_label(label)
+            .map(|slot| slot.destroy_allowed)
+            .unwrap_or(false)
     }
 
-    /// Reads `destroy_allowed` under the windows lock, so the read cannot land
-    /// between the phase moving to Destroying and the flag being set (B12, M1).
     pub fn destroy_in_flight(&self) -> bool {
-        self.windows
+        self.destroy_in_flight_for(&self.primary_label())
+    }
+
+    /// Clears one slot's `destroy_allowed` under the windows lock
+    /// and returns what it was. The close handler uses this so a
+    /// user close and a destroy starting on another thread agree
+    /// about who owns the close (B12).
+    pub fn take_destroy_allowed_for(&self, label: &str) -> bool {
+        match self
+            .windows
             .lock()
             .expect("windows lock")
-            .primary()
-            .destroy_allowed
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                let allowed = slot.destroy_allowed;
+                slot.destroy_allowed = false;
+                allowed
+            }
+            None => false,
+        }
     }
 
-    /// Clears `destroy_allowed` under the windows lock and returns what it was.
-    /// The close handler uses this so a user close and a destroy starting on
-    /// another thread agree about who owns the close (B12).
     pub fn take_destroy_allowed(&self) -> bool {
-        let mut windows = self.windows.lock().expect("windows lock");
-        let slot = windows.primary_mut();
-        let allowed = slot.destroy_allowed;
-        slot.destroy_allowed = false;
-        allowed
+        self.take_destroy_allowed_for(&self.primary_label())
     }
 
-    /// Clears `destroy_allowed` under the windows lock, for a destroy that failed
-    /// to close the window or a summon that took the live window back (B12).
+    /// Clears one slot's `destroy_allowed` under the windows lock,
+    /// for a destroy that failed to close the window or a summon
+    /// that took the live window back (B12).
+    pub fn clear_destroy_allowed_for(&self, label: &str) {
+        self.set_destroy_allowed_for(label, false);
+    }
+
     pub fn clear_destroy_allowed(&self) {
-        self.set_destroy_allowed(false);
+        self.clear_destroy_allowed_for(&self.primary_label());
+    }
+
+    pub fn set_destroy_allowed_for(&self, label: &str, allowed: bool) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.destroy_allowed = allowed;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_destroy_allowed(&self, allowed: bool) {
-        self.windows
-            .lock()
-            .expect("windows lock")
-            .primary_mut()
-            .destroy_allowed = allowed;
+        self.set_destroy_allowed_for(&self.primary_label(), allowed);
     }
 
-    /// Why Destroy now must not run, or `None` when it may. Enable destroy has
-    /// to be on, and no destroy may already be closing the window (M1, 1.1.4).
-    /// This is the one gate the tray and `windowing::destroy_now` both use.
-    pub fn destroy_now_refusal(&self) -> Option<&'static str> {
-        if !self.config_snapshot().destroy_enabled {
+    /// Why Destroy now must not run for one window, or `None` when
+    /// it may. That profile's Enable destroy has to be on, and no
+    /// destroy may already be closing that window (M1, 1.1.4).
+    /// This is the one gate the tray and `windowing::destroy_now`
+    /// both use, read from the slot's own config so one profile's
+    /// destroy choice never gates another profile's window.
+    pub fn destroy_now_refusal_for(&self, label: &str) -> Option<&'static str> {
+        let windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label(label) else {
+            return Some("no window is registered for that label");
+        };
+        if !slot.config.destroy_enabled {
             return Some("destroy is disabled");
         }
-        if self.destroy_in_flight() {
+        if slot.destroy_allowed {
             return Some("a destroy is already closing the window");
         }
         None
     }
 
-    /// Moves the phase to Destroying and raises `destroy_allowed` as one step,
-    /// so a summon that reads the phase cannot miss the close that follows
-    /// (B12, M1).
-    pub fn begin_destroy(&self) {
-        let mut windows = self.windows.lock().expect("windows lock");
-        let slot = windows.primary_mut();
-        slot.destroy_allowed = true;
-        slot.phase = Phase::Destroying;
+    pub fn destroy_now_refusal(&self) -> Option<&'static str> {
+        self.destroy_now_refusal_for(&self.primary_label())
     }
 
-    /// Runs one event through the state machine and returns the work to do.
-    pub fn dispatch(&self, event: Event) -> Vec<Action> {
-        let destroy_enabled = self.config_snapshot().destroy_enabled;
+    /// Moves one slot's phase to Destroying and raises its
+    /// `destroy_allowed` as one step, so a summon that reads the
+    /// phase cannot miss the close that follows (B12, M1).
+    pub fn begin_destroy_for(&self, label: &str) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.destroy_allowed = true;
+                slot.phase = Phase::Destroying;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn begin_destroy(&self) {
+        self.begin_destroy_for(&self.primary_label());
+    }
+
+    /// Whether one window is collapsed to the mini strip. The
+    /// pre-collapse geometry lives in the slot (gate 2a), so the
+    /// save guard and the expand path read the same window's
+    /// state they act on.
+    pub fn mini_active_for(&self, label: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.mini_restore.is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn set_mini_restore_for(
+        &self,
+        label: &str,
+        restore: Option<crate::config::WindowState>,
+    ) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => {
+                slot.mini_restore = restore;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Takes one window's pre-collapse geometry for expand,
+    /// clearing its mini state. Another window's geometry is
+    /// never handed back.
+    pub fn take_mini_restore_for(&self, label: &str) -> Option<crate::config::WindowState> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+            .and_then(|slot| slot.mini_restore.take())
+    }
+
+    /// Drops one window's mini state, returning whether it had
+    /// any. A destroyed or rebuilt window comes back at normal
+    /// geometry, so the lost window's strip state goes with it.
+    pub fn clear_mini_restore_for(&self, label: &str) -> bool {
+        self.take_mini_restore_for(label).is_some()
+    }
+
+    /// Advances one slot's settle generation for a move or resize
+    /// burst and returns the new generation, or `None` for an
+    /// unregistered label.
+    pub fn bump_settle_generation_for(&self, label: &str) -> Option<u64> {
         let mut windows = self.windows.lock().expect("windows lock");
-        let slot = windows.primary_mut();
-        let (next, actions) = decide(slot.phase, event, destroy_enabled);
+        let slot = windows.get_by_label_mut(label)?;
+        slot.settle_generation = slot.settle_generation.wrapping_add(1);
+        Some(slot.settle_generation)
+    }
+
+    pub fn settle_generation_for(&self, label: &str) -> Option<u64> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.settle_generation)
+    }
+
+    /// Claims the settle worker for one slot. `true` when the
+    /// caller must spawn it; `false` when a worker is already
+    /// waiting or the label is unregistered.
+    pub fn claim_settle_worker_for(&self, label: &str) -> bool {
+        match self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            Some(slot) => !std::mem::replace(&mut slot.settle_worker, true),
+            None => false,
+        }
+    }
+
+    pub fn release_settle_worker_for(&self, label: &str) {
+        if let Some(slot) = self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            slot.settle_worker = false;
+        }
+    }
+
+    /// Runs one event through one slot's state machine and
+    /// returns the work to do. The destroy choice comes from that
+    /// slot's own config, read under the same lock as the phase
+    /// move. An unregistered label does no work.
+    pub fn dispatch_for(&self, label: &str, event: Event) -> Vec<Action> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return Vec::new();
+        };
+        let (next, actions) = decide(slot.phase, event, slot.config.destroy_enabled);
         slot.phase = next;
         // Raised before the lock is released, so a summon that runs between this
         // decision and the window actually closing cannot take the window back
@@ -510,6 +827,11 @@ impl AppCore {
         }
 
         actions
+    }
+
+    /// Runs one event through the primary slot's state machine.
+    pub fn dispatch(&self, event: Event) -> Vec<Action> {
+        self.dispatch_for(&self.primary_label(), event)
     }
 }
 
@@ -946,6 +1268,141 @@ mod tests {
         assert!(outcome.is_none());
         assert!(!ran.get(), "the change must not run without a slot");
         assert_eq!(core.config_snapshot().hidden_threshold_minutes, 30);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_event_for_one_slot_never_mutates_the_other() {
+        // Gate 2a routing: hide, record, flag and destroy work
+        // addressed to the secondary label must leave the primary
+        // slot's phase, clock, flags and recorded pages untouched,
+        // and the destroy choice is read from the addressed
+        // profile's own config.
+        let (core, root) = core_with_two_slots("routing");
+        core.windows
+            .lock()
+            .expect("windows lock")
+            .get_mut("work")
+            .expect("work slot")
+            .config
+            .destroy_enabled = true;
+
+        let actions = core.dispatch_for("profile-work", Event::Hide);
+        assert_eq!(actions, vec![Action::HideWindow, Action::Suspend]);
+        assert_eq!(
+            core.phase_now_for("profile-work"),
+            Some(Phase::HiddenSuspended)
+        );
+        assert!(matches!(
+            core.hidden_since_for("profile-work"),
+            Some(Some(_))
+        ));
+        core.record_muse_url_for(
+            "profile-work",
+            &Url::parse("https://muse.ai/v/work-chat").unwrap(),
+        );
+        core.set_summon_pending_for("profile-work", true);
+        core.set_rebuild_pending_for("profile-work", true);
+        core.set_rebuild_target_for("profile-work", Some(RebuildTarget::Hidden));
+
+        // The primary slot saw none of it.
+        assert_eq!(core.phase_now(), Phase::Visible);
+        assert_eq!(core.hidden_since(), None);
+        assert_eq!(core.last_muse_url(), None);
+        assert!(!core.take_summon_pending());
+        assert!(!core.take_rebuild_pending());
+        assert_eq!(core.take_rebuild_target(), None);
+        assert!(!core.destroy_in_flight());
+
+        // Destroy now is gated by each profile's own config: the
+        // primary profile has it off, the work profile on.
+        assert_eq!(core.destroy_now_refusal(), Some("destroy is disabled"));
+        assert_eq!(core.destroy_now_refusal_for("profile-work"), None);
+        assert!(core.begin_destroy_for("profile-work"));
+        assert_eq!(core.phase_now_for("profile-work"), Some(Phase::Destroying));
+        assert!(core.destroy_in_flight_for("profile-work"));
+        assert_eq!(
+            core.destroy_now_refusal_for("profile-work"),
+            Some("a destroy is already closing the window")
+        );
+        assert_eq!(core.phase_now(), Phase::Visible);
+        assert!(!core.destroy_in_flight());
+
+        // Threshold dispatch on the hidden work slot uses the work
+        // config; a summon for the primary does not clear the work
+        // slot's clock or flags.
+        assert!(core.take_summon_pending_for("profile-work"));
+        assert!(core.take_rebuild_pending_for("profile-work"));
+        assert_eq!(
+            core.take_rebuild_target_for("profile-work"),
+            Some(RebuildTarget::Hidden)
+        );
+        assert_eq!(
+            core.last_muse_url_for("profile-work").as_deref(),
+            Some("https://muse.ai/v/work-chat")
+        );
+        core.dispatch(Event::Summon);
+        assert!(matches!(
+            core.hidden_since_for("profile-work"),
+            Some(Some(_))
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unregistered_label_changes_nothing() {
+        // Overlay windows and stale labels have no slot. Every
+        // label-keyed accessor must be a no-op for them rather
+        // than falling back to the primary slot.
+        let (core, root) = core_with_two_slots("unknown-label");
+        assert!(!core.has_slot_for_label("shell-chrome-left"));
+        assert_eq!(core.phase_now_for("shell-chrome-left"), None);
+        assert_eq!(core.hidden_since_for("shell-chrome-left"), None);
+        assert!(!core.set_phase_for("shell-chrome-left", Phase::Destroyed));
+        assert!(core
+            .dispatch_for("shell-chrome-left", Event::Hide)
+            .is_empty());
+        assert!(!core.begin_destroy_for("shell-chrome-left"));
+        assert!(!core.rearm_hidden_for("shell-chrome-left"));
+        core.record_muse_url_for(
+            "shell-chrome-left",
+            &Url::parse("https://muse.ai/v/overlay").unwrap(),
+        );
+        assert_eq!(
+            core.destroy_now_refusal_for("shell-chrome-left"),
+            Some("no window is registered for that label")
+        );
+        assert_eq!(core.phase_now(), Phase::Visible);
+        assert_eq!(core.hidden_since(), None);
+        assert_eq!(core.last_muse_url(), None);
+        assert!(!core.destroy_in_flight());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mini_geometry_belongs_to_one_slot() {
+        // One window's pre-collapse geometry is never the other
+        // window's expand target, and clearing one slot's mini
+        // state leaves the other's strip standing.
+        let (core, root) = core_with_two_slots("mini-isolation");
+        let work_geometry = crate::config::WindowState {
+            width: 1400,
+            height: 900,
+            x: Some(120),
+            y: Some(80),
+            maximized: false,
+        };
+        assert!(core.set_mini_restore_for("profile-work", Some(work_geometry.clone())));
+        assert!(core.mini_active_for("profile-work"));
+        assert!(!core.mini_active_for(WINDOW_LABEL));
+        assert_eq!(core.take_mini_restore_for(WINDOW_LABEL), None);
+        assert!(core.mini_active_for("profile-work"));
+        assert_eq!(
+            core.take_mini_restore_for("profile-work"),
+            Some(work_geometry)
+        );
+        assert!(!core.mini_active_for("profile-work"));
+        assert!(!core.clear_mini_restore_for("profile-work"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
