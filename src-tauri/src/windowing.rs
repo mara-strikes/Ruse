@@ -13,8 +13,8 @@ use crate::state::{
     WINDOW_LABEL,
 };
 use crate::{
-    downloads, hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks,
-    zoom,
+    downloads, hotkeys, logging, navigation, notify, permissions, profiles, screenshot,
+    shell_chrome, tray, webview_hooks, zoom,
 };
 
 /// The browser arguments every window is built with. Any argument string
@@ -42,7 +42,27 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // the start up lines and the setup lines are one file.
     logging::init(&log_dir);
 
-    let config_file = local.join("config.json");
+    // Profile registry first: it decides which config file and WebView2
+    // directories this start uses. A missing registry seeds the default
+    // profile, which resolves to the legacy root paths exactly, so an
+    // upgraded install moves and copies nothing.
+    let mut registry = profiles::load_or_migrate(&local);
+    let active_id = registry.active_id.clone();
+    if let Some(active) = registry.profiles.iter_mut().find(|p| p.id == active_id) {
+        active.last_used = profiles::now();
+    }
+    if let Err(error) = profiles::save(&local, &registry) {
+        log::warn!("could not write the profile registry: {error}");
+    }
+    let profile_paths = profiles::resolve_paths(&local, &active_id);
+    if let Some(profile_dir) = profile_paths.config_file.parent() {
+        if let Err(error) = std::fs::create_dir_all(profile_dir) {
+            log::warn!("could not create the profile folder: {error}");
+        }
+    }
+    log::info!("active profile: {active_id}");
+
+    let config_file = profile_paths.config_file;
     let config = config::load(&config_file);
     if !config_file.exists() {
         if let Err(error) = config::save(&config_file, &config) {
@@ -50,7 +70,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let gpu_profile = local.join("webview2-gpu-off");
+    let gpu_profile = &profile_paths.webview_gpu_off;
     if !config.gpu_acceleration {
         log::info!(
             "gpu acceleration off, separate profile at {}",
@@ -77,12 +97,15 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let core = AppCore {
         paths: Paths {
-            profile_gpu_on: local.join("webview2"),
-            profile_gpu_off: local.join("webview2-gpu-off"),
+            registry_file: local.join("profiles.json"),
+            root: local,
+            profile_gpu_on: profile_paths.webview_gpu_on,
+            profile_gpu_off: profile_paths.webview_gpu_off,
             config_file,
         },
         downloads_dir,
         config: Mutex::new(config.clone()),
+        registry: Mutex::new(registry),
         phase: Mutex::new(if started_by_windows {
             Phase::Destroyed
         } else {
@@ -99,6 +122,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let registered = hotkeys::register(app);
     app.manage(registered);
     tray::build(app)?;
+    shell_chrome::install(app);
 
     // After the tray exists: the tick in the menu is set here from what Windows
     // really has, and before the tray is built the write is silently dropped
@@ -291,6 +315,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // Before the first paint: a window rebuilt after a destroy comes back at the
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
+    shell_chrome::install_keys(&window, app);
     zoom::apply(app, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
     // the window that is really there: a window built during a rebuild is
@@ -338,6 +363,9 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         "window created in {} ms, target {target:?}",
         created_at.elapsed().as_millis()
     );
+    // Compact shell strips follow the window they overlay. With the
+    // mode off this is a no-op and the stock window stands alone.
+    shell_chrome::sync(app);
     Ok(())
 }
 
@@ -604,6 +632,7 @@ fn apply(app: &AppHandle, action: Action) {
             }
         }
         Action::HideWindow => {
+            shell_chrome::hide_overlays(app);
             if let Some(window) = &window {
                 if let Err(error) = window.hide() {
                     log::warn!("could not hide the window: {error}");
@@ -614,6 +643,9 @@ fn apply(app: &AppHandle, action: Action) {
         }
         Action::Destroy => destroy_window(app),
         Action::Recreate => recreate_window(app),
+    }
+    if matches!(action, Action::Show | Action::Focus) {
+        shell_chrome::sync(app);
     }
 }
 
@@ -628,6 +660,7 @@ fn destroy_window(app: &AppHandle) {
     // A suspended controller cannot be resumed once it is gone, and TrySuspend
     // has already been asked for by the Hide transition. Hiding here covers the
     // path where the process was started hidden.
+    shell_chrome::hide_overlays(app);
     let _ = window.hide();
     core.destroy_allowed.store(true, Ordering::SeqCst);
     log::info!("destroying the window after the hidden threshold");
@@ -915,6 +948,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             hide_to_tray(app);
         }
         WindowEvent::Destroyed => {
+            // The strips overlay this window and own nothing of their
+            // own, so they go with it. A rebuild recreates them.
+            shell_chrome::close_overlays(app);
             let core = app.state::<AppCore>();
             if core.rebuild_pending.swap(false, Ordering::SeqCst) {
                 let target = core
@@ -928,6 +964,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             }
         }
         WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+            shell_chrome::hide_overlays(app);
             let core = app.state::<AppCore>();
             if core.phase_now() == Phase::Visible {
                 log::info!("window minimized, suspending the webview");
@@ -939,6 +976,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         WindowEvent::Moved(_) => {
             schedule_settled_save(app);
+            // The strips track the window they overlay. Sync is a
+            // no-op while compact mode is off.
+            shell_chrome::sync(app);
         }
         WindowEvent::Resized(_) => {
             // Double clicking the strip title bar maximises it. That is the
@@ -960,6 +1000,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                     apply(app, action);
                 }
             }
+            shell_chrome::sync(app);
+        }
+        WindowEvent::Focused(true) => {
+            shell_chrome::sync(app);
         }
         _ => {}
     }
@@ -1112,11 +1156,14 @@ mod tests {
         // dispatch, a summon sees the flag before anything else can run.
         let core = AppCore {
             paths: crate::state::Paths {
+                root: std::path::PathBuf::new(),
+                registry_file: std::path::PathBuf::new(),
                 profile_gpu_on: std::path::PathBuf::new(),
                 profile_gpu_off: std::path::PathBuf::new(),
                 config_file: std::path::PathBuf::new(),
             },
             downloads_dir: std::path::PathBuf::new(),
+            registry: Mutex::new(crate::profiles::Registry::default()),
             config: Mutex::new(Config {
                 destroy_enabled: true,
                 ..Config::default()
