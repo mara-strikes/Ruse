@@ -1424,10 +1424,7 @@ mod tests {
         // No measurement yet: no number is invented, and the
         // live count is still shown.
         assert_eq!(tooltip_text("Work", None, None, 1), "Ruse - Work - 1 live");
-        assert_eq!(
-            tooltip_text("Work", Some(2), None, 1),
-            "Ruse - Work (Ctrl+Shift+2) - 1 live"
-        );
+        assert_eq!(tooltip_text("Work", Some(2), None, 1), "Ruse - Work (Ctrl+Shift+2) - 1 live");
         // The figure is the process-tree total across every live
         // window, and it says so beside the live count.
         assert_eq!(
@@ -1452,18 +1449,12 @@ mod tests {
             memory_line_text(Some(1_200 * 1_048_576), 2),
             "Memory: 1200 MiB total private working set, 2 live window(s)"
         );
-        assert_eq!(
-            memory_line_text(None, 0),
-            "Memory: not measured yet, 0 live window(s)"
-        );
+        assert_eq!(memory_line_text(None, 0), "Memory: not measured yet, 0 live window(s)");
     }
 
     #[test]
     fn profile_rows_name_the_window_state() {
-        assert_eq!(
-            ProfileWindowState::from_phase(None),
-            ProfileWindowState::NotOpen
-        );
+        assert_eq!(ProfileWindowState::from_phase(None), ProfileWindowState::NotOpen);
         assert_eq!(
             ProfileWindowState::from_phase(Some(Phase::Destroyed)),
             ProfileWindowState::Destroyed

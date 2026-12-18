@@ -1599,10 +1599,7 @@ mod tests {
         assert_eq!(core.summon_target_label(), WINDOW_LABEL);
         core.note_window_used("profile-work");
         assert_eq!(core.summon_target_label(), "profile-work");
-        assert_eq!(
-            core.label_for_profile_id("work").as_deref(),
-            Some("profile-work")
-        );
+        assert_eq!(core.label_for_profile_id("work").as_deref(), Some("profile-work"));
         assert_eq!(core.phase_for_profile("work"), Some(Phase::Visible));
         assert_eq!(core.phase_for_profile("missing"), None);
         // The most recently used window destroyed: the summon
