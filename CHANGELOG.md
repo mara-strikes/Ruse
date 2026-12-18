@@ -4,6 +4,14 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Native replay (experimental):
+
+- Copy selected turn, Back to top, and Jump to end in the native
+  replay menu now return keyboard focus to the menu button and clear
+  `aria-expanded`, fixing a keyboard/screen-reader trap. Escape and
+  outside clicks already did this. The menu button toggle also clears
+  `aria-expanded` correctly on close.
+
 Profiles:
 
 - The tray menu gains a **Profiles** submenu. Each profile has its own
