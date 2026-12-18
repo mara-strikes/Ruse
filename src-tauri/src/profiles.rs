@@ -1103,10 +1103,7 @@ mod tests {
             "2. Default (Ctrl+Shift+2)"
         );
         // Past position 9 there is no shortcut to advertise.
-        assert_eq!(
-            switcher_label(active, "someone-else", 10),
-            "10. Default"
-        );
+        assert_eq!(switcher_label(active, "someone-else", 10), "10. Default");
         let mut dangling = registry.clone();
         dangling.active_id = "ghost".to_string();
         assert!(active_profile(&dangling).is_none());
