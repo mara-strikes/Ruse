@@ -42,7 +42,7 @@ use tauri::{
 use crate::config::{CompactLeftMode, CompactRightTab, Config};
 use crate::profiles::Registry;
 use crate::state::{AppCore, Phase, START_URL, WINDOW_LABEL};
-use crate::{command_palette, hotkeys, profiles, ram, tray, windowing, zoom};
+use crate::{command_palette, dialogs, hotkeys, profiles, ram, tray, windowing, zoom};
 
 pub const LEFT_LABEL: &str = "shell-left";
 pub const RIGHT_LABEL: &str = "shell-right";
@@ -858,10 +858,9 @@ fn active_window_live(app: &AppHandle) -> bool {
 /// activation is revalidated against a fresh catalog inside
 /// `command_palette::activate`. Rail switches and rail menus are
 /// revalidated against a fresh registry snapshot and gated on
-/// compact mode, because the rail lives in the left strip.
-/// Rail reorder is
-/// revalidated and then deliberately not acted on yet: it lands in
-/// its own change. Returns whether the request was handled.
+/// compact mode, because the rail lives in the left strip. Rail
+/// reorder is revalidated the same way and persisted through the
+/// registry. Returns whether the request was handled.
 pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
     match request {
         ShellRequest::Chrome(Action::PaletteOpen) => {
@@ -909,18 +908,61 @@ pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
             show_profile_menu(app, &id);
             true
         }
-        request @ ShellRequest::RailReorder { .. } => {
-            let registry = app.state::<AppCore>().registry_snapshot();
+        ShellRequest::RailReorder { id, index } => {
             let config = app.state::<AppCore>().config_snapshot();
-            if !validate_request(&request, &registry, &config) {
-                log::warn!("shell request refused: it names nothing in the registry");
+            if !config.experimental_compact_shell {
+                log::warn!("rail reorder refused while compact mode is off");
                 return false;
             }
-            // Drag reorder is its own slice. Until it lands the
-            // form is accepted, checked and logged as unhandled
-            // rather than half-wired.
-            log::info!("rail reorder received before reorder exists; not handled");
-            false
+            let registry = app.state::<AppCore>().registry_snapshot();
+            let request = ShellRequest::RailReorder {
+                id: id.clone(),
+                index,
+            };
+            if !validate_request(&request, &registry, &config) {
+                log::warn!("shell request refused: it names nothing in the registry");
+                // Re-render from the registry, so a drag the shell
+                // refused never leaves the rail showing an order
+                // that was not persisted.
+                sync(app);
+                return false;
+            }
+            reorder_profile(app, &id, index, &registry);
+            true
+        }
+    }
+}
+
+/// Persists one rail reorder. Registry order is the single
+/// source for the rail, the tray menu, the palette and
+/// Ctrl+Shift+digit, so the refresh that follows moves every
+/// surface together. The index is clamped inside
+/// `profiles::reorder`. A failed save rolls the in-memory order
+/// back to what is on disk and says so, rather than leaving the
+/// rail showing an order that did not persist.
+fn reorder_profile(app: &AppHandle, id: &str, index: usize, before: &Registry) {
+    let core = app.state::<AppCore>();
+    let (result, saved) = core.update_registry(|registry| profiles::reorder(registry, id, index));
+    match (result, saved) {
+        (Ok(()), Ok(())) => {
+            log::info!("profile {id} moved to position {}", index + 1);
+            tray::refresh_profiles_menu(app);
+            sync(app);
+        }
+        (Err(error), _) => {
+            log::warn!("rail reorder refused: {error}");
+            sync(app);
+        }
+        (_, Err(error)) => {
+            log::warn!("could not save the profile order: {error}");
+            let restored = before.profiles.clone();
+            let _ = core.update_registry(|registry| registry.profiles = restored);
+            dialogs::tell(
+                "Ruse profiles",
+                &format!("The new profile order could not be saved: {error}"),
+            );
+            tray::refresh_profiles_menu(app);
+            sync(app);
         }
     }
 }
