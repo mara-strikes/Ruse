@@ -9,13 +9,15 @@ Profiles:
 - The tray menu gains a **Profiles** submenu. Each profile has its own
   sign-in, settings, window state, and zoom, and the menu shows each
   profile's disk usage once it has been measured.
-- **New profile** seeds the new profile's settings from the current ones
+- **Add account** seeds the new profile's settings from the current ones
   and starts signed out. **Rename profile** changes the display name only.
   **Delete profile** permanently deletes a profile that is neither active
   nor the default, after a confirmation that names it and defaults to
   Cancel.
 - Switching profiles restarts Ruse. Profiles do not run side by side in
-  separate windows.
+  separate windows. The active profile is named in words in the tray
+  menu and, with the experimental compact shell on, in its context
+  menu under **Switch account (restarts Ruse)**.
 - The default profile keeps the existing data folders exactly, so an
   upgraded install keeps its sign-in, settings, and window state with
   nothing moved or copied. Other profiles live under `profiles\<id>\`,
