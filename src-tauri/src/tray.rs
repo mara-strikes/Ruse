@@ -25,6 +25,10 @@ pub struct TrayHandles {
     pub memory_bytes: Mutex<Option<u64>>,
     pub always_on_top: Mutex<CheckMenuItem<Wry>>,
     pub mini: Mutex<CheckMenuItem<Wry>>,
+    /// Experimental compact shell toggle (issues #34, #25, #33,
+    /// #36). Checked state mirrors `experimental_compact_shell`;
+    /// turning it off restores the stock shell exactly.
+    pub compact_shell: Mutex<CheckMenuItem<Wry>>,
     /// Disabled line showing the last measured memory, or no number at all.
     pub memory: Mutex<MenuItem<Wry>>,
     /// Disabled line showing provider reachability, or why there is none.
@@ -166,6 +170,14 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         "Mini mode",
         true,
         windowing::mini_active(app),
+        None::<&str>,
+    )?;
+    let compact_shell = CheckMenuItem::with_id(
+        app,
+        "compact-shell",
+        "Compact shell (experimental)",
+        true,
+        config.experimental_compact_shell,
         None::<&str>,
     )?;
     let send_log = MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;
@@ -388,6 +400,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
             &update_checks,
             &always_on_top,
             &mini,
+            &compact_shell,
             &send_log,
             &downloads,
             &memory,
@@ -412,6 +425,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
             memory: Mutex::new(memory),
             zoom: Mutex::new(zoom_items),
             mini: Mutex::new(mini),
+            compact_shell: Mutex::new(compact_shell),
             status: Mutex::new(status),
             profiles: Mutex::new(profile_items),
         },
@@ -509,6 +523,8 @@ pub fn refresh_profiles_menu(app: &AppHandle) {
                 fresh.memory.into_inner().expect("tray lock");
             *handles.zoom.lock().expect("tray lock") = fresh.zoom.into_inner().expect("tray lock");
             *handles.mini.lock().expect("tray lock") = fresh.mini.into_inner().expect("tray lock");
+            *handles.compact_shell.lock().expect("tray lock") =
+                fresh.compact_shell.into_inner().expect("tray lock");
             *handles.status.lock().expect("tray lock") =
                 fresh.status.into_inner().expect("tray lock");
             *handles.profiles.lock().expect("tray lock") =
@@ -1250,6 +1266,17 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "mini-mode" => windowing::toggle_mini(app),
+        // The existing setter owns the behaviour: enabling shows
+        // the overlay strips, disabling closes both and restores
+        // the stock shell exactly. It also syncs this checkmark,
+        // so the context menu and keyboard paths stay in step.
+        "compact-shell" => {
+            let wanted = !app
+                .state::<AppCore>()
+                .config_snapshot()
+                .experimental_compact_shell;
+            shell_chrome::set_compact_enabled(app, wanted);
+        }
         "send-log" => report::save_support_log(app),
         // The gate lives in `windowing::destroy_now` (AppCore::destroy_now_refusal).
         "destroy-now" => windowing::destroy_now(app),
@@ -1385,6 +1412,20 @@ pub fn sync_mini(app: &AppHandle, active: bool) {
         return;
     };
     let _ = item.set_checked(active);
+}
+
+/// Keeps the Compact shell checkmark on the configured state,
+/// including changes that did not come from the tray menu (the
+/// shell context menu and the in-window keyboard path both turn
+/// compact mode off through `shell_chrome::set_compact_enabled`).
+pub fn sync_compact_shell(app: &AppHandle, enabled: bool) {
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    let Ok(item) = handles.compact_shell.lock() else {
+        return;
+    };
+    let _ = item.set_checked(enabled);
 }
 
 /// Updates the tray status line. The text comes from `hud`, which clears it

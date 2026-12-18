@@ -1146,6 +1146,9 @@ pub fn set_compact_enabled(app: &AppHandle, enabled: bool) {
         }
     }
     sync(app);
+    // Every path that changes compact mode lands here, so the
+    // tray checkmark cannot drift from the configured state.
+    tray::sync_compact_shell(app, enabled);
     if !enabled {
         focus_main(app);
     }
