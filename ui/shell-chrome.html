@@ -779,6 +779,9 @@
         if (autoExpand()) {
           hoverTimer = window.setTimeout(function () {
             act(state.side === "left" ? "expand-left" : "expand-right");
+            announceRail(
+              state.side === "left" ? "Sidebar expanded" : "Inspector expanded"
+            );
           }, 180);
         }
       });
@@ -787,6 +790,9 @@
         if (autoCollapse() && !focusInside) {
           leaveTimer = window.setTimeout(function () {
             act(state.side === "left" ? "collapse-left" : "collapse-right");
+            announceRail(
+              state.side === "left" ? "Sidebar collapsed" : "Inspector collapsed"
+            );
           }, 350);
         }
       });
