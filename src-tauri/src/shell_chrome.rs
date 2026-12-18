@@ -41,7 +41,7 @@ use tauri::{
 use crate::config::{CompactLeftMode, CompactRightTab, Config};
 use crate::profiles::Registry;
 use crate::state::{AppCore, Phase, START_URL, WINDOW_LABEL};
-use crate::{profiles, ram, tray, windowing, zoom};
+use crate::{command_palette, profiles, ram, tray, windowing, zoom};
 
 pub const LEFT_LABEL: &str = "shell-left";
 pub const RIGHT_LABEL: &str = "shell-right";
@@ -114,6 +114,8 @@ pub enum Action {
     CompactOff,
     MenuLeft,
     MenuRight,
+    PaletteOpen,
+    PaletteClose,
 }
 
 /// What a shell page can ask for over the cancelled-navigation bridge:
@@ -206,6 +208,8 @@ fn fixed_action(name: &str) -> Option<Action> {
         "compact-off" => Action::CompactOff,
         "menu-left" => Action::MenuLeft,
         "menu-right" => Action::MenuRight,
+        "palette-open" => Action::PaletteOpen,
+        "palette-close" => Action::PaletteClose,
         _ => return None,
     })
 }
@@ -252,16 +256,19 @@ pub fn parse_shell_url(url: &Url) -> Option<ShellRequest> {
 /// names something that exists right now, in a fresh registry
 /// snapshot, so a stale or hand-crafted navigation cannot act on a
 /// profile that is not there. Palette entries are checked against
-/// the catalog the shell can build today, which is the profile
-/// entries; `action:` and `setting:` entries are refused until the
-/// palette catalog itself lands and can vouch for them.
-pub fn validate_request(request: &ShellRequest, registry: &Registry) -> bool {
+/// a freshly built catalog, so only an entry the shell is
+/// offering right now can be activated.
+pub fn validate_request(request: &ShellRequest, registry: &Registry, config: &Config) -> bool {
     let profile_exists = |id: &str| registry.profiles.iter().any(|profile| profile.id == id);
     match request {
         ShellRequest::Chrome(_) => true,
-        ShellRequest::PaletteActivate(entry_id) => entry_id
-            .strip_prefix("profile:")
-            .is_some_and(profile_exists),
+        ShellRequest::PaletteActivate(entry_id) => {
+            // Navigation state only disables rows; it never removes
+            // them, so existence does not depend on it here.
+            // Activation checks the enabled flag itself.
+            let entries = command_palette::catalog(registry, config, (true, true));
+            command_palette::catalog_contains(&entries, entry_id)
+        }
         ShellRequest::RailSwitch(id) => profile_exists(id),
         ShellRequest::RailReorder { id, .. } => profile_exists(id),
     }
@@ -739,48 +746,65 @@ pub fn close_overlays(app: &AppHandle) {
     }
 }
 
-/// Routes one bridge request. Fixed chrome actions run as before.
-/// The parameterized palette and rail forms are revalidated against
-/// a fresh registry snapshot and then deliberately not acted on yet:
-/// the palette window and the rail land in their own changes, and
-/// until they do these forms are accepted, checked and logged as
-/// unhandled rather than half-wired to a behaviour nobody reviewed.
-/// Returns whether the request was handled.
+/// Routes one bridge request. Fixed chrome actions run as before,
+/// except the palette open and close names, which work in and out
+/// of compact mode and so bypass the compact gate. Palette
+/// activation is revalidated against a fresh catalog inside
+/// `command_palette::activate`. The rail forms are revalidated
+/// against a fresh registry snapshot and then deliberately not
+/// acted on yet: the rail lands in its own change, and until it
+/// does these forms are accepted, checked and logged as unhandled
+/// rather than half-wired to a behaviour nobody reviewed. Returns
+/// whether the request was handled.
 pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
-    if let ShellRequest::Chrome(action) = request {
-        handle_action(app, action);
-        return true;
-    }
-    let registry = app.state::<AppCore>().registry_snapshot();
-    if !validate_request(&request, &registry) {
-        log::warn!("shell request refused: it names nothing in the registry");
-        return false;
-    }
-    match &request {
-        ShellRequest::PaletteActivate(_) => {
-            log::info!("palette activation received before the palette exists; not handled")
+    match request {
+        ShellRequest::Chrome(Action::PaletteOpen) => {
+            command_palette::toggle_from_shell(app);
+            true
         }
-        ShellRequest::RailSwitch(_) => {
-            log::info!("rail switch received before the rail exists; not handled")
+        ShellRequest::Chrome(Action::PaletteClose) => {
+            command_palette::close(app);
+            true
         }
-        ShellRequest::RailReorder { .. } => {
-            log::info!("rail reorder received before the rail exists; not handled")
+        ShellRequest::Chrome(action) => {
+            handle_action(app, action);
+            true
         }
-        ShellRequest::Chrome(_) => unreachable!("chrome actions return above"),
+        ShellRequest::PaletteActivate(entry_id) => command_palette::activate(app, &entry_id),
+        request @ (ShellRequest::RailSwitch(_) | ShellRequest::RailReorder { .. }) => {
+            let registry = app.state::<AppCore>().registry_snapshot();
+            let config = app.state::<AppCore>().config_snapshot();
+            if !validate_request(&request, &registry, &config) {
+                log::warn!("shell request refused: it names nothing in the registry");
+                return false;
+            }
+            log::info!("rail request received before the rail exists; not handled");
+            false
+        }
     }
-    false
 }
 
 /// Runs one chrome action. Every action ends in a sync, so the
 /// overlays, their state and the persisted config cannot drift apart.
 pub fn handle_action(app: &AppHandle, action: Action) {
-    let Some(chrome) = app.try_state::<ShellChrome>() else {
-        return;
-    };
     let config = app.state::<AppCore>().config_snapshot();
     if !config.experimental_compact_shell {
         return;
     }
+    run_action(app, action);
+}
+
+/// Runs one chrome action without the compact mode gate. The
+/// command palette dispatches its navigation, zoom and pin rows
+/// through here, because the palette works with compact mode off;
+/// the strip actions keep the gate in `handle_action` above, so
+/// exact stock restore for the strips is unchanged. Only actions
+/// the palette catalog offers are ever passed in.
+pub(crate) fn run_action(app: &AppHandle, action: Action) {
+    let Some(chrome) = app.try_state::<ShellChrome>() else {
+        return;
+    };
+    let config = app.state::<AppCore>().config_snapshot();
     match action {
         Action::Back => page_navigate(app, PageNav::Back),
         Action::Forward => page_navigate(app, PageNav::Forward),
@@ -853,6 +877,8 @@ pub fn handle_action(app: &AppHandle, action: Action) {
         Action::CompactOff => set_compact_enabled(app, false),
         Action::MenuLeft => show_context_menu(app, Side::Left),
         Action::MenuRight => show_context_menu(app, Side::Right),
+        Action::PaletteOpen => command_palette::toggle_from_shell(app),
+        Action::PaletteClose => command_palette::close(app),
     }
     sync(app);
 }
@@ -891,7 +917,7 @@ pub fn set_compact_enabled(app: &AppHandle, enabled: bool) {
     }
 }
 
-fn focus_main(app: &AppHandle) {
+pub(crate) fn focus_main(app: &AppHandle) {
     if let Some(main) = app.get_webview_window(WINDOW_LABEL) {
         let _ = main.set_focus();
     }
@@ -947,7 +973,7 @@ fn page_navigate(app: &AppHandle, nav: PageNav) {
 
 /// Whether back and forward have anywhere to go, read from the core
 /// so the strip buttons disable honestly instead of guessing.
-fn navigation_state(app: &AppHandle) -> (bool, bool) {
+pub(crate) fn navigation_state(app: &AppHandle) -> (bool, bool) {
     let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
         return (false, false);
     };
@@ -1305,53 +1331,76 @@ mod tests {
                 },
             ],
         };
+        let config = Config::default();
         // Fixed actions need no registry entry.
         assert!(validate_request(
             &ShellRequest::Chrome(Action::Back),
-            &registry
+            &registry,
+            &config
         ));
         // Ids that exist right now pass; ids that do not, however
         // well shaped, are refused at dispatch.
         assert!(validate_request(
             &ShellRequest::RailSwitch("work".to_string()),
-            &registry
+            &registry,
+            &config
         ));
         assert!(!validate_request(
             &ShellRequest::RailSwitch("gone".to_string()),
-            &registry
+            &registry,
+            &config
         ));
         assert!(validate_request(
             &ShellRequest::RailReorder {
                 id: "default".to_string(),
                 index: 1,
             },
-            &registry
+            &registry,
+            &config
         ));
         assert!(!validate_request(
             &ShellRequest::RailReorder {
                 id: "gone".to_string(),
                 index: 0,
             },
-            &registry
+            &registry,
+            &config
         ));
-        // Palette profile entries vouch through the same registry.
-        // Action and setting entries wait for the palette catalog
-        // that can vouch for them, so they are refused for now.
+        // Palette entries vouch through a freshly built catalog:
+        // profile, action and setting rows the shell offers right
+        // now pass, and anything else is refused.
         assert!(validate_request(
             &ShellRequest::PaletteActivate("profile:work".to_string()),
-            &registry
+            &registry,
+            &config
         ));
         assert!(!validate_request(
             &ShellRequest::PaletteActivate("profile:gone".to_string()),
-            &registry
+            &registry,
+            &config
         ));
-        assert!(!validate_request(
+        assert!(validate_request(
             &ShellRequest::PaletteActivate("action:zoom-in".to_string()),
-            &registry
+            &registry,
+            &config
+        ));
+        assert!(validate_request(
+            &ShellRequest::PaletteActivate("setting:always-on-top".to_string()),
+            &registry,
+            &config
+        ));
+        // An entry the catalog is not offering is refused, even
+        // though it is well shaped: pin rows need compact mode,
+        // and no chat row exists to activate.
+        assert!(!validate_request(
+            &ShellRequest::PaletteActivate("action:pin-left".to_string()),
+            &registry,
+            &config
         ));
         assert!(!validate_request(
-            &ShellRequest::PaletteActivate("setting:always-on-top".to_string()),
-            &registry
+            &ShellRequest::PaletteActivate("action:new-side-chat".to_string()),
+            &registry,
+            &config
         ));
     }
 
