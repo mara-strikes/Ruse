@@ -169,6 +169,33 @@ pub fn switcher_label(profile: &Profile, active_id: &str) -> String {
     }
 }
 
+/// The profile a cycle hotkey press lands on: the next one in
+/// registry order, wrapping at the end. `None` when there is nothing
+/// to cycle to, so a single profile install never restarts itself.
+pub fn cycle_target(registry: &Registry) -> Option<&Profile> {
+    if registry.profiles.len() < 2 {
+        return None;
+    }
+    let active = registry
+        .profiles
+        .iter()
+        .position(|p| p.id == registry.active_id)
+        .unwrap_or(0);
+    registry
+        .profiles
+        .get((active + 1) % registry.profiles.len())
+}
+
+/// The profile at a one based position, for Ctrl+1 to Ctrl+9.
+/// Positions past the end are `None`, and the key then belongs to the
+/// page untouched.
+pub fn profile_at_position(registry: &Registry, position: usize) -> Option<&Profile> {
+    if position == 0 {
+        return None;
+    }
+    registry.profiles.get(position - 1)
+}
+
 /// Returns the current Unix timestamp in seconds.
 pub fn now() -> i64 {
     SystemTime::now()
@@ -1050,6 +1077,32 @@ mod tests {
         assert!(set_accent(&mut registry, DEFAULT_ID, "green").is_err());
         assert_eq!(registry.profiles[0].accent, "#00ff00");
         assert!(set_accent(&mut registry, "ghost", "#00ff00").is_err());
+    }
+
+    #[test]
+    fn cycling_wraps_and_positions_are_one_based() {
+        let root = temp_root("cycle");
+        let mut registry = load_or_migrate(&root);
+        assert!(cycle_target(&registry).is_none());
+        let seed = Config::default();
+        let second = create(&root, &mut registry, "Second", &seed).expect("create second");
+        let third = create(&root, &mut registry, "Third", &seed).expect("create third");
+        assert_eq!(
+            cycle_target(&registry).map(|p| p.id.as_str()),
+            Some(second.id.as_str())
+        );
+        registry.active_id = third.id.clone();
+        assert_eq!(
+            cycle_target(&registry).map(|p| p.id.as_str()),
+            Some(DEFAULT_ID)
+        );
+        assert_eq!(
+            profile_at_position(&registry, 2).map(|p| p.id.as_str()),
+            Some(second.id.as_str())
+        );
+        assert!(profile_at_position(&registry, 0).is_none());
+        assert!(profile_at_position(&registry, 4).is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

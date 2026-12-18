@@ -113,6 +113,12 @@ pub struct Config {
     /// UTC timestamp of the last failed automatic check. It holds the next
     /// automatic try back for six hours and clears on the next success.
     pub last_update_failure: Option<String>,
+    /// Global hotkey that cycles to the next profile. `None` uses the
+    /// documented default candidates, `"off"` registers nothing, and
+    /// any other value is the one combination to try, for example
+    /// `"Ctrl+Alt+P"`. Read from the active profile's config, so each
+    /// profile can carry its own choice.
+    pub profile_cycle_hotkey: Option<String>,
     /// Version the user answered Later on. Manual checks still show it.
     pub dismissed_version: Option<String>,
     /// UTC timestamp of that Later answer.
@@ -251,6 +257,7 @@ impl Default for Config {
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
+            profile_cycle_hotkey: None,
             dismissed_version: None,
             dismissed_at: None,
         }
