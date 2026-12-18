@@ -91,33 +91,23 @@ pub struct Config {
 }
 
 /// Left strip behaviour in compact shell mode (issue 25).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CompactLeftMode {
     Expanded,
     Slim,
+    #[default]
     Hover,
-}
-
-impl Default for CompactLeftMode {
-    fn default() -> Self {
-        Self::Hover
-    }
 }
 
 /// Inspector tabs in compact shell mode (issue 33). Both tabs show
 /// shell owned state only; page owned panels stay in the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CompactRightTab {
+    #[default]
     Shell,
     Window,
-}
-
-impl Default for CompactRightTab {
-    fn default() -> Self {
-        Self::Shell
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
