@@ -133,8 +133,7 @@ pub fn step_for(app: &AppHandle, label: &str, up: bool, reason: &str) -> f64 {
     let current = app
         .state::<AppCore>()
         .config_snapshot_for_label(label)
-        .map(|config| config.zoom_factor)
-        .unwrap_or(DEFAULT_ZOOM_FACTOR);
+        .map_or(DEFAULT_ZOOM_FACTOR, |config| config.zoom_factor);
     set_for(app, label, next_step(current, up), reason)
 }
 

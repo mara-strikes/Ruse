@@ -64,7 +64,7 @@ impl DownloadBook {
     }
 
     fn in_flight_for(&self, label: &str) -> bool {
-        self.in_flight.get(label).copied().unwrap_or(0) > 0
+        self.in_flight.get(label).is_some_and(|count| *count > 0)
     }
 
     #[cfg(test)]

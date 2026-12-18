@@ -358,8 +358,7 @@ fn install_palette_key(window: &WebviewWindow, app: &AppHandle, dismiss_only: bo
             && !handle
                 .state::<AppCore>()
                 .config_snapshot_for_label(&label)
-                .map(|config| config.command_palette_enabled)
-                .unwrap_or(false)
+                .is_some_and(|config| config.command_palette_enabled)
         {
             return false;
         }

@@ -1761,8 +1761,7 @@ pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
         let enabled = overlays_apply_to_host(core.is_primary_label(&label))
             && core
                 .config_snapshot_for_label(&label)
-                .map(|config| config.experimental_compact_shell)
-                .unwrap_or(false);
+                .is_some_and(|config| config.experimental_compact_shell);
         let Some(command) = key_command(
             press.virtual_key,
             press.ctrl,

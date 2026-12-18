@@ -831,15 +831,9 @@ pub fn destroy_now_for(app: &AppHandle, label: &str) {
     destroy_window(app, label);
 }
 
-/// WebView2's browser process died (failure kind 0) in the primary
-/// window. The label-routed path is `rebuild_after_process_failure_for`.
-pub fn rebuild_after_process_failure(app: &AppHandle) {
-    let label = app.state::<AppCore>().primary_label();
-    rebuild_after_process_failure_for(app, &label);
-}
-
-/// The window addressed by `label` cannot show a page again, so it
-/// is destroyed and rebuilt on that slot's last recorded muse.ai
+/// WebView2's browser process died (failure kind 0) in the window
+/// addressed by `label`. That window cannot show a page again, so
+/// it is destroyed and rebuilt on its slot's last recorded muse.ai
 /// page (N2, 1.1.4), with the window state saved first (B7). The
 /// download counter and reservations are cleared here: the page
 /// that owned them is gone and no completion callback can ever
