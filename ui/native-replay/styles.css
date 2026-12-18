@@ -210,7 +210,7 @@ p code {
 }
 .bubble-controls input[type="range"] { min-height: 44px; flex: 1; }
 .bubble-controls .check { justify-content: flex-start; }
-.bubble-controls .check input { width: 22px; height: 22px; }
+.bubble-controls .check input { width: 44px; height: 44px; }
 #bubble-warning { color: #ffb4a2; font-size: 13px; margin: 4px 0; }
 .bubble-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .import-label {
