@@ -152,6 +152,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `window.x` | number or null | `null` | Restored left position. Ignored if it would be off screen. |
 | `window.y` | number or null | `null` | Restored top position. Ignored if it would be off screen. |
 | `window.maximized` | boolean | `false` | Restore maximized. |
+| `window_by_profile` | object | `{}` | Window geometry per profile (`gpu-on`, `gpu-off`), same shape as `window`. Written by Ruse; `window` mirrors the active profile so older builds still restore it. |
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `false` | Hardware acceleration. Off uses a separate profile, see below. |
 | `oled_black` | boolean | `false` | Fork only: rewrite dark page backgrounds to true black (#000) for OLED screens. Config file only, no tray toggle yet. |
@@ -175,7 +176,7 @@ WebViews with different browser arguments use different data directories, so the
 %LOCALAPPDATA%\com.samer.musewrapper\webview2-gpu-off
 ```
 
-Flipping `gpu_acceleration` means signing in again in that profile. The GPU on profile, `%LOCALAPPDATA%\com.samer.musewrapper\webview2`, is the main one.
+Flipping `gpu_acceleration` means signing in again in that profile. Each profile keeps its own window position, size and maximized state, saved shortly after a move or resize settles, so the geometry also survives a crash or a hard kill. The GPU on profile, `%LOCALAPPDATA%\com.samer.musewrapper\webview2`, is the main one.
 
 ## Logs
 

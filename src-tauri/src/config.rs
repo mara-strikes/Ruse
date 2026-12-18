@@ -1,4 +1,5 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -21,7 +22,14 @@ pub const DEFAULT_WINDOW_HEIGHT: u32 = 900;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Legacy single window geometry. Kept written as a mirror of the active
+    /// profile entry in `window_by_profile`, so an older build reading this
+    /// file still restores the active profile geometry.
     pub window: WindowState,
+    /// Window geometry per profile, keyed by `profile_key`. Entries for
+    /// profiles that are not active are preserved on save, never pruned.
+    #[serde(default, deserialize_with = "deserialize_window_by_profile")]
+    pub window_by_profile: BTreeMap<String, WindowState>,
     pub hidden_threshold_minutes: u32,
     pub gpu_acceleration: bool,
     /// Fork only, not upstream: rewrite dark page backgrounds to true
@@ -84,6 +92,69 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+/// The stable key geometry is stored under for the active profile. Today the
+/// two profiles are the GPU on and GPU off WebView data directories. When
+/// named profiles land, this returns the profile id instead, and no other
+/// code hardcodes the key strings.
+pub fn profile_key(gpu_acceleration: bool) -> &'static str {
+    if gpu_acceleration {
+        "gpu-on"
+    } else {
+        "gpu-off"
+    }
+}
+
+/// One corrupt entry falls back to defaults without taking the rest of the
+/// config, or the other profiles, with it.
+fn deserialize_window_by_profile<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<String, WindowState>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .map(|(key, value)| {
+            let state = serde_json::from_value(value).unwrap_or_default();
+            (key, state)
+        })
+        .collect())
+}
+
+impl WindowState {
+    fn sanitize(&mut self) {
+        self.width = self.width.clamp(MIN_WINDOW_WIDTH, 10_000);
+        self.height = self.height.clamp(MIN_WINDOW_HEIGHT, 10_000);
+    }
+
+    /// Folds one live observation into the saved geometry. A maximized window
+    /// records the flag only, so the restore size and position underneath are
+    /// preserved for the unmaximize that follows.
+    pub fn observed(
+        &self,
+        maximized: Option<bool>,
+        size: Option<(f64, f64)>,
+        position: Option<(i32, i32)>,
+    ) -> WindowState {
+        let mut next = self.clone();
+        if let Some(maximized) = maximized {
+            next.maximized = maximized;
+        }
+        if !next.maximized {
+            if let Some((width, height)) = size {
+                next.width = width.round().max(MIN_WINDOW_WIDTH as f64) as u32;
+                next.height = height.round().max(MIN_WINDOW_HEIGHT as f64) as u32;
+            }
+            if let Some((x, y)) = position {
+                next.x = Some(x);
+                next.y = Some(y);
+            }
+        }
+        next
+    }
+}
+
 impl Default for WindowState {
     fn default() -> Self {
         Self {
@@ -100,6 +171,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             window: WindowState::default(),
+            window_by_profile: BTreeMap::new(),
             hidden_threshold_minutes: DEFAULT_THRESHOLD_MINUTES,
             gpu_acceleration: false,
             oled_black: false,
@@ -143,15 +215,48 @@ impl Config {
         );
     }
 
+    /// Geometry for the active profile. A profile with no entry yet gets the
+    /// defaults, never another profile geometry.
+    pub fn active_window(&self) -> WindowState {
+        self.window_by_profile
+            .get(profile_key(self.gpu_acceleration))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Records geometry for the active profile and mirrors it into the legacy
+    /// `window` field for downgrade compatibility. Other profiles keep their
+    /// entries untouched.
+    pub fn record_active_window(&mut self, state: WindowState) {
+        self.window = state.clone();
+        self.window_by_profile
+            .insert(profile_key(self.gpu_acceleration).to_string(), state);
+    }
+
+    /// A config written before per-profile geometry has only the legacy
+    /// `window` field. Seed the active profile from it once, so no window
+    /// moves on upgrade. A map that already holds entries is left alone: the
+    /// legacy field then mirrors whichever profile saved last, which may not
+    /// be the active one.
+    fn migrate_window_profiles(&mut self) {
+        if self.window_by_profile.is_empty() {
+            let legacy = self.window.clone();
+            self.window_by_profile
+                .insert(profile_key(self.gpu_acceleration).to_string(), legacy);
+        }
+    }
+
     /// Keeps hand edited values inside ranges the app can survive.
     pub fn sanitize(&mut self) {
         self.hidden_threshold_minutes = self
             .hidden_threshold_minutes
             .clamp(MIN_THRESHOLD_MINUTES, MAX_THRESHOLD_MINUTES);
-        self.window.width = self.window.width.clamp(MIN_WINDOW_WIDTH, 10_000);
+        self.window.sanitize();
+        for state in self.window_by_profile.values_mut() {
+            state.sanitize();
+        }
         // A hand edited threshold above this is a typo, not a memory budget.
         self.ram_warning_threshold_mib = self.ram_warning_threshold_mib.min(65_536);
-        self.window.height = self.window.height.clamp(MIN_WINDOW_HEIGHT, 10_000);
         // A hand edited file can hold `null`, a string of digits or a division
         // by zero result. Clamping alone would keep a NaN a NaN, so a value
         // that is not a usable number goes back to the default.
@@ -166,9 +271,13 @@ impl Config {
 /// Reads the config file. Missing or unreadable file, and any parse error, both
 /// fall back to safe defaults so the app always starts.
 pub fn load(path: &Path) -> Config {
+    let mut parsed = false;
     let mut config = match fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str::<Config>(&text) {
-            Ok(config) => config,
+            Ok(config) => {
+                parsed = true;
+                config
+            }
             Err(error) => {
                 log::warn!(
                     "config file {} is not valid JSON ({}), using defaults",
@@ -181,6 +290,9 @@ pub fn load(path: &Path) -> Config {
         Err(_) => Config::default(),
     };
     config.migrate_retired_switch();
+    if parsed {
+        config.migrate_window_profiles();
+    }
     config.sanitize();
     config
 }
@@ -531,6 +643,15 @@ mod tests {
                 maximized: true,
                 ..WindowState::default()
             },
+            window_by_profile: BTreeMap::from([(
+                profile_key(false).to_string(),
+                WindowState {
+                    x: Some(-1200),
+                    y: Some(40),
+                    maximized: true,
+                    ..WindowState::default()
+                },
+            )]),
             ..Config::default()
         };
         save(&path, &config).expect("save config");
@@ -547,5 +668,101 @@ mod tests {
         save(&path, &config).expect("save config");
         assert!(load(&path).always_on_top);
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+    #[test]
+    fn legacy_geometry_seeds_the_active_profile_once() {
+        let path = temp_config_path("window-migration");
+        fs::write(
+            &path,
+            r#"{"gpu_acceleration": true, "window": {"width": 800, "height": 600, "x": 10, "y": 20, "maximized": true}}"#,
+        )
+        .expect("write legacy file");
+        let config = load(&path);
+        assert_eq!(config.active_window().width, 800);
+        assert_eq!(config.active_window().x, Some(10));
+        assert!(config.active_window().maximized);
+        save(&path, &config).expect("save migrated config");
+        let text = fs::read_to_string(&path).expect("read back");
+        assert!(text.contains("\"window_by_profile\""));
+        assert!(text.contains("\"gpu-on\""));
+        // The legacy mirror stays, so an older build restores the same geometry.
+        assert_eq!(load(&path).window.width, 800);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn profiles_keep_separate_geometry_and_unknown_keys_survive() {
+        let path = temp_config_path("window-profiles");
+        let mut config = Config::default();
+        config.record_active_window(WindowState {
+            width: 900,
+            ..WindowState::default()
+        });
+        config.gpu_acceleration = true;
+        // No entry yet: defaults, not the other profile geometry.
+        assert_eq!(config.active_window().width, DEFAULT_WINDOW_WIDTH);
+        config.record_active_window(WindowState {
+            width: 1200,
+            maximized: true,
+            ..WindowState::default()
+        });
+        config.window_by_profile.insert(
+            "future-profile".to_string(),
+            WindowState {
+                width: 640,
+                ..WindowState::default()
+            },
+        );
+        save(&path, &config).expect("save config");
+        let mut loaded = load(&path);
+        assert_eq!(loaded.active_window().width, 1200);
+        assert_eq!(loaded.window.width, 1200, "legacy field mirrors the active profile");
+        loaded.gpu_acceleration = false;
+        assert_eq!(loaded.active_window().width, 900);
+        assert_eq!(
+            loaded.window_by_profile["future-profile"].width, 640,
+            "unknown profile keys are preserved, never pruned"
+        );
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn every_profile_entry_is_sanitized_and_a_corrupt_entry_falls_back() {
+        let path = temp_config_path("window-sanitize");
+        fs::write(
+            &path,
+            r#"{"window_by_profile": {"gpu-off": {"width": 10, "height": 99999}, "gpu-on": "not geometry", "other": {"width": 5, "height": 5}}}"#,
+        )
+        .expect("write file");
+        let config = load(&path);
+        assert_eq!(config.window_by_profile["gpu-off"].width, MIN_WINDOW_WIDTH);
+        assert_eq!(config.window_by_profile["gpu-off"].height, 10_000);
+        assert_eq!(
+            config.window_by_profile["gpu-on"],
+            WindowState::default(),
+            "a corrupt entry falls back without taking the rest with it"
+        );
+        assert_eq!(config.window_by_profile["other"].width, MIN_WINDOW_WIDTH);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn maximized_observation_preserves_restore_geometry() {
+        let saved = WindowState {
+            width: 1000,
+            height: 700,
+            x: Some(30),
+            y: Some(40),
+            maximized: false,
+        };
+        let maximized = saved.observed(Some(true), Some((1920.0, 1040.0)), Some((-8, -8)));
+        assert!(maximized.maximized);
+        assert_eq!(maximized.width, 1000);
+        assert_eq!(maximized.x, Some(30));
+        let restored = maximized.observed(Some(false), Some((1100.4, 750.6)), Some((50, 60)));
+        assert!(!restored.maximized);
+        assert_eq!(restored.width, 1100);
+        assert_eq!(restored.height, 751);
+        assert_eq!(restored.x, Some(50));
     }
 }
