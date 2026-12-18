@@ -13,8 +13,8 @@ use crate::state::{
     WINDOW_LABEL,
 };
 use crate::{
-    downloads, hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks,
-    zoom,
+    downloads, hotkeys, logging, navigation, notify, permissions, screenshot, shell_chrome, tray,
+    webview_hooks, zoom,
 };
 
 /// The browser arguments every window is built with. Any argument string
@@ -99,6 +99,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let registered = hotkeys::register(app);
     app.manage(registered);
     tray::build(app)?;
+    shell_chrome::install(app);
 
     // After the tray exists: the tick in the menu is set here from what Windows
     // really has, and before the tray is built the write is silently dropped
@@ -291,6 +292,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // Before the first paint: a window rebuilt after a destroy comes back at the
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
+    shell_chrome::install_keys(&window, app);
     zoom::apply(app, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
     // the window that is really there: a window built during a rebuild is
@@ -338,6 +340,9 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         "window created in {} ms, target {target:?}",
         created_at.elapsed().as_millis()
     );
+    // Compact shell strips follow the window they overlay. With the
+    // mode off this is a no-op and the stock window stands alone.
+    shell_chrome::sync(app);
     Ok(())
 }
 
@@ -604,6 +609,7 @@ fn apply(app: &AppHandle, action: Action) {
             }
         }
         Action::HideWindow => {
+            shell_chrome::hide_overlays(app);
             if let Some(window) = &window {
                 if let Err(error) = window.hide() {
                     log::warn!("could not hide the window: {error}");
@@ -614,6 +620,9 @@ fn apply(app: &AppHandle, action: Action) {
         }
         Action::Destroy => destroy_window(app),
         Action::Recreate => recreate_window(app),
+    }
+    if matches!(action, Action::Show | Action::Focus) {
+        shell_chrome::sync(app);
     }
 }
 
@@ -628,6 +637,7 @@ fn destroy_window(app: &AppHandle) {
     // A suspended controller cannot be resumed once it is gone, and TrySuspend
     // has already been asked for by the Hide transition. Hiding here covers the
     // path where the process was started hidden.
+    shell_chrome::hide_overlays(app);
     let _ = window.hide();
     core.destroy_allowed.store(true, Ordering::SeqCst);
     log::info!("destroying the window after the hidden threshold");
@@ -915,6 +925,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             hide_to_tray(app);
         }
         WindowEvent::Destroyed => {
+            // The strips overlay this window and own nothing of their
+            // own, so they go with it. A rebuild recreates them.
+            shell_chrome::close_overlays(app);
             let core = app.state::<AppCore>();
             if core.rebuild_pending.swap(false, Ordering::SeqCst) {
                 let target = core
@@ -928,6 +941,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             }
         }
         WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+            shell_chrome::hide_overlays(app);
             let core = app.state::<AppCore>();
             if core.phase_now() == Phase::Visible {
                 log::info!("window minimized, suspending the webview");
@@ -939,6 +953,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         WindowEvent::Moved(_) => {
             schedule_settled_save(app);
+            // The strips track the window they overlay. Sync is a
+            // no-op while compact mode is off.
+            shell_chrome::sync(app);
         }
         WindowEvent::Resized(_) => {
             // Double clicking the strip title bar maximises it. That is the
@@ -960,6 +977,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                     apply(app, action);
                 }
             }
+            shell_chrome::sync(app);
+        }
+        WindowEvent::Focused(true) => {
+            shell_chrome::sync(app);
         }
         _ => {}
     }

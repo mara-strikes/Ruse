@@ -4,6 +4,33 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Experimental compact shell chrome:
+
+- A new `experimental_compact_shell` config switch, off by default.
+  When it is on, slim shell owned strips sit at both edges of the
+  window: back, forward, reload and home on the left with expanded,
+  slim and hover sidebar modes, and an auto hiding inspector on the
+  right with shell and window tabs. The strips overlay the page, so
+  expanding one never resizes the page or reflows the chat, and the
+  hosted page is not injected into or restyled. The page's own
+  sidebar and inspector remain page owned; this chrome sits beside
+  them rather than replacing them.
+- Every hover behaviour has a touch equivalent: 44 pixel targets,
+  tap to expand, long-press for the context menu, edge swipe to open
+  and close. The keyboard path is Ctrl+Shift+B for the sidebar,
+  Ctrl+Shift+I for the inspector and Ctrl+Shift+C to turn the mode
+  off, plus arrow keys, Shift+F10 and Esc inside the strips. While
+  the mode is off those keys pass through to the page untouched.
+- Right-clicking a strip opens a short native context menu with the
+  pin states checked, and the compact shell switch
+  itself at the bottom. Turning the mode off closes both strips and
+  restores the standard shell exactly; the panel choices are kept
+  for the next time it is turned on.
+- Each strip is a small WebView2 window with its own profile folder,
+  so the mode spends some memory the standard shell does not. The
+  profile button is a disabled placeholder until the profile manager
+  lands; it does not fake a switch.
+
 Provider status strip:
 
 - The tray menu gains a disabled status line. With the config-only

@@ -1,0 +1,1056 @@
+//! Experimental compact shell chrome (issues 34, 25, 33 and 36).
+//!
+//! The hosted page owns its own sidebar and inspector, and this shell
+//! cannot collapse page owned panels without injecting into the page,
+//! which the project rules forbid outside the click forwarder. So the
+//! compact shell is shell owned chrome instead: two slim overlay
+//! strips, one at each edge of the main window, drawn by a local page
+//! in their own windows. Expanding a strip resizes only the overlay,
+//! never the page webview, so there is no WebView resize stutter and
+//! no chat reflow. The page is not injected into, read or restyled.
+//!
+//! The mode is off by default (`experimental_compact_shell` in the
+//! config file). While it is off no chrome window exists and the
+//! in-window keys below pass through untouched, so the stock shell is
+//! restored exactly. The chrome page holds no Tauri API access: its
+//! buttons navigate to `ruse-shell://action/...`, which the navigation
+//! handler intercepts, cancels and turns into a shell action. State
+//! goes back the other way as a JSON assignment in the chrome window
+//! only, never in the hosted page.
+//!
+//! Cost, stated plainly: each strip is a WebView2 window with its own
+//! profile folder under the app data directory, so the mode spends
+//! memory the stock shell does not. That is part of why it is opt-in.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use serde::Serialize;
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuBuilder, MenuItem, PredefinedMenuItem};
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, Position, Size, Url, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, Wry,
+};
+
+use crate::config::{CompactLeftMode, CompactRightTab, Config};
+use crate::state::{AppCore, Phase, START_URL, WINDOW_LABEL};
+use crate::{ram, windowing, zoom};
+
+pub const LEFT_LABEL: &str = "shell-left";
+pub const RIGHT_LABEL: &str = "shell-right";
+
+/// Slim strip width. It is also the minimum touch target, so the strip
+/// never gets narrower than a finger even though the icons are small.
+pub const STRIP_WIDTH: f64 = 44.0;
+/// Expanded panel width before the window size caps it.
+pub const EXPANDED_WIDTH: f64 = 280.0;
+
+/// Hover intent delays, mirrored in ui/shell-chrome.html: long enough
+/// that crossing the edge does not open a panel, short enough that a
+/// deliberate hover feels immediate. Collapse waits longer so a small
+/// overshoot does not slam the panel shut.
+pub const HOVER_EXPAND_MS: u64 = 180;
+pub const HOVER_COLLAPSE_MS: u64 = 350;
+/// Long-press is the touch equivalent of right-click (issue 36).
+pub const LONG_PRESS_MS: u64 = 550;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    pub fn label(self) -> &'static str {
+        match self {
+            Side::Left => LEFT_LABEL,
+            Side::Right => RIGHT_LABEL,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Side::Left => "left",
+            Side::Right => "right",
+        }
+    }
+}
+
+/// What the chrome can ask the shell to do. Parsed from the intercepted
+/// `ruse-shell://action/<name>` navigation, so the page can only ever
+/// name one of these fixed actions, never a path or a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Back,
+    Forward,
+    Reload,
+    Home,
+    ExpandLeft,
+    CollapseLeft,
+    ToggleLeft,
+    PinLeft,
+    ModeExpanded,
+    ModeSlim,
+    ModeHover,
+    ExpandRight,
+    CollapseRight,
+    ToggleRight,
+    PinRight,
+    TabShell,
+    TabWindow,
+    Screenshot,
+    Downloads,
+    RefreshMemory,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    CompactOff,
+    MenuLeft,
+    MenuRight,
+}
+
+pub fn parse_action(url: &Url) -> Option<Action> {
+    if url.scheme() != "ruse-shell" || url.host_str() != Some("action") {
+        return None;
+    }
+    let name = url.path().trim_start_matches('/');
+    Some(match name {
+        "back" => Action::Back,
+        "forward" => Action::Forward,
+        "reload" => Action::Reload,
+        "home" => Action::Home,
+        "expand-left" => Action::ExpandLeft,
+        "collapse-left" => Action::CollapseLeft,
+        "toggle-left" => Action::ToggleLeft,
+        "pin-left" => Action::PinLeft,
+        "mode-expanded" => Action::ModeExpanded,
+        "mode-slim" => Action::ModeSlim,
+        "mode-hover" => Action::ModeHover,
+        "expand-right" => Action::ExpandRight,
+        "collapse-right" => Action::CollapseRight,
+        "toggle-right" => Action::ToggleRight,
+        "pin-right" => Action::PinRight,
+        "tab-shell" => Action::TabShell,
+        "tab-window" => Action::TabWindow,
+        "screenshot" => Action::Screenshot,
+        "downloads" => Action::Downloads,
+        "refresh-memory" => Action::RefreshMemory,
+        "zoom-in" => Action::ZoomIn,
+        "zoom-out" => Action::ZoomOut,
+        "zoom-reset" => Action::ZoomReset,
+        "compact-off" => Action::CompactOff,
+        "menu-left" => Action::MenuLeft,
+        "menu-right" => Action::MenuRight,
+        _ => return None,
+    })
+}
+
+/// One overlay rectangle in logical pixels, relative to the screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Panel widths for a window of this width. An expanded panel never
+/// covers the opposite strip, and when both sides are expanded they
+/// share the window instead of overlapping. At the 200 pixel minimum
+/// an expanded panel is 156 wide and the other strip stays reachable.
+pub fn panel_widths(window_width: f64, left_expanded: bool, right_expanded: bool) -> (f64, f64) {
+    let width = window_width.max(STRIP_WIDTH * 2.0);
+    let expanded_cap = match (left_expanded, right_expanded) {
+        (true, true) => (width / 2.0).max(STRIP_WIDTH),
+        (true, false) | (false, true) => (width - STRIP_WIDTH).max(STRIP_WIDTH),
+        (false, false) => STRIP_WIDTH,
+    };
+    let expanded = EXPANDED_WIDTH.min(expanded_cap);
+    (
+        if left_expanded { expanded } else { STRIP_WIDTH },
+        if right_expanded {
+            expanded
+        } else {
+            STRIP_WIDTH
+        },
+    )
+}
+
+/// Where the two overlays sit over a main window inner rectangle. The
+/// overlays span the full inner height and hug their edge; the page
+/// underneath keeps its size and position in every state.
+pub fn overlay_rects(
+    inner_x: f64,
+    inner_y: f64,
+    inner_width: f64,
+    inner_height: f64,
+    left_expanded: bool,
+    right_expanded: bool,
+) -> (Rect, Rect) {
+    let (left_width, right_width) = panel_widths(inner_width, left_expanded, right_expanded);
+    (
+        Rect {
+            x: inner_x,
+            y: inner_y,
+            width: left_width,
+            height: inner_height,
+        },
+        Rect {
+            x: inner_x + inner_width - right_width,
+            y: inner_y,
+            width: right_width,
+            height: inner_height,
+        },
+    )
+}
+
+/// In-window keys while compact mode is on. Ctrl+Shift is used because
+/// Ctrl+Alt arrives as AltGr on many layouts and belongs to the page
+/// (the same rule the zoom keys follow). While compact mode is off
+/// every key passes through, so the stock shell keeps its keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCommand {
+    ToggleLeft,
+    ToggleRight,
+    CompactOff,
+}
+
+const VK_B: u32 = 0x42;
+const VK_C: u32 = 0x43;
+const VK_I: u32 = 0x49;
+
+pub fn key_command(
+    virtual_key: u32,
+    ctrl_down: bool,
+    shift_down: bool,
+    alt_down: bool,
+    compact_enabled: bool,
+) -> Option<KeyCommand> {
+    if !compact_enabled || !ctrl_down || !shift_down || alt_down {
+        return None;
+    }
+    match virtual_key {
+        VK_B => Some(KeyCommand::ToggleLeft),
+        VK_I => Some(KeyCommand::ToggleRight),
+        VK_C => Some(KeyCommand::CompactOff),
+        _ => None,
+    }
+}
+
+/// One context menu row (issue 36): a fixed id the shell dispatches, a
+/// label, and a check state where the row is a toggle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuSpec {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub checked: Option<bool>,
+}
+
+/// The sidebar and inspector context menu. Contextual and short: every
+/// row acts on the shell chrome it was opened from, toggles carry
+/// their state, and nothing here duplicates a settings page. Profile
+/// and workspace rows join this menu when profiles exist; inventing
+/// them now would put dead items in front of the user.
+pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
+    vec![
+        MenuSpec {
+            id: "shell-reload",
+            label: "Reload page",
+            checked: None,
+        },
+        MenuSpec {
+            id: "shell-home",
+            label: "Home",
+            checked: None,
+        },
+        MenuSpec {
+            id: "shell-pin-left",
+            label: "Pin sidebar",
+            checked: Some(config.compact_left_mode == CompactLeftMode::Expanded),
+        },
+        MenuSpec {
+            id: "shell-pin-right",
+            label: "Pin inspector",
+            checked: Some(config.compact_right_pinned),
+        },
+        MenuSpec {
+            id: "shell-screenshot",
+            label: "Screenshot to clipboard",
+            checked: None,
+        },
+        MenuSpec {
+            id: "shell-compact-off",
+            label: "Compact shell (experimental)",
+            checked: Some(config.experimental_compact_shell),
+        },
+    ]
+}
+
+/// The profile the chrome shows until the profile manager lands. A
+/// stub interface on purpose: the profiles lane replaces this label
+/// with the real active profile without touching the chrome layout,
+/// and the button stays disabled rather than faking a switch.
+pub fn profile_label() -> &'static str {
+    "Default profile"
+}
+
+/// Live chrome state. Expanded or slim is a momentary visual state;
+/// the persisted choices (mode, pin, tab) live in the config.
+pub struct ShellChrome {
+    left_expanded: Mutex<bool>,
+    right_expanded: Mutex<bool>,
+    /// Last measured shell memory, shown in the inspector. `None`
+    /// until the user asks for a measurement from the panel.
+    memory: Mutex<Option<u64>>,
+    /// The context menu is kept alive while it is on screen; dropping
+    /// it early can dismiss it before a row is picked.
+    menu: Mutex<Option<Menu<Wry>>>,
+    /// Window creation is deferred to the main thread, and this flag
+    /// keeps a burst of move events from queueing it twice.
+    creating: AtomicBool,
+}
+
+impl ShellChrome {
+    fn expanded(&self, side: Side) -> bool {
+        let cell = match side {
+            Side::Left => &self.left_expanded,
+            Side::Right => &self.right_expanded,
+        };
+        cell.lock().map(|value| *value).unwrap_or(false)
+    }
+
+    fn set_expanded(&self, side: Side, expanded: bool) {
+        let cell = match side {
+            Side::Left => &self.left_expanded,
+            Side::Right => &self.right_expanded,
+        };
+        if let Ok(mut value) = cell.lock() {
+            *value = expanded;
+        }
+    }
+}
+
+/// Registers the chrome state. Called once during setup; no window is
+/// created here, so a stock start stays a stock start.
+pub fn install(app: &AppHandle) {
+    let config = app.state::<AppCore>().config_snapshot();
+    app.manage(ShellChrome {
+        left_expanded: Mutex::new(config.compact_left_mode == CompactLeftMode::Expanded),
+        right_expanded: Mutex::new(config.compact_right_pinned),
+        memory: Mutex::new(None),
+        menu: Mutex::new(None),
+        creating: AtomicBool::new(false),
+    });
+    if config.experimental_compact_shell {
+        log::info!("experimental compact shell is on");
+    }
+}
+
+/// The JSON the chrome page renders from. Field names are camelCase
+/// for the page; everything in it is shell owned state.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChromeState {
+    side: &'static str,
+    expanded: bool,
+    left_mode: &'static str,
+    right_pinned: bool,
+    right_tab: &'static str,
+    can_go_back: bool,
+    can_go_forward: bool,
+    host: String,
+    profile_label: &'static str,
+    zoom_percent: i64,
+    memory: Option<String>,
+    hover_expand_ms: u64,
+    hover_collapse_ms: u64,
+    long_press_ms: u64,
+}
+
+fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
+    let config = app.state::<AppCore>().config_snapshot();
+    let chrome = app.state::<ShellChrome>();
+    let (can_go_back, can_go_forward) = navigation_state(app);
+    ChromeState {
+        side: side.name(),
+        expanded: chrome.expanded(side),
+        left_mode: match config.compact_left_mode {
+            CompactLeftMode::Expanded => "expanded",
+            CompactLeftMode::Slim => "slim",
+            CompactLeftMode::Hover => "hover",
+        },
+        right_pinned: config.compact_right_pinned,
+        right_tab: match config.compact_right_tab {
+            CompactRightTab::Shell => "shell",
+            CompactRightTab::Window => "window",
+        },
+        can_go_back,
+        can_go_forward,
+        host: current_host(),
+        profile_label: profile_label(),
+        zoom_percent: zoom::percent(config.zoom_factor),
+        memory: chrome
+            .memory
+            .lock()
+            .ok()
+            .and_then(|value| *value)
+            .map(ram::format_mib),
+        hover_expand_ms: HOVER_EXPAND_MS,
+        hover_collapse_ms: HOVER_COLLAPSE_MS,
+        long_press_ms: LONG_PRESS_MS,
+    }
+}
+
+/// The host of the last completed muse.ai page, for the compact
+/// address field. Origin only: the path can carry a chat identifier
+/// and the chrome does not need it.
+fn current_host() -> String {
+    AppCore::last_muse_url()
+        .and_then(|text| text.parse::<Url>().ok())
+        .and_then(|url| url.host_str().map(str::to_string))
+        .unwrap_or_else(|| "muse.ai".to_string())
+}
+
+fn state_script(app: &AppHandle, side: Side) -> String {
+    let json = serde_json::to_string(&chrome_state(app, side))
+        .unwrap_or_else(|_| "{\"side\":\"left\",\"expanded\":false}".to_string());
+    format!("window.__RUSE_CHROME__ = {json};")
+}
+
+/// Brings the overlays in line with the config and the main window:
+/// created and shown over a visible main window while compact mode is
+/// on, hidden with it, and closed outright when the mode is off so
+/// the stock shell is what remains. Safe to call from window events;
+/// creation itself is deferred to the main thread.
+pub fn sync(app: &AppHandle) {
+    let Some(chrome) = app.try_state::<ShellChrome>() else {
+        return;
+    };
+    let config = app.state::<AppCore>().config_snapshot();
+    if !config.experimental_compact_shell {
+        close_overlays(app);
+        return;
+    }
+    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+        hide_overlays(app);
+        return;
+    };
+    let phase = app.state::<AppCore>().phase_now();
+    let visible = main.is_visible().unwrap_or(false) && !main.is_minimized().unwrap_or(false);
+    if phase != Phase::Visible || !visible {
+        hide_overlays(app);
+        return;
+    }
+    if app.get_webview_window(LEFT_LABEL).is_none() || app.get_webview_window(RIGHT_LABEL).is_none()
+    {
+        if !chrome.creating.swap(true, Ordering::SeqCst) {
+            let handle = app.clone();
+            let queued = app.run_on_main_thread(move || {
+                create_overlays(&handle);
+                if let Some(chrome) = handle.try_state::<ShellChrome>() {
+                    chrome.creating.store(false, Ordering::SeqCst);
+                }
+                sync(&handle);
+            });
+            if let Err(error) = queued {
+                chrome.creating.store(false, Ordering::SeqCst);
+                log::warn!("could not queue compact shell creation: {error}");
+            }
+        }
+        return;
+    }
+    place_overlays(app, &main);
+}
+
+fn create_overlays(app: &AppHandle) {
+    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+        return;
+    };
+    for side in [Side::Left, Side::Right] {
+        if app.get_webview_window(side.label()).is_some() {
+            continue;
+        }
+        if let Err(error) = create_overlay(app, &main, side) {
+            log::warn!("could not create the {} shell strip: {error}", side.name());
+        }
+    }
+}
+
+fn create_overlay(app: &AppHandle, main: &WebviewWindow, side: Side) -> tauri::Result<()> {
+    let handle = app.clone();
+    let data_directory = app
+        .path()
+        .app_local_data_dir()?
+        .join("shell-chrome-webview2");
+    let builder = WebviewWindowBuilder::new(
+        app,
+        side.label(),
+        WebviewUrl::App("shell-chrome.html".into()),
+    )
+    .title("Ruse shell chrome")
+    .inner_size(STRIP_WIDTH, 400.0)
+    .decorations(false)
+    .resizable(false)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .shadow(false)
+    .parent(main)?
+    .data_directory(data_directory)
+    // The chrome is a static local page. It keeps its own small
+    // profile and no GPU process; the page profile and its sign-in
+    // are untouched.
+    .additional_browser_args(
+        "--disable-gpu --renderer-process-limit=1 \
+         --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,\
+         SpareRendererForSitePerProcess,BackForwardCache",
+    )
+    .disable_drag_drop_handler()
+    .initialization_script(state_script(app, side))
+    .on_navigation(move |url| {
+        // The one bridge out of the chrome page: a fixed action name
+        // in a cancelled navigation. Anything else the chrome page
+        // tries to reach is refused, so it can never become a browser.
+        if let Some(action) = parse_action(url) {
+            handle_action(&handle, action);
+        } else if !is_chrome_page(url) {
+            log::info!("shell chrome navigation refused");
+        }
+        is_chrome_page(url)
+    });
+    builder.build()?;
+    log::info!("{} shell strip created", side.name());
+    Ok(())
+}
+
+/// The chrome page itself, served from the app assets. The initial
+/// load and nothing else may proceed.
+fn is_chrome_page(url: &Url) -> bool {
+    url.scheme() == "tauri" && url.path().ends_with("shell-chrome.html")
+}
+
+fn place_overlays(app: &AppHandle, main: &WebviewWindow) {
+    let scale = main.scale_factor().unwrap_or(1.0);
+    let Ok(position) = main.inner_position() else {
+        return;
+    };
+    let Ok(size) = main.inner_size() else {
+        return;
+    };
+    let position = position.to_logical::<f64>(scale);
+    let size = size.to_logical::<f64>(scale);
+    let chrome = app.state::<ShellChrome>();
+    let (left, right) = overlay_rects(
+        position.x,
+        position.y,
+        size.width,
+        size.height,
+        chrome.expanded(Side::Left),
+        chrome.expanded(Side::Right),
+    );
+    for (side, rect) in [(Side::Left, left), (Side::Right, right)] {
+        let Some(window) = app.get_webview_window(side.label()) else {
+            continue;
+        };
+        if let Err(error) =
+            window.set_position(Position::Logical(LogicalPosition::new(rect.x, rect.y)))
+        {
+            log::warn!("could not place the {} shell strip: {error}", side.name());
+        }
+        if let Err(error) =
+            window.set_size(Size::Logical(LogicalSize::new(rect.width, rect.height)))
+        {
+            log::warn!("could not size the {} shell strip: {error}", side.name());
+        }
+        push_state(app, side, &window);
+        if let Err(error) = window.show() {
+            log::warn!("could not show the {} shell strip: {error}", side.name());
+        }
+    }
+}
+
+fn push_state(app: &AppHandle, side: Side, window: &WebviewWindow) {
+    let script = format!(
+        "{} window.__ruseChromeRender && window.__ruseChromeRender();",
+        state_script(app, side)
+    );
+    if let Err(error) = window.eval(&script) {
+        log::debug!("could not refresh the {} shell strip: {error}", side.name());
+    }
+}
+
+pub fn hide_overlays(app: &AppHandle) {
+    for side in [Side::Left, Side::Right] {
+        if let Some(window) = app.get_webview_window(side.label()) {
+            let _ = window.hide();
+        }
+    }
+}
+
+/// Closes both strips. Turning compact mode off lands here, and what
+/// is left is the stock shell: one window, no overlay, no extra keys.
+pub fn close_overlays(app: &AppHandle) {
+    for side in [Side::Left, Side::Right] {
+        if let Some(window) = app.get_webview_window(side.label()) {
+            if let Err(error) = window.close() {
+                log::warn!("could not close the {} shell strip: {error}", side.name());
+                let _ = window.hide();
+            }
+        }
+    }
+}
+
+/// Runs one chrome action. Every action ends in a sync, so the
+/// overlays, their state and the persisted config cannot drift apart.
+pub fn handle_action(app: &AppHandle, action: Action) {
+    let Some(chrome) = app.try_state::<ShellChrome>() else {
+        return;
+    };
+    let config = app.state::<AppCore>().config_snapshot();
+    if !config.experimental_compact_shell {
+        return;
+    }
+    match action {
+        Action::Back => page_navigate(app, PageNav::Back),
+        Action::Forward => page_navigate(app, PageNav::Forward),
+        Action::Reload => page_navigate(app, PageNav::Reload),
+        Action::Home => page_go(app, START_URL),
+        Action::ExpandLeft => chrome.set_expanded(Side::Left, true),
+        Action::CollapseLeft => {
+            if config.compact_left_mode != CompactLeftMode::Expanded {
+                chrome.set_expanded(Side::Left, false);
+            }
+            focus_main(app);
+        }
+        Action::ToggleLeft => {
+            let expanded = !chrome.expanded(Side::Left);
+            chrome.set_expanded(Side::Left, expanded);
+            if !expanded {
+                focus_main(app);
+            }
+        }
+        Action::PinLeft => {
+            let mode = if config.compact_left_mode == CompactLeftMode::Expanded {
+                CompactLeftMode::Hover
+            } else {
+                CompactLeftMode::Expanded
+            };
+            set_left_mode(app, mode);
+        }
+        Action::ModeExpanded => set_left_mode(app, CompactLeftMode::Expanded),
+        Action::ModeSlim => set_left_mode(app, CompactLeftMode::Slim),
+        Action::ModeHover => set_left_mode(app, CompactLeftMode::Hover),
+        Action::ExpandRight => chrome.set_expanded(Side::Right, true),
+        Action::CollapseRight => {
+            if !config.compact_right_pinned {
+                chrome.set_expanded(Side::Right, false);
+            }
+            focus_main(app);
+        }
+        Action::ToggleRight => {
+            let expanded = !chrome.expanded(Side::Right);
+            chrome.set_expanded(Side::Right, expanded);
+            if !expanded {
+                focus_main(app);
+            }
+        }
+        Action::PinRight => {
+            let pinned = !config.compact_right_pinned;
+            windowing::change_config(app, |config| config.compact_right_pinned = pinned);
+            chrome.set_expanded(Side::Right, pinned);
+            log::info!("inspector pinned set to {pinned}");
+        }
+        Action::TabShell => set_right_tab(app, CompactRightTab::Shell),
+        Action::TabWindow => set_right_tab(app, CompactRightTab::Window),
+        Action::Screenshot => windowing::screenshot_to_clipboard(app),
+        Action::Downloads => open_downloads(app),
+        Action::RefreshMemory => {
+            let measured = ram::read_tree_private_working_set();
+            if let Ok(mut memory) = chrome.memory.lock() {
+                *memory = measured;
+            }
+        }
+        Action::ZoomIn => {
+            zoom::step(app, true, "shell chrome");
+        }
+        Action::ZoomOut => {
+            zoom::step(app, false, "shell chrome");
+        }
+        Action::ZoomReset => {
+            zoom::reset(app, "shell chrome");
+        }
+        Action::CompactOff => set_compact_enabled(app, false),
+        Action::MenuLeft => show_context_menu(app, Side::Left),
+        Action::MenuRight => show_context_menu(app, Side::Right),
+    }
+    sync(app);
+}
+
+fn set_left_mode(app: &AppHandle, mode: CompactLeftMode) {
+    windowing::change_config(app, |config| config.compact_left_mode = mode);
+    if let Some(chrome) = app.try_state::<ShellChrome>() {
+        chrome.set_expanded(Side::Left, mode == CompactLeftMode::Expanded);
+    }
+    log::info!("compact left mode set to {mode:?}");
+}
+
+fn set_right_tab(app: &AppHandle, tab: CompactRightTab) {
+    windowing::change_config(app, |config| config.compact_right_tab = tab);
+}
+
+/// The one switch. Off closes the strips and returns the stock shell;
+/// the persisted panel choices are kept, so turning it back on in the
+/// config file restores the chrome as it was left.
+pub fn set_compact_enabled(app: &AppHandle, enabled: bool) {
+    windowing::change_config(app, |config| config.experimental_compact_shell = enabled);
+    log::info!("experimental compact shell set to {enabled}");
+    if enabled {
+        if let Some(chrome) = app.try_state::<ShellChrome>() {
+            let config = app.state::<AppCore>().config_snapshot();
+            chrome.set_expanded(
+                Side::Left,
+                config.compact_left_mode == CompactLeftMode::Expanded,
+            );
+            chrome.set_expanded(Side::Right, config.compact_right_pinned);
+        }
+    }
+    sync(app);
+    if !enabled {
+        focus_main(app);
+    }
+}
+
+fn focus_main(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window(WINDOW_LABEL) {
+        let _ = main.set_focus();
+    }
+}
+
+fn open_downloads(app: &AppHandle) {
+    let dir = app.state::<AppCore>().downloads_dir.clone();
+    let target = dir.to_string_lossy().to_string();
+    if let Err(error) = tauri_plugin_opener::OpenerExt::opener(app).open_path(target, None::<&str>)
+    {
+        log::warn!("could not open downloads folder: {error}");
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PageNav {
+    Back,
+    Forward,
+    Reload,
+}
+
+/// Back, forward and reload go through the WebView2 core, the same
+/// surface the other shell hooks use. No script runs in the page.
+fn page_navigate(app: &AppHandle, nav: PageNav) {
+    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+        return;
+    };
+    let result = main.with_webview(move |platform| {
+        let controller = platform.controller();
+        let core = match unsafe { controller.CoreWebView2() } {
+            Ok(core) => core,
+            Err(error) => {
+                log::warn!("page navigation skipped, no core webview: {error}");
+                return;
+            }
+        };
+        let outcome = unsafe {
+            match nav {
+                PageNav::Back => core.GoBack(),
+                PageNav::Forward => core.GoForward(),
+                PageNav::Reload => core.Reload(),
+            }
+        };
+        if let Err(error) = outcome {
+            log::warn!("page navigation {nav:?} failed: {error}");
+        }
+    });
+    if let Err(error) = result {
+        log::warn!("could not reach the webview to navigate: {error}");
+    }
+    focus_main(app);
+}
+
+/// Whether back and forward have anywhere to go, read from the core
+/// so the strip buttons disable honestly instead of guessing.
+fn navigation_state(app: &AppHandle) -> (bool, bool) {
+    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+        return (false, false);
+    };
+    let state = std::sync::Arc::new(Mutex::new((false, false)));
+    let sink = state.clone();
+    let result = main.with_webview(move |platform| {
+        let controller = platform.controller();
+        if let Ok(core) = unsafe { controller.CoreWebView2() } {
+            let mut back = windows::core::BOOL(0);
+            let mut forward = windows::core::BOOL(0);
+            unsafe {
+                let _ = core.CanGoBack(&mut back);
+                let _ = core.CanGoForward(&mut forward);
+            }
+            if let Ok(mut value) = sink.lock() {
+                *value = (back.as_bool(), forward.as_bool());
+            }
+        }
+    });
+    if result.is_err() {
+        return (false, false);
+    }
+    state.lock().map(|value| *value).unwrap_or((false, false))
+}
+
+fn page_go(app: &AppHandle, url: &str) {
+    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+        return;
+    };
+    match url.parse::<Url>() {
+        Ok(url) => {
+            if let Err(error) = main.navigate(url) {
+                log::warn!("could not navigate the page home: {error}");
+            }
+        }
+        Err(error) => log::warn!("the start url did not parse: {error}"),
+    }
+    focus_main(app);
+}
+
+/// Right-click and long-press land here (issue 36). The menu is built
+/// fresh from the config so its check marks are current, kept alive
+/// in state while shown, and dispatched by id through the app menu
+/// handler in main.rs.
+fn show_context_menu(app: &AppHandle, side: Side) {
+    let Some(window) = app.get_webview_window(side.label()) else {
+        return;
+    };
+    let config = app.state::<AppCore>().config_snapshot();
+    let specs = context_menu(&config);
+    let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
+    for spec in &specs {
+        let built: tauri::Result<Box<dyn IsMenuItem<Wry>>> = match spec.checked {
+            Some(checked) => {
+                CheckMenuItem::with_id(app, spec.id, spec.label, true, checked, None::<&str>)
+                    .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>)
+            }
+            None => MenuItem::with_id(app, spec.id, spec.label, true, None::<&str>)
+                .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>),
+        };
+        match built {
+            Ok(item) => items.push(item),
+            Err(error) => {
+                log::warn!("could not build context menu row {}: {error}", spec.id);
+                return;
+            }
+        }
+    }
+    // A separator before the mode switch at the bottom, so turning
+    // the whole chrome off never sits against a navigation row.
+    match PredefinedMenuItem::separator(app) {
+        Ok(separator) => {
+            let last = items.pop();
+            items.push(Box::new(separator));
+            if let Some(last) = last {
+                items.push(last);
+            }
+        }
+        Err(error) => log::warn!("could not build context menu separator: {error}"),
+    }
+    let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|item| item.as_ref()).collect();
+    let menu = match MenuBuilder::new(app).items(&refs).build() {
+        Ok(menu) => menu,
+        Err(error) => {
+            log::warn!("could not build the shell context menu: {error}");
+            return;
+        }
+    };
+    if let Some(chrome) = app.try_state::<ShellChrome>() {
+        if let Ok(mut held) = chrome.menu.lock() {
+            *held = Some(menu.clone());
+        }
+    }
+    if let Err(error) = window.popup_menu(&menu) {
+        log::warn!("could not show the shell context menu: {error}");
+    }
+}
+
+/// Context menu picks arrive through the app level menu handler.
+/// Ids are prefixed so tray rows, which share that handler, are
+/// never mistaken for chrome actions.
+pub fn on_menu_event(app: &AppHandle, id: &str) {
+    let action = match id {
+        "shell-reload" => Action::Reload,
+        "shell-home" => Action::Home,
+        "shell-pin-left" => Action::PinLeft,
+        "shell-pin-right" => Action::PinRight,
+        "shell-screenshot" => Action::Screenshot,
+        "shell-compact-off" => Action::CompactOff,
+        _ => return,
+    };
+    handle_action(app, action);
+}
+
+/// Installs the compact shell keys on the page controller, beside the
+/// zoom keys. The handler checks the config first: with compact mode
+/// off it marks nothing handled and the page keeps every key.
+pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+
+    let handle = app.clone();
+    let result = window.with_webview(move |platform| {
+        let controller = platform.controller();
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND(0);
+            if unsafe { args.KeyEventKind(&mut kind) }.is_err()
+                || kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+            {
+                return Ok(());
+            }
+            let mut key = 0u32;
+            if unsafe { args.VirtualKey(&mut key) }.is_err() {
+                return Ok(());
+            }
+            let down = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe {
+                GetKeyState(vk.0 as i32) < 0
+            };
+            let enabled = handle
+                .state::<AppCore>()
+                .config_snapshot()
+                .experimental_compact_shell;
+            let Some(command) = key_command(
+                key,
+                down(VK_CONTROL),
+                down(VK_SHIFT),
+                down(VK_MENU),
+                enabled,
+            ) else {
+                return Ok(());
+            };
+            if let Err(error) = unsafe { args.SetHandled(true) } {
+                log::warn!("could not mark the compact shell key handled: {error}");
+            }
+            match command {
+                KeyCommand::ToggleLeft => handle_action(&handle, Action::ToggleLeft),
+                KeyCommand::ToggleRight => handle_action(&handle, Action::ToggleRight),
+                KeyCommand::CompactOff => handle_action(&handle, Action::CompactOff),
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        match unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) } {
+            Ok(()) => {
+                log::info!("compact shell keys installed: Ctrl+Shift+B, Ctrl+Shift+I, Ctrl+Shift+C")
+            }
+            Err(error) => log::warn!("compact shell keys could not be installed: {error}"),
+        }
+    });
+    if let Err(error) = result {
+        log::warn!("could not reach the webview to install the compact shell keys: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slim_strips_are_finger_sized_and_hug_the_edges() {
+        let (left, right) = overlay_rects(100.0, 50.0, 1400.0, 900.0, false, false);
+        assert_eq!(left.width, STRIP_WIDTH);
+        assert!(left.width >= 44.0, "touch target floor");
+        assert_eq!(left.x, 100.0);
+        assert_eq!(right.x + right.width, 1500.0);
+        assert_eq!(left.height, 900.0);
+        assert_eq!(right.height, 900.0);
+    }
+
+    #[test]
+    fn an_expanded_panel_never_covers_the_opposite_strip() {
+        let (left, right) = overlay_rects(0.0, 0.0, 1400.0, 900.0, true, false);
+        assert_eq!(left.width, EXPANDED_WIDTH);
+        assert_eq!(right.width, STRIP_WIDTH);
+        assert!(left.x + left.width < right.x);
+    }
+
+    #[test]
+    fn both_panels_expanded_share_the_minimum_window() {
+        // 200 by 120 is the floor the shell promises. Both panels
+        // expanded there must still leave each strip reachable and
+        // must not overlap into one unreadable slab.
+        let (left, right) = overlay_rects(0.0, 0.0, 200.0, 120.0, true, true);
+        assert_eq!(left.width, 100.0);
+        assert_eq!(right.width, 100.0);
+        assert_eq!(left.x + left.width, right.x);
+        let (left, right) = overlay_rects(0.0, 0.0, 200.0, 120.0, true, false);
+        assert_eq!(left.width, 156.0);
+        assert_eq!(right.x, 156.0);
+        assert_eq!(right.width, STRIP_WIDTH);
+    }
+
+    #[test]
+    fn only_fixed_action_names_parse() {
+        let url: Url = "ruse-shell://action/pin-left".parse().expect("url");
+        assert_eq!(parse_action(&url), Some(Action::PinLeft));
+        for text in [
+            "ruse-shell://action/../../config",
+            "ruse-shell://action/run-anything",
+            "ruse-shell://other/back",
+            "https://muse.ai/",
+            "file:///etc/passwd",
+        ] {
+            let url: Url = text.parse().expect("url");
+            assert_eq!(parse_action(&url), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn keys_are_inert_while_compact_mode_is_off() {
+        // Exact stock restore includes the keyboard: with the mode
+        // off, Ctrl+Shift+B and friends belong to the page.
+        for key in [VK_B, VK_I, VK_C] {
+            assert_eq!(key_command(key, true, true, false, false), None);
+            assert!(key_command(key, true, true, false, true).is_some());
+        }
+        assert_eq!(key_command(VK_B, true, false, false, true), None);
+        assert_eq!(key_command(VK_B, false, true, false, true), None);
+        // AltGr arrives as Ctrl plus Alt and is never ours.
+        assert_eq!(key_command(VK_B, true, true, true, true), None);
+    }
+
+    #[test]
+    fn context_menu_is_short_and_carries_its_state() {
+        let config = Config {
+            experimental_compact_shell: true,
+            compact_left_mode: CompactLeftMode::Expanded,
+            compact_right_pinned: false,
+            ..Config::default()
+        };
+        let menu = context_menu(&config);
+        assert!(menu.len() <= 9, "issue 36 caps the menu at 9 rows");
+        let checked = |id: &str| {
+            menu.iter()
+                .find(|spec| spec.id == id)
+                .and_then(|spec| spec.checked)
+        };
+        assert_eq!(checked("shell-pin-left"), Some(true));
+        assert_eq!(checked("shell-pin-right"), Some(false));
+        assert_eq!(checked("shell-compact-off"), Some(true));
+        // The mode switch sits last, apart from navigation rows.
+        assert_eq!(menu.last().map(|spec| spec.id), Some("shell-compact-off"));
+    }
+
+    #[test]
+    fn hover_and_long_press_delays_match_the_chrome_page() {
+        // The page mirrors these numbers; the state JSON carries them
+        // so the two cannot silently drift apart.
+        assert_eq!(HOVER_EXPAND_MS, 180);
+        assert_eq!(HOVER_COLLAPSE_MS, 350);
+        assert_eq!(LONG_PRESS_MS, 550);
+    }
+}
