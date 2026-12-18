@@ -13,6 +13,7 @@ mod notify;
 #[allow(dead_code)]
 mod palette;
 mod permissions;
+mod ram;
 mod report;
 mod screenshot;
 mod state;
