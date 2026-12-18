@@ -716,7 +716,10 @@ mod tests {
         save(&path, &config).expect("save config");
         let mut loaded = load(&path);
         assert_eq!(loaded.active_window().width, 1200);
-        assert_eq!(loaded.window.width, 1200, "legacy field mirrors the active profile");
+        assert_eq!(
+            loaded.window.width, 1200,
+            "legacy field mirrors the active profile"
+        );
         loaded.gpu_acceleration = false;
         assert_eq!(loaded.active_window().width, 900);
         assert_eq!(
