@@ -13,8 +13,8 @@ use crate::state::{
     WINDOW_LABEL,
 };
 use crate::{
-    downloads, hotkeys, logging, navigation, notify, permissions, screenshot, shell_chrome, tray,
-    webview_hooks, zoom,
+    downloads, hotkeys, logging, navigation, notify, permissions, profiles, screenshot,
+    shell_chrome, tray, webview_hooks, zoom,
 };
 
 /// The browser arguments every window is built with. Any argument string
@@ -42,7 +42,27 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // the start up lines and the setup lines are one file.
     logging::init(&log_dir);
 
-    let config_file = local.join("config.json");
+    // Profile registry first: it decides which config file and WebView2
+    // directories this start uses. A missing registry seeds the default
+    // profile, which resolves to the legacy root paths exactly, so an
+    // upgraded install moves and copies nothing.
+    let mut registry = profiles::load_or_migrate(&local);
+    let active_id = registry.active_id.clone();
+    if let Some(active) = registry.profiles.iter_mut().find(|p| p.id == active_id) {
+        active.last_used = profiles::now();
+    }
+    if let Err(error) = profiles::save(&local, &registry) {
+        log::warn!("could not write the profile registry: {error}");
+    }
+    let profile_paths = profiles::resolve_paths(&local, &active_id);
+    if let Some(profile_dir) = profile_paths.config_file.parent() {
+        if let Err(error) = std::fs::create_dir_all(profile_dir) {
+            log::warn!("could not create the profile folder: {error}");
+        }
+    }
+    log::info!("active profile: {active_id}");
+
+    let config_file = profile_paths.config_file;
     let config = config::load(&config_file);
     if !config_file.exists() {
         if let Err(error) = config::save(&config_file, &config) {
@@ -50,7 +70,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let gpu_profile = local.join("webview2-gpu-off");
+    let gpu_profile = &profile_paths.webview_gpu_off;
     if !config.gpu_acceleration {
         log::info!(
             "gpu acceleration off, separate profile at {}",
@@ -77,12 +97,15 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let core = AppCore {
         paths: Paths {
-            profile_gpu_on: local.join("webview2"),
-            profile_gpu_off: local.join("webview2-gpu-off"),
+            registry_file: local.join("profiles.json"),
+            root: local,
+            profile_gpu_on: profile_paths.webview_gpu_on,
+            profile_gpu_off: profile_paths.webview_gpu_off,
             config_file,
         },
         downloads_dir,
         config: Mutex::new(config.clone()),
+        registry: Mutex::new(registry),
         phase: Mutex::new(if started_by_windows {
             Phase::Destroyed
         } else {
@@ -1133,11 +1156,14 @@ mod tests {
         // dispatch, a summon sees the flag before anything else can run.
         let core = AppCore {
             paths: crate::state::Paths {
+                root: std::path::PathBuf::new(),
+                registry_file: std::path::PathBuf::new(),
                 profile_gpu_on: std::path::PathBuf::new(),
                 profile_gpu_off: std::path::PathBuf::new(),
                 config_file: std::path::PathBuf::new(),
             },
             downloads_dir: std::path::PathBuf::new(),
+            registry: Mutex::new(crate::profiles::Registry::default()),
             config: Mutex::new(Config {
                 destroy_enabled: true,
                 ..Config::default()
