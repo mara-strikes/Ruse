@@ -208,7 +208,8 @@ pub fn repaint_window_frame(app: &AppHandle) {
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
-    create_window_in(app, RebuildTarget::Visible)
+    let label = app.state::<AppCore>().primary_label();
+    create_window_for(app, &label)
 }
 
 /// Builds the window addressed by `label` in the state the caller
