@@ -6,6 +6,7 @@ use std::time::Instant;
 use tauri::Url;
 
 use crate::config::Config;
+use crate::profiles::Registry;
 
 pub const WINDOW_LABEL: &str = "main";
 pub const START_URL: &str = "https://muse.ai";
@@ -130,6 +131,15 @@ pub fn decide(phase: Phase, event: Event, destroy_enabled: bool) -> (Phase, Vec<
 }
 
 pub struct Paths {
+    /// The app local data directory. The default profile lives directly in
+    /// it; other profiles live under `root/profiles/<id>/`.
+    // Read by the profile menu in the next slice.
+    #[allow(dead_code)]
+    pub root: PathBuf,
+    #[allow(dead_code)]
+    pub registry_file: PathBuf,
+    /// The active profile's WebView2 directories and config file. These
+    /// three are what window creation consumes, whichever profile is active.
     pub profile_gpu_on: PathBuf,
     pub profile_gpu_off: PathBuf,
     pub config_file: PathBuf,
@@ -139,6 +149,9 @@ pub struct AppCore {
     pub paths: Paths,
     pub downloads_dir: PathBuf,
     pub config: Mutex<Config>,
+    // Read by the profile menu in the next slice.
+    #[allow(dead_code)]
+    pub registry: Mutex<Registry>,
     pub phase: Mutex<Phase>,
     pub hidden_since: Mutex<Option<Instant>>,
     /// Set right before a deliberate window destroy so the close handler lets it through.
@@ -169,6 +182,24 @@ impl AppCore {
         let result = change(&mut config);
         config.sanitize();
         let saved = crate::config::save(&self.paths.config_file, &config);
+        (result, saved)
+    }
+
+    #[allow(dead_code)]
+    pub fn registry_snapshot(&self) -> Registry {
+        self.registry.lock().expect("registry lock").clone()
+    }
+
+    /// Reads, changes and writes the profile registry as one step under one
+    /// lock, mirroring `update_config`.
+    #[allow(dead_code)]
+    pub fn update_registry<T>(
+        &self,
+        change: impl FnOnce(&mut Registry) -> T,
+    ) -> (T, std::io::Result<()>) {
+        let mut registry = self.registry.lock().expect("registry lock");
+        let result = change(&mut registry);
+        let saved = crate::profiles::save(&self.paths.root, &registry);
         (result, saved)
     }
 
@@ -443,12 +474,15 @@ mod tests {
     fn core_for_urls() -> AppCore {
         AppCore {
             paths: Paths {
+                root: PathBuf::new(),
+                registry_file: PathBuf::new(),
                 profile_gpu_on: PathBuf::new(),
                 profile_gpu_off: PathBuf::new(),
                 config_file: PathBuf::new(),
             },
             downloads_dir: PathBuf::new(),
             config: Mutex::new(Config::default()),
+            registry: Mutex::new(Registry::default()),
             phase: Mutex::new(Phase::Visible),
             hidden_since: Mutex::new(None),
             destroy_allowed: AtomicBool::new(false),
