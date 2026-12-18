@@ -1,6 +1,5 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
@@ -26,10 +25,6 @@ use crate::{
 /// memory this window does not need to keep.
 const BROWSER_ARGS: &str =
     "--renderer-process-limit=1 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache";
-
-/// Set once the threshold has been held back by a running download, so that line
-/// appears once per hidden period instead of every fifteen seconds (N8).
-static HOLD_LOGGED: AtomicBool = AtomicBool::new(false);
 
 pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let local = app.path().app_local_data_dir()?;
@@ -234,7 +229,6 @@ pub fn create_window_in_for(
     let created_at = std::time::Instant::now();
     let core = app.state::<AppCore>();
     let label = label.to_string();
-    let is_primary = core.is_primary_label(&label);
     if app.get_webview_window(&label).is_some() {
         log::warn!("a window already exists, not creating a second one");
         return Ok(());
@@ -395,8 +389,10 @@ pub fn create_window_in_for(
             crate::webview_windows::resume(&window);
             window.show()?;
             // P8, 1.1.5: a crash rebuild of a window that was on screen but not
-            // focused comes back without taking focus. A summon clears this.
-            if is_primary && REBUILD_WITHOUT_FOCUS.swap(false, Ordering::SeqCst) {
+            // focused comes back without taking focus. A summon of this
+            // window clears its own flag (gate 3); another window's
+            // rebuild never consumes it.
+            if core.take_rebuild_without_focus_for(&label) {
                 log::info!("rebuilt on screen without taking focus");
             } else {
                 window.set_focus()?;
@@ -487,9 +483,6 @@ pub fn bounds_are_on_screen(x: i32, y: i32, screens: &[(i32, i32, u32, u32)]) ->
     })
 }
 
-/// Set by a crash rebuild of a visible window that did not have focus (P8).
-static REBUILD_WITHOUT_FOCUS: AtomicBool = AtomicBool::new(false);
-
 /// The target a rebuild really builds: the one captured at the crash, unless a
 /// summon landed while the rebuild waited and moved the phase to Visible (P5,
 /// 1.1.5).
@@ -514,10 +507,10 @@ pub fn summon(app: &AppHandle) {
 /// window, never on the primary by default.
 pub fn summon_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
-    let is_primary = core.is_primary_label(label);
-    if is_primary {
-        REBUILD_WITHOUT_FOCUS.store(false, Ordering::SeqCst);
-    }
+    // A summon asks for focus, so this window's pending
+    // rebuild-without-focus choice no longer applies (P8). Only
+    // this slot's flag clears (gate 3).
+    core.take_rebuild_without_focus_for(label);
     let actions = core.dispatch_for(label, Event::Summon);
     for action in actions {
         apply(app, label, action);
@@ -849,9 +842,7 @@ pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
     downloads::window_destroyed(label);
     if let Some(window) = app.get_webview_window(label) {
         let unfocused = previous == Phase::Visible && !window.is_focused().unwrap_or(true);
-        if core.is_primary_label(label) {
-            REBUILD_WITHOUT_FOCUS.store(unfocused, Ordering::SeqCst);
-        }
+        core.set_rebuild_without_focus_for(label, unfocused);
         if let Err(error) = window.destroy() {
             // The failed window may take itself away; the rebuild waits for it
             // either way.
@@ -1121,9 +1112,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 // outlive it (N8). Only this window's downloads are
                 // cleared (gate 2b).
                 crate::downloads::window_destroyed(&label);
-                if is_primary {
-                    HOLD_LOGGED.store(false, Ordering::SeqCst);
-                }
+                core.clear_threshold_hold_logged_for(&label);
                 if core.take_summon_pending_for(&label) {
                     log::info!(
                         "a summon waited for this destroy, rebuilding once the window is gone"
@@ -1275,45 +1264,94 @@ pub fn exit_is_prevented(code_is_none: bool, system_shutting_down: bool) -> bool
     code_is_none && !system_shutting_down
 }
 
+/// What one threshold-watch tick decides for one slot. Pure, so
+/// the per-slot rules are tested without a window: a slot is
+/// destroyed only by its own hidden clock, its own profile's
+/// destroy choice and threshold, and its own running downloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThresholdCheck {
+    /// Destroy is off for this profile, or this window is not
+    /// hidden. Its hold line may be written again next hidden
+    /// period, so the flag clears.
+    ResetHold,
+    /// Hidden, but this slot's own threshold has not run out, or
+    /// it has no hidden clock. Nothing changes, hold flag included.
+    Wait,
+    /// The threshold ran out while this window has a download in
+    /// flight. The destroy waits; the line is written once.
+    HoldForDownload,
+    /// The threshold ran out and nothing holds this window.
+    Destroy,
+}
+
+pub fn threshold_check(
+    slot: &crate::state::ThresholdSlot,
+    now: Instant,
+    download_in_flight: bool,
+) -> ThresholdCheck {
+    if !slot.destroy_enabled || slot.phase != Phase::HiddenSuspended {
+        return ThresholdCheck::ResetHold;
+    }
+    let Some(since) = slot.hidden_since else {
+        return ThresholdCheck::Wait;
+    };
+    let threshold = Duration::from_secs(u64::from(slot.hidden_threshold_minutes) * 60);
+    if now.saturating_duration_since(since) < threshold {
+        return ThresholdCheck::Wait;
+    }
+    // A download in flight is a user waiting on the window that will
+    // run the page's completion callback. Destroying it loses the
+    // download (B23).
+    if download_in_flight {
+        return ThresholdCheck::HoldForDownload;
+    }
+    ThresholdCheck::Destroy
+}
+
+/// The hidden-threshold watch (issue #7, gate 3): every fifteen
+/// seconds it iterates the live slots and checks each one against
+/// its own profile's destroy choice and threshold, its own hidden
+/// clock, and its own downloads. Only the primary slot exists
+/// today, so behaviour is unchanged; when a second window opens
+/// (gate 4), hiding one profile can never destroy the other, and
+/// a visible window is never destroyed by another slot's clock.
+/// The snapshot is taken under one lock and released before any
+/// dispatch, and dispatch re-reads the phase under the lock, so a
+/// summon that lands mid-tick still wins.
 fn start_threshold_watch(app: AppHandle) {
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs(15));
-        {
-            let core = app.state::<AppCore>();
-            let config = core.config_snapshot();
-            if !config.destroy_enabled || core.phase_now() != Phase::HiddenSuspended {
-                HOLD_LOGGED.store(false, Ordering::SeqCst);
-                continue;
-            }
-            let since = core.hidden_since();
-            let Some(since) = since else {
-                continue;
-            };
-            let threshold = Duration::from_secs(u64::from(config.hidden_threshold_minutes) * 60);
-            if since.elapsed() < threshold {
-                continue;
-            }
-            // A download in flight is a user waiting on the window that will
-            // run the page's completion callback. Destroying it loses the
-            // download (B23). The line is written once per hidden period, not
-            // every fifteen seconds for the length of a large download (N8).
-            if crate::downloads::downloads_in_flight_for(&core.primary_label()) {
-                if !HOLD_LOGGED.swap(true, Ordering::SeqCst) {
-                    log::info!("threshold reached, but a download is still running");
+        let core = app.state::<AppCore>();
+        for slot in core.live_threshold_slots() {
+            let now = Instant::now();
+            // Downloads are only consulted for a slot whose own
+            // threshold has run out, and only that slot's label.
+            let download_in_flight = threshold_check(&slot, now, false) == ThresholdCheck::Destroy
+                && crate::downloads::downloads_in_flight_for(&slot.label);
+            match threshold_check(&slot, now, download_in_flight) {
+                ThresholdCheck::ResetHold => {
+                    core.clear_threshold_hold_logged_for(&slot.label);
                 }
-                continue;
-            }
-            HOLD_LOGGED.store(false, Ordering::SeqCst);
-            log::info!(
-                "hidden for {} minutes, destroying the webview",
-                config.hidden_threshold_minutes
-            );
-            // Per-slot threshold watch is gate 3; this watch still
-            // checks the primary slot only.
-            let actions = core.dispatch(Event::Threshold);
-            let label = core.primary_label();
-            for action in actions {
-                apply(&app, &label, action);
+                ThresholdCheck::Wait => {}
+                ThresholdCheck::HoldForDownload => {
+                    // The line is written once per hidden period for
+                    // this window, not every fifteen seconds for the
+                    // length of a large download (N8).
+                    if core.swap_threshold_hold_logged_for(&slot.label) == Some(false) {
+                        log::info!("threshold reached, but a download is still running");
+                    }
+                }
+                ThresholdCheck::Destroy => {
+                    core.clear_threshold_hold_logged_for(&slot.label);
+                    log::info!(
+                        "hidden for {} minutes, destroying the webview",
+                        slot.hidden_threshold_minutes
+                    );
+                    let actions = core.dispatch_for(&slot.label, Event::Threshold);
+                    for action in actions {
+                        apply(&app, &slot.label, action);
+                    }
+                }
             }
         }
     });
@@ -1394,6 +1432,163 @@ mod tests {
         assert_eq!(core.phase_now(), Phase::Destroying);
         assert!(core.take_destroy_allowed_for(crate::state::WINDOW_LABEL));
         assert!(!core.destroy_in_flight_for(crate::state::WINDOW_LABEL));
+    }
+
+    fn threshold_slot(
+        label: &str,
+        phase: Phase,
+        destroy_enabled: bool,
+        hidden_threshold_minutes: u32,
+        hidden_since: Option<Instant>,
+    ) -> crate::state::ThresholdSlot {
+        crate::state::ThresholdSlot {
+            label: label.to_string(),
+            phase,
+            destroy_enabled,
+            hidden_threshold_minutes,
+            hidden_since,
+        }
+    }
+
+    #[test]
+    fn the_threshold_check_reads_only_the_slots_own_clock_and_settings() {
+        // Time is moved forwards from a base instant, so the test
+        // never depends on how long the machine has been running.
+        let long_ago = Instant::now();
+        let now = long_ago + Duration::from_secs(46 * 60);
+        // Hidden past its own 45 minute threshold: destroy, unless
+        // its own download holds it.
+        let hidden = threshold_slot(
+            "profile-work",
+            Phase::HiddenSuspended,
+            true,
+            45,
+            Some(long_ago),
+        );
+        assert_eq!(
+            threshold_check(&hidden, now, false),
+            ThresholdCheck::Destroy
+        );
+        assert_eq!(
+            threshold_check(&hidden, now, true),
+            ThresholdCheck::HoldForDownload
+        );
+        // The same clock on a visible window destroys nothing: a
+        // visible slot is never destroyed by a hidden clock, its
+        // own stale one included.
+        let visible = threshold_slot("main", Phase::Visible, true, 30, Some(long_ago));
+        assert_eq!(
+            threshold_check(&visible, now, false),
+            ThresholdCheck::ResetHold
+        );
+        // Minimized is not hidden, and destroy off for this profile
+        // wins over any clock.
+        let minimized = threshold_slot("main", Phase::Minimized, true, 30, Some(long_ago));
+        assert_eq!(
+            threshold_check(&minimized, now, false),
+            ThresholdCheck::ResetHold
+        );
+        let protected = threshold_slot(
+            "profile-work",
+            Phase::HiddenSuspended,
+            false,
+            45,
+            Some(long_ago),
+        );
+        assert_eq!(
+            threshold_check(&protected, now, false),
+            ThresholdCheck::ResetHold
+        );
+        // Hidden but inside its own threshold, or with no clock:
+        // wait, and leave the hold flag alone.
+        let recent = threshold_slot(
+            "profile-work",
+            Phase::HiddenSuspended,
+            true,
+            45,
+            Some(long_ago + Duration::from_secs(36 * 60)),
+        );
+        assert_eq!(threshold_check(&recent, now, false), ThresholdCheck::Wait);
+        let no_clock = threshold_slot("profile-work", Phase::HiddenSuspended, true, 45, None);
+        assert_eq!(threshold_check(&no_clock, now, false), ThresholdCheck::Wait);
+    }
+
+    #[test]
+    fn the_watch_dispatches_the_threshold_for_the_hidden_slot_only() {
+        // Gate 3: one tick over two live slots. The primary is
+        // visible with a stale, expired clock; the work slot is
+        // hidden past its own threshold. Only the work slot is
+        // dispatched, and the visible primary is untouched.
+        let paths = |id: &str| crate::profiles::ProfilePaths {
+            config_file: std::path::PathBuf::from(format!("/data/profiles/{id}/config.json")),
+            webview_gpu_on: std::path::PathBuf::from(format!("/data/profiles/{id}/webview2")),
+            webview_gpu_off: std::path::PathBuf::from(format!(
+                "/data/profiles/{id}/webview2-gpu-off"
+            )),
+        };
+        let core = AppCore::new(
+            crate::state::Paths {
+                root: std::path::PathBuf::new(),
+                registry_file: std::path::PathBuf::new(),
+            },
+            std::path::PathBuf::new(),
+            crate::profiles::Registry::default(),
+            crate::windows::WindowSlot::new(
+                crate::profiles::DEFAULT_ID.to_string(),
+                crate::state::WINDOW_LABEL.to_string(),
+                paths("default"),
+                Config {
+                    destroy_enabled: true,
+                    hidden_threshold_minutes: 30,
+                    ..Config::default()
+                },
+                Phase::Visible,
+            ),
+        );
+        core.windows
+            .lock()
+            .expect("windows lock")
+            .register(crate::windows::WindowSlot::new(
+                "work".to_string(),
+                "profile-work".to_string(),
+                paths("work"),
+                Config {
+                    destroy_enabled: true,
+                    hidden_threshold_minutes: 45,
+                    ..Config::default()
+                },
+                Phase::HiddenSuspended,
+            ))
+            .expect("secondary slot registers");
+        let hidden_since = Instant::now();
+        let now = hidden_since + Duration::from_secs(46 * 60);
+        {
+            let mut windows = core.windows.lock().expect("windows lock");
+            windows
+                .get_by_label_mut(crate::state::WINDOW_LABEL)
+                .expect("primary slot")
+                .hidden_since = Some(hidden_since);
+            windows
+                .get_by_label_mut("profile-work")
+                .expect("work slot")
+                .hidden_since = Some(hidden_since);
+        }
+
+        let mut dispatched = Vec::new();
+        for slot in core.live_threshold_slots() {
+            if threshold_check(&slot, now, false) == ThresholdCheck::Destroy {
+                dispatched.push(slot.label.clone());
+                assert_eq!(
+                    core.dispatch_for(&slot.label, Event::Threshold),
+                    vec![Action::Destroy]
+                );
+            }
+        }
+        assert_eq!(dispatched, vec!["profile-work".to_string()]);
+        assert_eq!(core.phase_now(), Phase::Visible);
+        assert!(!core.destroy_in_flight_for(crate::state::WINDOW_LABEL));
+        assert_eq!(core.phase_now_for("profile-work"), Some(Phase::Destroying));
+        assert!(core.destroy_in_flight_for("profile-work"));
     }
 
     #[test]
