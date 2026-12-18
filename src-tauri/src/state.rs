@@ -132,10 +132,27 @@ pub struct Paths {
     pub registry_file: PathBuf,
 }
 
+/// One live slot as the threshold watch sees it (issue #7, gate 3):
+/// the label to act on, and that slot's own phase, destroy choice,
+/// hidden threshold and hidden clock, copied under one windows lock
+/// so the watch can check downloads and dispatch without holding
+/// the lock. Dispatch re-reads the phase and destroy choice under
+/// the lock, so a summon that lands between the snapshot and the
+/// dispatch still wins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThresholdSlot {
+    pub label: String,
+    pub phase: Phase,
+    pub destroy_enabled: bool,
+    pub hidden_threshold_minutes: u32,
+    pub hidden_since: Option<Instant>,
+}
+
 /// Process-wide state. Per-window state (phase, hidden clock, destroy
 /// and rebuild flags, recorded pages, profile paths, the profile's
-/// config since gate 1 of `docs/multi-window.md`, and mini mode
-/// geometry since gate 2a) lives in the window
+/// config since gate 1 of `docs/multi-window.md`, mini mode
+/// geometry since gate 2a, and the threshold hold and rebuild focus
+/// flags since gate 3) lives in the window
 /// registry, keyed by profile; see `windows.rs`.
 ///
 /// Lock order, where locks nest: registry, then windows, then
@@ -217,7 +234,7 @@ impl AppCore {
 
     /// The primary profile's config, for the callers that mean the
     /// primary window (tray, global hotkeys, the compact shell
-    /// strips, the command palette, the threshold watch). Handlers
+    /// strips, the command palette). Handlers
     /// invoked for a specific window read that window's config
     /// through `config_snapshot_for_label` (gate 2b).
     pub fn config_snapshot(&self) -> Config {
@@ -361,16 +378,19 @@ impl AppCore {
     /// The hidden clock of one slot: outer `None` for an
     /// unregistered label, inner `None` for a window that is not
     /// hidden.
+    ///
+    /// Staged for issue #7: the threshold watch reads every live
+    /// slot's clock through `live_threshold_slots` (gate 3), so
+    /// the first production caller of the single-slot read is the
+    /// per-profile tray rows in gate 4. Until then this is
+    /// exercised by tests only.
+    #[allow(dead_code)]
     pub fn hidden_since_for(&self, label: &str) -> Option<Option<Instant>> {
         self.windows
             .lock()
             .expect("windows lock")
             .get_by_label(label)
             .map(|slot| slot.hidden_since)
-    }
-
-    pub fn hidden_since(&self) -> Option<Instant> {
-        self.hidden_since_for(&self.primary_label()).flatten()
     }
 
     pub fn set_summon_pending_for(&self, label: &str, pending: bool) -> bool {
@@ -426,6 +446,78 @@ impl AppCore {
             .expect("windows lock")
             .get_by_label_mut(label)
             .and_then(|slot| slot.rebuild_target.take())
+    }
+
+    /// Every live slot as the threshold watch sees it (issue #7,
+    /// gate 3), primary first. A destroyed slot holds no WebView
+    /// and has no clock to check, so it is left out; every other
+    /// slot carries its own config's destroy choice and threshold
+    /// and its own hidden clock, so one window's settings or clock
+    /// can never destroy another window.
+    pub fn live_threshold_slots(&self) -> Vec<ThresholdSlot> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .slots()
+            .filter(|slot| slot.is_live())
+            .map(|slot| ThresholdSlot {
+                label: slot.label.clone(),
+                phase: slot.phase,
+                destroy_enabled: slot.config.destroy_enabled,
+                hidden_threshold_minutes: slot.config.hidden_threshold_minutes,
+                hidden_since: slot.hidden_since,
+            })
+            .collect()
+    }
+
+    /// Raises one slot's threshold-hold log flag and returns what
+    /// it was, so the hold line is written once per hidden period
+    /// for that window (N8). `None` for an unregistered label, so
+    /// a stale label writes no line and touches no other slot.
+    pub fn swap_threshold_hold_logged_for(&self, label: &str) -> Option<bool> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.get_by_label_mut(label)?;
+        Some(std::mem::replace(&mut slot.threshold_hold_logged, true))
+    }
+
+    /// Clears one slot's threshold-hold log flag: its hidden
+    /// period ended, its destroy choice is off, or its window was
+    /// destroyed. Only that slot's flag moves.
+    pub fn clear_threshold_hold_logged_for(&self, label: &str) {
+        if let Some(slot) = self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            slot.threshold_hold_logged = false;
+        }
+    }
+
+    /// Records whether a crash rebuild of the window addressed by
+    /// `label` must come back without taking focus (P8). Only
+    /// that slot's flag moves.
+    pub fn set_rebuild_without_focus_for(&self, label: &str, without_focus: bool) {
+        if let Some(slot) = self
+            .windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+        {
+            slot.rebuild_without_focus = without_focus;
+        }
+    }
+
+    /// Takes one slot's rebuild focus flag, clearing it. A summon
+    /// or a visible rebuild of one window never consumes another
+    /// window's pending focus choice.
+    pub fn take_rebuild_without_focus_for(&self, label: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label_mut(label)
+            .map(|slot| std::mem::take(&mut slot.rebuild_without_focus))
+            .unwrap_or(false)
     }
 
     /// How many windows currently hold a WebView.
@@ -698,11 +790,6 @@ impl AppCore {
         }
 
         actions
-    }
-
-    /// Runs one event through the primary slot's state machine.
-    pub fn dispatch(&self, event: Event) -> Vec<Action> {
-        self.dispatch_for(&self.primary_label(), event)
     }
 }
 
@@ -1200,7 +1287,7 @@ mod tests {
 
         // The primary slot saw none of it.
         assert_eq!(core.phase_now(), Phase::Visible);
-        assert_eq!(core.hidden_since(), None);
+        assert_eq!(core.hidden_since_for(WINDOW_LABEL), Some(None));
         assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         assert!(!core.take_summon_pending_for(WINDOW_LABEL));
         assert!(!core.take_rebuild_pending_for(WINDOW_LABEL));
@@ -1237,7 +1324,7 @@ mod tests {
             core.last_muse_url_for("profile-work").as_deref(),
             Some("https://muse.ai/v/work-chat")
         );
-        core.dispatch(Event::Summon);
+        core.dispatch_for(WINDOW_LABEL, Event::Summon);
         assert!(matches!(
             core.hidden_since_for("profile-work"),
             Some(Some(_))
@@ -1269,7 +1356,7 @@ mod tests {
             Some("no window is registered for that label")
         );
         assert_eq!(core.phase_now(), Phase::Visible);
-        assert_eq!(core.hidden_since(), None);
+        assert_eq!(core.hidden_since_for(WINDOW_LABEL), Some(None));
         assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         assert!(!core.destroy_in_flight_for(WINDOW_LABEL));
         let _ = std::fs::remove_dir_all(&root);
@@ -1299,6 +1386,105 @@ mod tests {
         );
         assert!(!core.mini_active_for("profile-work"));
         assert!(!core.clear_mini_restore_for("profile-work"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_threshold_watch_sees_each_live_slot_with_its_own_settings() {
+        // Gate 3: the watch iterates live slots, and each snapshot
+        // carries that profile's own destroy choice, threshold,
+        // phase and hidden clock. A destroyed slot is left out.
+        let (core, root) = core_with_two_slots("threshold-slots");
+        {
+            let mut windows = core.windows.lock().expect("windows lock");
+            let primary = windows.get_mut("default").expect("primary slot");
+            primary.config.destroy_enabled = true;
+            primary.phase = Phase::Visible;
+            let work = windows.get_mut("work").expect("work slot");
+            work.config.destroy_enabled = false;
+            work.phase = Phase::HiddenSuspended;
+            work.hidden_since = Some(Instant::now());
+        }
+        let slots = core.live_threshold_slots();
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].label, WINDOW_LABEL);
+        assert!(slots[0].destroy_enabled);
+        assert_eq!(slots[0].hidden_threshold_minutes, 30);
+        assert_eq!(slots[0].phase, Phase::Visible);
+        assert_eq!(slots[0].hidden_since, None);
+        assert_eq!(slots[1].label, "profile-work");
+        assert!(!slots[1].destroy_enabled);
+        assert_eq!(slots[1].hidden_threshold_minutes, 45);
+        assert_eq!(slots[1].phase, Phase::HiddenSuspended);
+        assert!(slots[1].hidden_since.is_some());
+
+        core.set_phase_for("profile-work", Phase::Destroyed);
+        let slots = core.live_threshold_slots();
+        assert_eq!(slots.len(), 1, "a destroyed slot has no clock to check");
+        assert_eq!(slots[0].label, WINDOW_LABEL);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lifecycle_flags_belong_to_one_slot() {
+        // Gate 3: the threshold hold line and the rebuild focus
+        // choice are per slot. Raising, clearing or taking one
+        // window's flag never moves the other's, and an
+        // unregistered label writes nothing.
+        let (core, root) = core_with_two_slots("lifecycle-flags");
+        assert_eq!(
+            core.swap_threshold_hold_logged_for("profile-work"),
+            Some(false)
+        );
+        assert_eq!(
+            core.swap_threshold_hold_logged_for("profile-work"),
+            Some(true)
+        );
+        assert_eq!(
+            core.swap_threshold_hold_logged_for(WINDOW_LABEL),
+            Some(false),
+            "the work hold must not silence the primary hold line"
+        );
+        core.clear_threshold_hold_logged_for("profile-work");
+        assert_eq!(
+            core.swap_threshold_hold_logged_for("profile-work"),
+            Some(false)
+        );
+        assert_eq!(
+            core.swap_threshold_hold_logged_for(WINDOW_LABEL),
+            Some(true),
+            "clearing the work flag must not clear the primary flag"
+        );
+        assert_eq!(
+            core.swap_threshold_hold_logged_for("shell-chrome-left"),
+            None
+        );
+
+        core.set_rebuild_without_focus_for("profile-work", true);
+        assert!(!core.take_rebuild_without_focus_for(WINDOW_LABEL));
+        assert!(core.take_rebuild_without_focus_for("profile-work"));
+        assert!(!core.take_rebuild_without_focus_for("profile-work"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_rebuild_target_is_per_slot() {
+        // Gate 3: a crash rebuild lands where that window was.
+        // Two slots holding different targets hand back their own,
+        // and taking one leaves the other standing.
+        let (core, root) = core_with_two_slots("rebuild-target");
+        core.set_rebuild_target_for(WINDOW_LABEL, Some(RebuildTarget::Visible));
+        core.set_rebuild_target_for("profile-work", Some(RebuildTarget::Hidden));
+        assert_eq!(
+            core.take_rebuild_target_for("profile-work"),
+            Some(RebuildTarget::Hidden)
+        );
+        assert_eq!(
+            core.take_rebuild_target_for(WINDOW_LABEL),
+            Some(RebuildTarget::Visible),
+            "taking the work target must not consume the primary target"
+        );
+        assert_eq!(core.take_rebuild_target_for("profile-work"), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
