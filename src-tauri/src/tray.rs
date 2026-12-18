@@ -162,22 +162,23 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
     let mut profile_items: Vec<(String, String, CheckMenuItem<Wry>)> = Vec::new();
     let mut profiles_menu = SubmenuBuilder::new(app, "Profiles");
     for profile in &registry.profiles {
+        let label = profiles::switcher_label(profile, &registry.active_id);
         let item = CheckMenuItem::with_id(
             app,
             format!("profile-switch:{}", profile.id),
-            &profile.name,
+            &label,
             true,
             profile.id == registry.active_id,
             None::<&str>,
         )?;
         profiles_menu = profiles_menu.item(&item);
-        profile_items.push((profile.id.clone(), profile.name.clone(), item));
+        profile_items.push((profile.id.clone(), label, item));
     }
     let profiles_separator = PredefinedMenuItem::separator(app)?;
     let profile_new = MenuItem::with_id(
         app,
         "profile-new",
-        "New profile\u{2026}",
+        "Add account\u{2026}",
         true,
         None::<&str>,
     )?;
@@ -429,7 +430,7 @@ fn profile_name(app: &AppHandle, id: &str) -> Option<String> {
 /// Switches the active profile and restarts, so setup resolves the new
 /// profile's paths from a clean state. The current config is saved first and
 /// the registry change is persisted before the restart is requested.
-fn switch_profile(app: &AppHandle, id: &str) {
+pub fn switch_profile(app: &AppHandle, id: &str) {
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
     if registry.active_id == id {
@@ -463,7 +464,7 @@ fn switch_profile(app: &AppHandle, id: &str) {
     app.restart();
 }
 
-fn new_profile_flow(app: AppHandle) {
+pub fn new_profile_flow(app: AppHandle) {
     thread::spawn(move || {
         let Some(entered) = dialogs::ask_text("New profile", "Profile name:", "") else {
             return;
