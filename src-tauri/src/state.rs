@@ -359,10 +359,6 @@ impl AppCore {
         }
     }
 
-    pub fn set_phase(&self, next: Phase) {
-        self.set_phase_for(&self.primary_label(), next);
-    }
-
     /// The hidden clock of one slot: outer `None` for an
     /// unregistered label, inner `None` for a window that is not
     /// hidden.
@@ -391,10 +387,6 @@ impl AppCore {
             }
             None => false,
         }
-    }
-
-    pub fn set_summon_pending(&self, pending: bool) {
-        self.set_summon_pending_for(&self.primary_label(), pending);
     }
 
     pub fn take_summon_pending_for(&self, label: &str) -> bool {
@@ -432,10 +424,6 @@ impl AppCore {
         }
     }
 
-    pub fn set_rebuild_pending(&self, pending: bool) {
-        self.set_rebuild_pending_for(&self.primary_label(), pending);
-    }
-
     pub fn take_rebuild_pending_for(&self, label: &str) -> bool {
         match self
             .windows
@@ -469,10 +457,6 @@ impl AppCore {
             }
             None => false,
         }
-    }
-
-    pub fn set_rebuild_target(&self, target: Option<RebuildTarget>) {
-        self.set_rebuild_target_for(&self.primary_label(), target);
     }
 
     pub fn take_rebuild_target_for(&self, label: &str) -> Option<RebuildTarget> {
@@ -649,10 +633,6 @@ impl AppCore {
             }
             None => false,
         }
-    }
-
-    pub fn set_destroy_allowed(&self, allowed: bool) {
-        self.set_destroy_allowed_for(&self.primary_label(), allowed);
     }
 
     /// Why Destroy now must not run for one window, or `None` when
