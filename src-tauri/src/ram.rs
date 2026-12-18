@@ -105,6 +105,59 @@ impl Crossing {
     }
 }
 
+/// What one more live window is expected to cost, in MiB of private
+/// working set. A live window measures roughly 600 MiB (issue #7), so
+/// the guard prices a new window at that figure instead of letting it
+/// open and warning after the memory is already spent.
+pub const PER_WINDOW_ESTIMATE_MIB: u64 = 600;
+
+/// Whether another profile window may open under the memory guard.
+/// The guard reuses the warning threshold the user already set: a
+/// threshold of 0 is off and admits, matching `Crossing`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admission {
+    Allow,
+    /// The profile already has a live window. Focus it instead of
+    /// building a second one on the same data directory.
+    AlreadyOpen,
+    /// The watchdog has not produced a measurement yet, so there is
+    /// nothing honest to price the new window against. The first
+    /// window is never gated this way, only additional ones.
+    RefuseUnmeasured,
+    /// Opening the window is projected to cross the threshold.
+    RefuseMemory {
+        projected_mib: u64,
+        threshold_mib: u32,
+    },
+}
+
+/// Prices one additional window against the latest process-tree
+/// measurement. Pure, so the guard can be tested without a WebView.
+pub fn admit_additional_window(
+    already_open: bool,
+    current_mib: Option<u64>,
+    threshold_mib: u32,
+) -> Admission {
+    if already_open {
+        return Admission::AlreadyOpen;
+    }
+    if threshold_mib == 0 {
+        return Admission::Allow;
+    }
+    let Some(current_mib) = current_mib else {
+        return Admission::RefuseUnmeasured;
+    };
+    let projected_mib = current_mib.saturating_add(PER_WINDOW_ESTIMATE_MIB);
+    if projected_mib > u64::from(threshold_mib) {
+        Admission::RefuseMemory {
+            projected_mib,
+            threshold_mib,
+        }
+    } else {
+        Admission::Allow
+    }
+}
+
 struct OwnedHandle(HANDLE);
 
 impl OwnedHandle {
@@ -300,8 +353,26 @@ pub fn refresh(app: &AppHandle) {
             // A failed read clears the line: no stale or zero number.
             crate::tray::set_memory_line(&app, result);
             if let Some(bytes) = result {
-                let config = app.state::<crate::state::AppCore>().config_snapshot();
+                let core = app.state::<crate::state::AppCore>();
+                let config = core.config_snapshot();
                 let mib = (bytes + 512 * 1024) / (1024 * 1024);
+                // The latest measurement is what the additional-window
+                // guard prices against (issue #7). Log a refusal while
+                // no second window exists yet, so the estimate can be
+                // judged against real numbers before it gates anyone.
+                core.set_last_ram_mib(mib);
+                if let Admission::RefuseMemory {
+                    projected_mib,
+                    threshold_mib,
+                } = admit_additional_window(false, Some(mib), config.ram_warning_threshold_mib)
+                {
+                    log::info!(
+                        "memory guard would refuse an additional profile window: \
+                         {mib} MiB across {} live window(s) now, about \
+                         {projected_mib} MiB projected, threshold {threshold_mib} MiB",
+                        core.live_window_count()
+                    );
+                }
                 let crossed = CROSSING
                     .lock()
                     .map(|mut crossing| crossing.observe(mib, config.ram_warning_threshold_mib))
@@ -419,5 +490,47 @@ mod tests {
         let mut c = Crossing::new();
         assert!(!c.observe(10_000, 0));
         assert!(!c.observe(0, 0));
+    }
+
+    #[test]
+    fn admission_focuses_a_profile_that_is_already_open() {
+        assert_eq!(
+            admit_additional_window(true, Some(100), 10_000),
+            Admission::AlreadyOpen
+        );
+    }
+
+    #[test]
+    fn admission_is_off_at_zero_threshold() {
+        assert_eq!(
+            admit_additional_window(false, Some(10_000), 0),
+            Admission::Allow
+        );
+        assert_eq!(admit_additional_window(false, None, 0), Admission::Allow);
+    }
+
+    #[test]
+    fn admission_refuses_until_the_watchdog_has_measured() {
+        assert_eq!(
+            admit_additional_window(false, None, 2_000),
+            Admission::RefuseUnmeasured
+        );
+    }
+
+    #[test]
+    fn admission_prices_the_new_window_before_opening_it() {
+        // 900 MiB now plus the 600 MiB estimate fits a 1500 MiB budget
+        // exactly and crosses a 1499 MiB one.
+        assert_eq!(
+            admit_additional_window(false, Some(900), 1_500),
+            Admission::Allow
+        );
+        assert_eq!(
+            admit_additional_window(false, Some(900), 1_499),
+            Admission::RefuseMemory {
+                projected_mib: 1_500,
+                threshold_mib: 1_499,
+            }
+        );
     }
 }

@@ -1,20 +1,15 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
 use tauri::Url;
 
 use crate::config::Config;
-use crate::profiles::Registry;
+use crate::profiles::{ProfilePaths, Registry};
+use crate::windows::{WindowRegistry, WindowSlot, MAX_RECORDED_URLS};
 
 pub const WINDOW_LABEL: &str = "main";
 pub const START_URL: &str = "https://muse.ai";
-
-/// How many completed muse.ai urls are kept for a crash rebuild (N2). The last
-/// entry is the rebuild target.
-const MAX_RECORDED_URLS: usize = 20;
-static LAST_MUSE_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// A page a crash or destroy rebuild may go back to: https on a muse.ai host
 /// only. Checked when a url is recorded and again before the rebuild opens it
@@ -135,31 +130,44 @@ pub struct Paths {
     /// it; other profiles live under `root/profiles/<id>/`.
     pub root: PathBuf,
     pub registry_file: PathBuf,
-    /// The active profile's WebView2 directories and config file. These
-    /// three are what window creation consumes, whichever profile is active.
-    pub profile_gpu_on: PathBuf,
-    pub profile_gpu_off: PathBuf,
-    pub config_file: PathBuf,
 }
 
+/// Process-wide state. Per-window state (phase, hidden clock, destroy
+/// and rebuild flags, recorded pages, profile paths) lives in the
+/// window registry, keyed by profile; see `windows.rs`. The config is
+/// still the active profile's alone, which is one of the gates in
+/// `docs/multi-window.md` before a second window may open.
+///
+/// Lock order, where locks nest: config, then registry, then windows,
+/// then last_ram_mib. No path takes them in the opposite order.
 pub struct AppCore {
     pub paths: Paths,
     pub downloads_dir: PathBuf,
     pub config: Mutex<Config>,
     pub registry: Mutex<Registry>,
-    pub phase: Mutex<Phase>,
-    pub hidden_since: Mutex<Option<Instant>>,
-    /// Set right before a deliberate window destroy so the close handler lets it through.
-    pub destroy_allowed: AtomicBool,
-    /// A summon that arrived while a destroy was in flight. The destroyed event
-    /// rebuilds the window once the old one has really gone (B12, N1).
-    pub summon_pending: AtomicBool,
-    /// Why a window lost while it was alive has to come back. Set with
-    /// `rebuild_pending` so the new window lands where the old one was (N2).
-    pub rebuild_target: Mutex<Option<RebuildTarget>>,
-    /// Set when a window was lost without being closed on purpose, so the
-    /// destroyed event knows to build it again (N3).
-    pub rebuild_pending: AtomicBool,
+    pub windows: Mutex<WindowRegistry>,
+    /// Latest process-tree private working set from the memory
+    /// watchdog, in MiB. `None` until the first successful read.
+    pub last_ram_mib: Mutex<Option<u64>>,
+}
+
+impl AppCore {
+    pub fn new(
+        paths: Paths,
+        downloads_dir: PathBuf,
+        config: Config,
+        registry: Registry,
+        primary: WindowSlot,
+    ) -> Self {
+        Self {
+            paths,
+            downloads_dir,
+            config: Mutex::new(config),
+            registry: Mutex::new(registry),
+            windows: Mutex::new(WindowRegistry::new(primary)),
+            last_ram_mib: Mutex::new(None),
+        }
+    }
 }
 
 impl AppCore {
@@ -176,7 +184,8 @@ impl AppCore {
         let mut config = self.config.lock().expect("config lock");
         let result = change(&mut config);
         config.sanitize();
-        let saved = crate::config::save(&self.paths.config_file, &config);
+        let config_file = self.primary_paths().config_file;
+        let saved = crate::config::save(&config_file, &config);
         (result, saved)
     }
 
@@ -196,19 +205,137 @@ impl AppCore {
         (result, saved)
     }
 
+    /// The primary window's label. Existing single-window code paths
+    /// address the window through this instead of a literal, so the
+    /// label has one owner: the slot.
+    pub fn primary_label(&self) -> String {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .label
+            .clone()
+    }
+
+    /// The primary profile's resolved paths: its config file and
+    /// WebView2 directories.
+    pub fn primary_paths(&self) -> ProfilePaths {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .paths
+            .clone()
+    }
+
     pub fn phase_now(&self) -> Phase {
-        *self.phase.lock().expect("phase lock")
+        self.windows.lock().expect("windows lock").primary().phase
     }
 
     pub fn set_phase(&self, next: Phase) {
-        *self.phase.lock().expect("phase lock") = next;
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .phase = next;
+    }
+
+    pub fn hidden_since(&self) -> Option<Instant> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .hidden_since
+    }
+
+    pub fn set_summon_pending(&self, pending: bool) {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .summon_pending = pending;
+    }
+
+    pub fn take_summon_pending(&self) -> bool {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.primary_mut();
+        let pending = slot.summon_pending;
+        slot.summon_pending = false;
+        pending
+    }
+
+    pub fn set_rebuild_pending(&self, pending: bool) {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .rebuild_pending = pending;
+    }
+
+    pub fn take_rebuild_pending(&self) -> bool {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.primary_mut();
+        let pending = slot.rebuild_pending;
+        slot.rebuild_pending = false;
+        pending
+    }
+
+    pub fn set_rebuild_target(&self, target: Option<RebuildTarget>) {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .rebuild_target = target;
+    }
+
+    pub fn take_rebuild_target(&self) -> Option<RebuildTarget> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .rebuild_target
+            .take()
+    }
+
+    /// How many windows currently hold a WebView.
+    pub fn live_window_count(&self) -> usize {
+        self.windows.lock().expect("windows lock").live_count()
+    }
+
+    /// Records a watchdog measurement for the memory guard.
+    pub fn set_last_ram_mib(&self, mib: u64) {
+        *self.last_ram_mib.lock().expect("ram lock") = Some(mib);
+    }
+
+    /// Whether a window for `profile_id` may open under the memory
+    /// guard, priced from the latest watchdog measurement against
+    /// the user's warning threshold.
+    ///
+    /// Staged for issue #7: the first production caller is the tray
+    /// new-window entry. Until then this is exercised by tests only.
+    #[allow(dead_code)]
+    pub fn window_admission(&self, profile_id: &str) -> crate::ram::Admission {
+        let threshold_mib = self.config_snapshot().ram_warning_threshold_mib;
+        let already_open = {
+            let windows = self.windows.lock().expect("windows lock");
+            windows
+                .get(profile_id)
+                .map(|slot| slot.is_live())
+                .unwrap_or(false)
+        };
+        let current_mib = *self.last_ram_mib.lock().expect("ram lock");
+        crate::ram::admit_additional_window(already_open, current_mib, threshold_mib)
     }
 
     /// Puts the hidden clock back to now. A failed destroy uses this so the next
     /// attempt waits another full threshold instead of firing on the next tick
     /// (B11).
     pub fn rearm_hidden(&self) {
-        *self.hidden_since.lock().expect("hidden lock") = Some(Instant::now());
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .hidden_since = Some(Instant::now());
     }
 
     /// The last muse.ai URL the webview settled on, kept so a crash rebuild can
@@ -223,7 +350,8 @@ impl AppCore {
             return;
         }
         let uri = url.as_str().to_string();
-        let mut urls = LAST_MUSE_URLS.lock().expect("url log lock");
+        let mut windows = self.windows.lock().expect("windows lock");
+        let urls = &mut windows.primary_mut().last_urls;
         if urls.last().map(|last| last == &uri).unwrap_or(false) {
             return;
         }
@@ -235,29 +363,49 @@ impl AppCore {
     /// The rebuild target of a crashed window: the newest recorded muse.ai URL,
     /// or `None` when nothing was recorded and the rebuild must use the home
     /// page.
-    pub fn last_muse_url() -> Option<String> {
-        LAST_MUSE_URLS.lock().expect("url log lock").last().cloned()
-    }
-    /// Reads `destroy_allowed` under the phase lock, so the read cannot land
-    /// between the phase moving to Destroying and the flag being set (B12, M1).
-    pub fn destroy_in_flight(&self) -> bool {
-        let _phase = self.phase.lock().expect("phase lock");
-        self.destroy_allowed.load(Ordering::SeqCst)
+    pub fn last_muse_url(&self) -> Option<String> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .last_urls
+            .last()
+            .cloned()
     }
 
-    /// Clears `destroy_allowed` under the phase lock and returns what it was.
+    /// Reads `destroy_allowed` under the windows lock, so the read cannot land
+    /// between the phase moving to Destroying and the flag being set (B12, M1).
+    pub fn destroy_in_flight(&self) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .destroy_allowed
+    }
+
+    /// Clears `destroy_allowed` under the windows lock and returns what it was.
     /// The close handler uses this so a user close and a destroy starting on
     /// another thread agree about who owns the close (B12).
     pub fn take_destroy_allowed(&self) -> bool {
-        let _phase = self.phase.lock().expect("phase lock");
-        self.destroy_allowed.swap(false, Ordering::SeqCst)
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.primary_mut();
+        let allowed = slot.destroy_allowed;
+        slot.destroy_allowed = false;
+        allowed
     }
 
-    /// Clears `destroy_allowed` under the phase lock, for a destroy that failed
+    /// Clears `destroy_allowed` under the windows lock, for a destroy that failed
     /// to close the window or a summon that took the live window back (B12).
     pub fn clear_destroy_allowed(&self) {
-        let _phase = self.phase.lock().expect("phase lock");
-        self.destroy_allowed.store(false, Ordering::SeqCst);
+        self.set_destroy_allowed(false);
+    }
+
+    pub fn set_destroy_allowed(&self, allowed: bool) {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .destroy_allowed = allowed;
     }
 
     /// Why Destroy now must not run, or `None` when it may. Enable destroy has
@@ -277,33 +425,34 @@ impl AppCore {
     /// so a summon that reads the phase cannot miss the close that follows
     /// (B12, M1).
     pub fn begin_destroy(&self) {
-        let mut phase = self.phase.lock().expect("phase lock");
-        self.destroy_allowed.store(true, Ordering::SeqCst);
-        *phase = Phase::Destroying;
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.primary_mut();
+        slot.destroy_allowed = true;
+        slot.phase = Phase::Destroying;
     }
 
     /// Runs one event through the state machine and returns the work to do.
     pub fn dispatch(&self, event: Event) -> Vec<Action> {
         let destroy_enabled = self.config_snapshot().destroy_enabled;
-        let mut phase = self.phase.lock().expect("phase lock");
-        let (next, actions) = decide(*phase, event, destroy_enabled);
-        *phase = next;
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.primary_mut();
+        let (next, actions) = decide(slot.phase, event, destroy_enabled);
+        slot.phase = next;
         // Raised before the lock is released, so a summon that runs between this
         // decision and the window actually closing cannot take the window back
         // and then watch it close underneath the user (B12, M1).
         if actions.contains(&Action::Destroy) {
-            self.destroy_allowed.store(true, Ordering::SeqCst);
+            slot.destroy_allowed = true;
         }
 
-        let mut hidden_since = self.hidden_since.lock().expect("hidden lock");
         match event {
-            Event::Hide => *hidden_since = Some(Instant::now()),
-            Event::Summon => *hidden_since = None,
+            Event::Hide => slot.hidden_since = Some(Instant::now()),
+            Event::Summon => slot.hidden_since = None,
             // Minimized is not hidden, so the clock stays where it is.
             Event::Minimize => {}
             Event::Threshold => {
                 if next == Phase::Destroyed || next == Phase::Destroying {
-                    *hidden_since = None;
+                    slot.hidden_since = None;
                 }
             }
         }
@@ -454,35 +603,26 @@ mod tests {
         }
     }
 
-    static URL_LOG_LOCK: Mutex<()> = Mutex::new(());
-
-    fn url_log_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = URL_LOG_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        LAST_MUSE_URLS.lock().expect("url log lock").clear();
-        guard
-    }
-
     fn core_for_urls() -> AppCore {
-        AppCore {
-            paths: Paths {
+        AppCore::new(
+            Paths {
                 root: PathBuf::new(),
                 registry_file: PathBuf::new(),
-                profile_gpu_on: PathBuf::new(),
-                profile_gpu_off: PathBuf::new(),
-                config_file: PathBuf::new(),
             },
-            downloads_dir: PathBuf::new(),
-            config: Mutex::new(Config::default()),
-            registry: Mutex::new(Registry::default()),
-            phase: Mutex::new(Phase::Visible),
-            hidden_since: Mutex::new(None),
-            destroy_allowed: AtomicBool::new(false),
-            summon_pending: AtomicBool::new(false),
-            rebuild_target: Mutex::new(None),
-            rebuild_pending: AtomicBool::new(false),
-        }
+            PathBuf::new(),
+            Config::default(),
+            Registry::default(),
+            WindowSlot::new(
+                crate::profiles::DEFAULT_ID.to_string(),
+                WINDOW_LABEL.to_string(),
+                ProfilePaths {
+                    config_file: PathBuf::new(),
+                    webview_gpu_on: PathBuf::new(),
+                    webview_gpu_off: PathBuf::new(),
+                },
+                Phase::Visible,
+            ),
+        )
     }
 
     #[test]
@@ -502,30 +642,28 @@ mod tests {
 
     #[test]
     fn a_completed_muse_page_becomes_the_rebuild_target() {
-        let _guard = url_log_guard();
         let core = core_for_urls();
         core.record_muse_url(&Url::parse("https://muse.ai/v/first-video").unwrap());
         assert_eq!(
-            AppCore::last_muse_url().as_deref(),
+            core.last_muse_url().as_deref(),
             Some("https://muse.ai/v/first-video")
         );
         core.record_muse_url(&Url::parse("https://muse.ai/v/second-video").unwrap());
         assert_eq!(
-            AppCore::last_muse_url().as_deref(),
+            core.last_muse_url().as_deref(),
             Some("https://muse.ai/v/second-video")
         );
     }
 
     #[test]
     fn an_off_allowlist_page_is_never_the_rebuild_target() {
-        let _guard = url_log_guard();
         let core = core_for_urls();
         core.record_muse_url(&Url::parse("https://example.com/watch").unwrap());
-        assert_eq!(AppCore::last_muse_url(), None);
+        assert_eq!(core.last_muse_url(), None);
         core.record_muse_url(&Url::parse("https://muse.ai/v/kept").unwrap());
         core.record_muse_url(&Url::parse("https://accounts.google.com/signin").unwrap());
         assert_eq!(
-            AppCore::last_muse_url().as_deref(),
+            core.last_muse_url().as_deref(),
             Some("https://muse.ai/v/kept")
         );
     }
@@ -533,55 +671,91 @@ mod tests {
     #[test]
     fn a_plain_http_muse_page_is_never_recorded_or_restored() {
         // P9: the rebuild only ever opens an https muse.ai page.
-        let _guard = url_log_guard();
         let core = core_for_urls();
         let plain = Url::parse("http://muse.ai/v/plain").unwrap();
         assert!(!is_restorable_muse_url(&plain));
         core.record_muse_url(&plain);
-        assert_eq!(AppCore::last_muse_url(), None);
+        assert_eq!(core.last_muse_url(), None);
         let secure = Url::parse("https://muse.ai/v/secure").unwrap();
         assert!(is_restorable_muse_url(&secure));
         core.record_muse_url(&secure);
         core.record_muse_url(&plain);
         assert_eq!(
-            AppCore::last_muse_url().as_deref(),
+            core.last_muse_url().as_deref(),
             Some("https://muse.ai/v/secure")
         );
     }
 
     #[test]
     fn the_same_page_in_a_row_is_logged_once() {
-        let _guard = url_log_guard();
         let core = core_for_urls();
         let page = Url::parse("https://muse.ai/v/reloaded").unwrap();
         for _ in 0..3 {
             core.record_muse_url(&page);
         }
-        let recorded = LAST_MUSE_URLS.lock().expect("url log lock").clone();
+        let recorded = core
+            .windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .last_urls
+            .clone();
         assert_eq!(recorded, vec!["https://muse.ai/v/reloaded".to_string()]);
         core.record_muse_url(&Url::parse("https://muse.ai/v/other").unwrap());
         core.record_muse_url(&page);
         assert_eq!(
-            AppCore::last_muse_url().as_deref(),
+            core.last_muse_url().as_deref(),
             Some("https://muse.ai/v/reloaded")
         );
     }
 
     #[test]
     fn only_the_newest_twenty_pages_are_kept() {
-        let _guard = url_log_guard();
         let core = core_for_urls();
         for index in 0..MAX_RECORDED_URLS + 5 {
             let url = Url::parse(&format!("https://muse.ai/v/page-{index}")).unwrap();
             core.record_muse_url(&url);
         }
-        let recorded = LAST_MUSE_URLS.lock().expect("url log lock").clone();
+        let recorded = core
+            .windows
+            .lock()
+            .expect("windows lock")
+            .primary()
+            .last_urls
+            .clone();
         assert_eq!(recorded.len(), MAX_RECORDED_URLS);
         assert_eq!(
             recorded.first().map(String::as_str),
             Some("https://muse.ai/v/page-5")
         );
         let newest = format!("https://muse.ai/v/page-{}", MAX_RECORDED_URLS + 4);
-        assert_eq!(AppCore::last_muse_url().as_deref(), Some(newest.as_str()));
+        assert_eq!(core.last_muse_url().as_deref(), Some(newest.as_str()));
+    }
+    #[test]
+    fn window_admission_prices_a_second_window_from_the_watchdog() {
+        use crate::ram::Admission;
+        let core = core_for_urls();
+        core.config
+            .lock()
+            .expect("config lock")
+            .ram_warning_threshold_mib = 1_500;
+        // The primary profile already has its window.
+        assert_eq!(
+            core.window_admission(crate::profiles::DEFAULT_ID),
+            Admission::AlreadyOpen
+        );
+        // No measurement yet: an additional window is refused rather
+        // than priced against a guess.
+        assert_eq!(core.window_admission("work"), Admission::RefuseUnmeasured);
+        core.set_last_ram_mib(900);
+        assert_eq!(core.window_admission("work"), Admission::Allow);
+        core.set_last_ram_mib(901);
+        assert_eq!(
+            core.window_admission("work"),
+            Admission::RefuseMemory {
+                projected_mib: 1_501,
+                threshold_mib: 1_500,
+            }
+        );
     }
 }

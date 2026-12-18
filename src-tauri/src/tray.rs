@@ -439,7 +439,9 @@ fn switch_profile(app: &AppHandle, id: &str) {
         log::warn!("switch to unknown profile {id} refused");
         return;
     }
-    if let Err(error) = crate::config::save(&core.paths.config_file, &core.config_snapshot()) {
+    if let Err(error) =
+        crate::config::save(&core.primary_paths().config_file, &core.config_snapshot())
+    {
         log::warn!("could not save the config before switching profiles: {error}");
     }
     let id_owned = id.to_string();

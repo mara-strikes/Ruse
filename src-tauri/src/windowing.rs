@@ -62,7 +62,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     log::info!("active profile: {active_id}");
 
-    let config_file = profile_paths.config_file;
+    let config_file = profile_paths.config_file.clone();
     let config = config::load(&config_file);
     if !config_file.exists() {
         if let Err(error) = config::save(&config_file, &config) {
@@ -95,28 +95,30 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let started_by_windows = std::env::args().any(|argument| argument == AUTOSTART_ARG);
 
-    let core = AppCore {
-        paths: Paths {
+    // The primary window slot carries the active profile's paths and
+    // state. It is the only slot today; a second profile window gets
+    // its own slot, label and paths from the same registry (issue #7).
+    let primary_label = crate::windows::label_for_profile(&active_id, true)
+        .expect("the primary label always resolves");
+    let core = AppCore::new(
+        Paths {
             registry_file: local.join("profiles.json"),
             root: local,
-            profile_gpu_on: profile_paths.webview_gpu_on,
-            profile_gpu_off: profile_paths.webview_gpu_off,
-            config_file,
         },
         downloads_dir,
-        config: Mutex::new(config.clone()),
-        registry: Mutex::new(registry),
-        phase: Mutex::new(if started_by_windows {
-            Phase::Destroyed
-        } else {
-            Phase::Visible
-        }),
-        hidden_since: Mutex::new(None),
-        destroy_allowed: std::sync::atomic::AtomicBool::new(false),
-        summon_pending: std::sync::atomic::AtomicBool::new(false),
-        rebuild_target: Mutex::new(None),
-        rebuild_pending: std::sync::atomic::AtomicBool::new(false),
-    };
+        config.clone(),
+        registry,
+        crate::windows::WindowSlot::new(
+            active_id,
+            primary_label,
+            profile_paths,
+            if started_by_windows {
+                Phase::Destroyed
+            } else {
+                Phase::Visible
+            },
+        ),
+    );
     app.manage(core);
 
     let registered = hotkeys::register(app);
@@ -197,18 +199,23 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
 /// was lost, so a window the user had hidden does not appear (N2).
 pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result<()> {
     let created_at = std::time::Instant::now();
-    if app.get_webview_window(WINDOW_LABEL).is_some() {
+    let core = app.state::<AppCore>();
+    // The slot owns the label this window is built under. Today that
+    // is always `main`; a secondary profile window will be built
+    // under its own slot label by the same rule (issue #7).
+    let label = core.primary_label();
+    if app.get_webview_window(&label).is_some() {
         log::warn!("a window already exists, not creating a second one");
         return Ok(());
     }
-    let core = app.state::<AppCore>();
-    core.destroy_allowed.store(false, Ordering::SeqCst);
+    core.set_destroy_allowed(false);
     let (config, data_directory, downloads_dir) = {
         let config = core.config_snapshot();
+        let paths = core.primary_paths();
         let data_directory = if config.gpu_acceleration {
-            core.paths.profile_gpu_on.clone()
+            paths.webview_gpu_on
         } else {
-            core.paths.profile_gpu_off.clone()
+            paths.webview_gpu_off
         };
         (config, data_directory, core.downloads_dir.clone())
     };
@@ -222,7 +229,8 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // a crash while tray resident does not lose the chat. Only completed muse.ai
     // loads are recorded, so a first start and a crash before any load honestly
     // land on the home page.
-    let start = AppCore::last_muse_url()
+    let start = core
+        .last_muse_url()
         .and_then(|text| text.parse::<Url>().ok())
         .filter(crate::state::is_restorable_muse_url)
         .unwrap_or_else(|| START_URL.parse().expect("the start url is valid"));
@@ -237,7 +245,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     let url = WebviewUrl::External(start);
 
     let saved_window = config.active_window();
-    let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
+    let mut builder = WebviewWindowBuilder::new(app, &label, url)
         .title("Ruse")
         .inner_size(saved_window.width as f64, saved_window.height as f64)
         .min_inner_size(
@@ -662,7 +670,7 @@ fn destroy_window(app: &AppHandle) {
     // path where the process was started hidden.
     shell_chrome::hide_overlays(app);
     let _ = window.hide();
-    core.destroy_allowed.store(true, Ordering::SeqCst);
+    core.set_destroy_allowed(true);
     log::info!("destroying the window after the hidden threshold");
     if let Err(error) = window.close() {
         // The window is alive and visible enough to be closed later, so the
@@ -675,7 +683,7 @@ fn destroy_window(app: &AppHandle) {
         core.rearm_hidden();
         // P6, 1.1.5: a summon that waited for this destroy is still owed, and
         // must not make a later destroy rebuild a window nobody asked for.
-        if core.summon_pending.swap(false, Ordering::SeqCst) {
+        if core.take_summon_pending() {
             log::info!("the destroy failed, showing the window the summon asked for");
             summon(app);
         }
@@ -709,8 +717,8 @@ pub fn rebuild_after_process_failure(app: &AppHandle) {
     save_window_state(app);
     let previous = core.phase_now();
     core.clear_destroy_allowed();
-    core.summon_pending.store(false, Ordering::SeqCst);
-    core.rebuild_pending.store(false, Ordering::SeqCst);
+    core.set_summon_pending(false);
+    core.set_rebuild_pending(false);
     downloads::window_destroyed();
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         let unfocused = previous == Phase::Visible && !window.is_focused().unwrap_or(true);
@@ -769,7 +777,7 @@ fn recreate_window(app: &AppHandle) {
             // the destroyed event, which builds the window once the old one has
             // really gone. Rebuilding here would find the closing window still
             // registered and return without building anything (B12, N1).
-            core.summon_pending.store(true, Ordering::SeqCst);
+            core.set_summon_pending(true);
             log::info!("a summon arrived while the destroy was in flight");
             return;
         }
@@ -915,31 +923,34 @@ fn schedule_settled_save(app: &AppHandle) {
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if window.label() != WINDOW_LABEL {
+    let app = window.app_handle();
+    // Only the primary window is handled here. A secondary profile
+    // window must not fall into these handlers, which operate on the
+    // primary slot, until they take the window's own slot (issue #7,
+    // docs/multi-window.md).
+    if window.label() != app.state::<AppCore>().primary_label() {
         return;
     }
-    let app = window.app_handle();
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let core = app.state::<AppCore>();
             if core.take_destroy_allowed() {
                 save_window_state(app);
-                *core.phase.lock().expect("phase lock") = Phase::Destroyed;
+                core.set_phase(Phase::Destroyed);
                 log::info!("window destroyed");
                 // The page and any download it was running go with the window, so
                 // the counter that holds a destroy cannot outlive it (N8).
                 crate::downloads::window_destroyed();
                 HOLD_LOGGED.store(false, Ordering::SeqCst);
-                if core.summon_pending.swap(false, Ordering::SeqCst) {
+                if core.take_summon_pending() {
                     log::info!(
                         "a summon waited for this destroy, rebuilding once the window is gone"
                     );
                     // Building here would find the closing window still
                     // registered and return without a window (B12, N1).
-                    *core.rebuild_target.lock().expect("rebuild lock") =
-                        Some(RebuildTarget::Visible);
-                    core.rebuild_pending.store(true, Ordering::SeqCst);
-                    *core.phase.lock().expect("phase lock") = Phase::Destroying;
+                    core.set_rebuild_target(Some(RebuildTarget::Visible));
+                    core.set_rebuild_pending(true);
+                    core.set_phase(Phase::Destroying);
                 }
                 return;
             }
@@ -952,12 +963,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             // own, so they go with it. A rebuild recreates them.
             shell_chrome::close_overlays(app);
             let core = app.state::<AppCore>();
-            if core.rebuild_pending.swap(false, Ordering::SeqCst) {
+            if core.take_rebuild_pending() {
                 let target = core
-                    .rebuild_target
-                    .lock()
-                    .expect("rebuild lock")
-                    .take()
+                    .take_rebuild_target()
                     .unwrap_or(RebuildTarget::Visible);
                 log::info!("the window is gone, rebuilding it as {target:?}");
                 rebuild_window(app, target);
@@ -1079,7 +1087,7 @@ fn start_threshold_watch(app: AppHandle) {
                 HOLD_LOGGED.store(false, Ordering::SeqCst);
                 continue;
             }
-            let since = *core.hidden_since.lock().expect("hidden lock");
+            let since = core.hidden_since();
             let Some(since) = since else {
                 continue;
             };
@@ -1154,27 +1162,29 @@ mod tests {
         // window a summon takes back can no longer be closed underneath the
         // user. The ordering property is what the test pins: after a threshold
         // dispatch, a summon sees the flag before anything else can run.
-        let core = AppCore {
-            paths: crate::state::Paths {
+        let core = AppCore::new(
+            crate::state::Paths {
                 root: std::path::PathBuf::new(),
                 registry_file: std::path::PathBuf::new(),
-                profile_gpu_on: std::path::PathBuf::new(),
-                profile_gpu_off: std::path::PathBuf::new(),
-                config_file: std::path::PathBuf::new(),
             },
-            downloads_dir: std::path::PathBuf::new(),
-            registry: Mutex::new(crate::profiles::Registry::default()),
-            config: Mutex::new(Config {
+            std::path::PathBuf::new(),
+            Config {
                 destroy_enabled: true,
                 ..Config::default()
-            }),
-            phase: Mutex::new(Phase::HiddenSuspended),
-            hidden_since: Mutex::new(Some(std::time::Instant::now())),
-            destroy_allowed: AtomicBool::new(false),
-            summon_pending: AtomicBool::new(false),
-            rebuild_target: Mutex::new(None),
-            rebuild_pending: AtomicBool::new(false),
-        };
+            },
+            crate::profiles::Registry::default(),
+            crate::windows::WindowSlot::new(
+                crate::profiles::DEFAULT_ID.to_string(),
+                WINDOW_LABEL.to_string(),
+                crate::profiles::ProfilePaths {
+                    config_file: std::path::PathBuf::new(),
+                    webview_gpu_on: std::path::PathBuf::new(),
+                    webview_gpu_off: std::path::PathBuf::new(),
+                },
+                Phase::HiddenSuspended,
+            ),
+        );
+        core.rearm_hidden();
         let actions = core.dispatch(Event::Threshold);
         assert_eq!(actions, vec![Action::Destroy]);
         // The flag is already up the instant dispatch returns. A summon at this
