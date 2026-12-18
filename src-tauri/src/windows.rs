@@ -1,0 +1,267 @@
+//! Per-window state, keyed by profile (issue #7, staged).
+//!
+//! Live multi-account windows need every piece of window state to belong
+//! to one window, not to the process. This module is that container: a
+//! registry of window slots, one per profile, each carrying its own
+//! phase, hidden clock, destroy and rebuild flags, recorded pages and
+//! resolved profile paths.
+//!
+//! Only the primary slot is created today, for the active profile, and
+//! it keeps the historical `main` label so every existing lookup keeps
+//! working. No second window is built yet. The remaining work before a
+//! second window may open is listed in `docs/multi-window.md`: the tray,
+//! hotkeys, compact shell chrome, zoom and downloads still address the
+//! primary window only, and the config in `AppCore` is still the active
+//! profile's config alone.
+
+use std::time::Instant;
+
+use crate::profiles::ProfilePaths;
+use crate::state::{Phase, RebuildTarget, WINDOW_LABEL};
+
+/// How many completed muse.ai urls a slot keeps for a crash rebuild.
+/// The last entry is the rebuild target.
+pub const MAX_RECORDED_URLS: usize = 20;
+
+/// The Tauri window label for a profile's window.
+///
+/// The primary window keeps `main` whichever profile is active, because
+/// the tray, hotkeys and shell chrome address it by that label today.
+/// A secondary window gets `profile-<id>`. Profile ids are slugs, but a
+/// hand-edited registry can hold anything, so an id outside the slug
+/// alphabet is refused instead of being turned into a label that could
+/// collide with `main` or with a shell chrome overlay label.
+pub fn label_for_profile(profile_id: &str, primary: bool) -> Option<String> {
+    if primary {
+        return Some(WINDOW_LABEL.to_string());
+    }
+    let slug = !profile_id.is_empty()
+        && profile_id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    slug.then(|| format!("profile-{profile_id}"))
+}
+
+/// Everything that used to be a process-wide singleton in `AppCore`,
+/// owned by one window instead.
+pub struct WindowSlot {
+    pub profile_id: String,
+    pub label: String,
+    /// This profile's config file and WebView2 directories, resolved
+    /// once when the slot is created. Window creation consumes these,
+    /// so a second window can never be built on the primary profile's
+    /// data directory by mistake.
+    pub paths: ProfilePaths,
+    pub phase: Phase,
+    pub hidden_since: Option<Instant>,
+    /// Set right before a deliberate window destroy so the close
+    /// handler lets it through.
+    pub destroy_allowed: bool,
+    /// A summon that arrived while a destroy was in flight. The
+    /// destroyed event rebuilds the window once the old one has really
+    /// gone (B12, N1).
+    pub summon_pending: bool,
+    /// Why a window lost while it was alive has to come back, so the
+    /// new window lands where the old one was (N2).
+    pub rebuild_target: Option<RebuildTarget>,
+    /// Set when a window was lost without being closed on purpose, so
+    /// the destroyed event knows to build it again (N3).
+    pub rebuild_pending: bool,
+    /// Completed muse.ai urls for this window, oldest first.
+    pub last_urls: Vec<String>,
+}
+
+impl WindowSlot {
+    pub fn new(profile_id: String, label: String, paths: ProfilePaths, phase: Phase) -> Self {
+        Self {
+            profile_id,
+            label,
+            paths,
+            phase,
+            hidden_since: None,
+            destroy_allowed: false,
+            summon_pending: false,
+            rebuild_target: None,
+            rebuild_pending: false,
+            last_urls: Vec::new(),
+        }
+    }
+
+    /// A window counts as live while it exists or is being built. A
+    /// destroyed slot holds no WebView and costs no memory.
+    pub fn is_live(&self) -> bool {
+        self.phase != Phase::Destroyed
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisterError {
+    /// One window per profile: a second slot for the same profile
+    /// would share one WebView2 data directory between two windows.
+    DuplicateProfile(String),
+    /// Labels address windows, so two slots may never share one.
+    DuplicateLabel(String),
+}
+
+impl std::fmt::Display for RegisterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RegisterError::DuplicateProfile(id) => {
+                write!(f, "a window slot already exists for profile {id}")
+            }
+            RegisterError::DuplicateLabel(label) => {
+                write!(f, "a window slot already uses label {label}")
+            }
+        }
+    }
+}
+
+/// The window slots, with the primary profile named. The primary slot
+/// is the one the existing single-window code paths operate on.
+pub struct WindowRegistry {
+    slots: Vec<WindowSlot>,
+    primary_profile_id: String,
+}
+
+impl WindowRegistry {
+    pub fn new(primary: WindowSlot) -> Self {
+        let primary_profile_id = primary.profile_id.clone();
+        Self {
+            slots: vec![primary],
+            primary_profile_id,
+        }
+    }
+
+    pub fn primary(&self) -> &WindowSlot {
+        self.get(&self.primary_profile_id)
+            .expect("the primary slot is registered at construction and never removed")
+    }
+
+    pub fn primary_mut(&mut self) -> &mut WindowSlot {
+        let primary = self.primary_profile_id.clone();
+        self.get_mut(&primary)
+            .expect("the primary slot is registered at construction and never removed")
+    }
+
+    pub fn get(&self, profile_id: &str) -> Option<&WindowSlot> {
+        self.slots.iter().find(|slot| slot.profile_id == profile_id)
+    }
+
+    pub fn get_mut(&mut self, profile_id: &str) -> Option<&mut WindowSlot> {
+        self.slots
+            .iter_mut()
+            .find(|slot| slot.profile_id == profile_id)
+    }
+
+    /// Registers a secondary window slot. Refuses a profile that
+    /// already has a slot and a label that is already taken, so two
+    /// windows can never share a data directory or an address.
+    ///
+    /// Staged for issue #7: the first production caller is the tray
+    /// new-window entry, which lands with per-window tray and hotkey
+    /// routing. Until then this is exercised by tests only.
+    #[allow(dead_code)]
+    pub fn register(&mut self, slot: WindowSlot) -> Result<(), RegisterError> {
+        if self.get(&slot.profile_id).is_some() {
+            return Err(RegisterError::DuplicateProfile(slot.profile_id));
+        }
+        if self.slots.iter().any(|held| held.label == slot.label) {
+            return Err(RegisterError::DuplicateLabel(slot.label));
+        }
+        self.slots.push(slot);
+        Ok(())
+    }
+
+    /// How many windows currently hold a WebView. The memory guard in
+    /// `ram.rs` prices a new window against this count.
+    pub fn live_count(&self) -> usize {
+        self.slots.iter().filter(|slot| slot.is_live()).count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn paths(id: &str) -> ProfilePaths {
+        ProfilePaths {
+            config_file: PathBuf::from(format!("/data/profiles/{id}/config.json")),
+            webview_gpu_on: PathBuf::from(format!("/data/profiles/{id}/webview2")),
+            webview_gpu_off: PathBuf::from(format!("/data/profiles/{id}/webview2-gpu-off")),
+        }
+    }
+
+    fn slot(id: &str, primary: bool) -> WindowSlot {
+        let label = label_for_profile(id, primary).expect("test ids are slugs");
+        WindowSlot::new(id.to_string(), label, paths(id), Phase::Visible)
+    }
+
+    #[test]
+    fn the_primary_window_keeps_the_main_label_for_any_profile() {
+        assert_eq!(label_for_profile("default", true).as_deref(), Some("main"));
+        assert_eq!(label_for_profile("work", true).as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn a_secondary_window_is_labelled_by_profile() {
+        assert_eq!(
+            label_for_profile("work", false).as_deref(),
+            Some("profile-work")
+        );
+        assert_eq!(
+            label_for_profile("work-2", false).as_deref(),
+            Some("profile-work-2")
+        );
+    }
+
+    #[test]
+    fn a_non_slug_profile_id_gets_no_secondary_label() {
+        for id in ["", "Work", "work profile", "../work", "main", "work:1"] {
+            if id == "main" {
+                // A slug, but its label is still namespaced, so it can
+                // never collide with the primary window.
+                assert_eq!(label_for_profile(id, false).as_deref(), Some("profile-main"));
+            } else {
+                assert_eq!(label_for_profile(id, false), None, "{id:?} must be refused");
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_slot_for_one_profile_is_refused() {
+        let mut registry = WindowRegistry::new(slot("default", true));
+        let again = slot("default", false);
+        assert_eq!(
+            registry.register(again),
+            Err(RegisterError::DuplicateProfile("default".to_string()))
+        );
+        assert_eq!(registry.live_count(), 1);
+    }
+
+    #[test]
+    fn a_second_slot_with_a_taken_label_is_refused() {
+        let mut registry = WindowRegistry::new(slot("default", true));
+        let mut squatter = slot("work", false);
+        squatter.label = WINDOW_LABEL.to_string();
+        assert_eq!(
+            registry.register(squatter),
+            Err(RegisterError::DuplicateLabel("main".to_string()))
+        );
+    }
+
+    #[test]
+    fn slots_keep_their_own_paths_and_phase() {
+        let mut registry = WindowRegistry::new(slot("default", true));
+        registry.register(slot("work", false)).expect("registers");
+        registry.get_mut("work").expect("work slot").phase = Phase::Destroyed;
+        assert_eq!(registry.primary().phase, Phase::Visible);
+        assert_eq!(
+            registry.get("work").expect("work slot").paths.webview_gpu_on,
+            PathBuf::from("/data/profiles/work/webview2")
+        );
+        // The destroyed slot holds no WebView, so the memory guard
+        // only prices the primary window.
+        assert_eq!(registry.live_count(), 1);
+    }
+}
