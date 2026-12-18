@@ -13,8 +13,14 @@ use crate::webview_hooks::read_wide;
 
 /// Windows reports every WebView2 permission request here, and the decision is
 /// made in Rust. The page never gets a native API to ask through.
-pub fn install(window: &WebviewWindow) {
-    let result = window.with_webview(|platform| {
+/// Installed per window from `create_window_in_for` (issue #7, gate
+/// 2b): the handler lives on that window's own controller and the
+/// decision is stateless, so one window's requests can never be
+/// answered by, or leak into, another window's handler. `label`
+/// names the window in the log.
+pub fn install(window: &WebviewWindow, label: &str) {
+    let label = label.to_string();
+    let result = window.with_webview(move |platform| {
         let controller = platform.controller();
         let core = match unsafe { controller.CoreWebView2() } {
             Ok(core) => core,
@@ -24,7 +30,8 @@ pub fn install(window: &WebviewWindow) {
             }
         };
 
-        let handler = PermissionRequestedEventHandler::create(Box::new(|_sender, args| {
+        let handler_label = label.clone();
+        let handler = PermissionRequestedEventHandler::create(Box::new(move |_sender, args| {
             let Some(args) = args else {
                 return Ok(());
             };
@@ -38,7 +45,7 @@ pub fn install(window: &WebviewWindow) {
                 Ok(url) => url,
                 Err(_) => return Ok(()),
             };
-            if let Some(state) = decide(kind, &url) {
+            if let Some(state) = decide(&handler_label, kind, &url) {
                 if let Err(error) = unsafe { args.SetState(state) } {
                     log::warn!("could not answer the permission request: {error}");
                 }
@@ -48,7 +55,7 @@ pub fn install(window: &WebviewWindow) {
 
         let mut token = 0i64;
         match unsafe { core.add_PermissionRequested(&handler, &mut token) } {
-            Ok(()) => log::info!("permission handler installed"),
+            Ok(()) => log::info!("permission handler installed for window {label}"),
             Err(error) => log::warn!("could not install the permission handler: {error}"),
         }
     });
@@ -62,6 +69,7 @@ pub fn install(window: &WebviewWindow) {
 /// reads and every other kind are denied, for an allowlisted page and for any
 /// other, so nothing is left to the WebView2 default.
 fn decide(
+    label: &str,
     kind: COREWEBVIEW2_PERMISSION_KIND,
     url: &tauri::Url,
 ) -> Option<COREWEBVIEW2_PERMISSION_STATE> {
@@ -86,7 +94,7 @@ fn decide(
     };
 
     log::info!(
-        "permission request kind={} origin={} answered with state={}",
+        "permission request window={label} kind={} origin={} answered with state={}",
         kind.0,
         origin_label(url),
         state.0
@@ -99,7 +107,7 @@ mod tests {
     use super::*;
 
     fn state(kind: COREWEBVIEW2_PERMISSION_KIND, url: &tauri::Url) -> Option<i32> {
-        decide(kind, url).map(|state| state.0)
+        decide("main", kind, url).map(|state| state.0)
     }
 
     #[test]

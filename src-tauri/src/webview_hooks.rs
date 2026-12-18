@@ -11,6 +11,7 @@
 //! the same click twice. Every step fails soft: an interface that is missing at
 //! runtime only loses the extra behaviour, never the page.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -40,7 +41,7 @@ use crate::downloads::{
 };
 use crate::navigation::origin_label;
 use crate::notify;
-use crate::state::{AppCore, Phase, WINDOW_LABEL};
+use crate::state::{AppCore, Phase};
 use crate::tray;
 
 /// Two clicks this far apart with the same URI count as one click.
@@ -50,39 +51,86 @@ pub const DEDUPE_WINDOW: Duration = Duration::from_secs(2);
 /// comes back.
 const DOWNLOAD_NOTICE: Duration = Duration::from_secs(8);
 
-/// Set when the offline page is showing, so a second failed load does not send
-/// the window back to it again and again.
-static OFFLINE_SHOWN: AtomicBool = AtomicBool::new(false);
-
-/// Set on the first muse.ai load that completes. A failure before it is a first
-/// load that really failed; a failure after it must never replace a working
-/// chat with the offline page (B5).
-static MUSE_LOADED: AtomicBool = AtomicBool::new(false);
-
-/// One crash dialog at a time, however many process failure events follow.
-static CRASH_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
-
-/// Set when a hidden rebuild creates its window: the first completed load
-/// suspends the page again, because the TrySuspend taken right after the build
-/// can land while the page is still loading and fail (M4, 1.1.4).
-static SUSPEND_ON_FIRST_LOAD: AtomicBool = AtomicBool::new(false);
-
-/// Arms the suspend-on-first-load retry for a hidden rebuild (M4).
-pub fn arm_hidden_suspend() {
-    SUSPEND_ON_FIRST_LOAD.store(true, Ordering::SeqCst);
+/// Per-window hook flags, keyed by window label (issue #7, gate
+/// 2b). Each flag used to be a process-wide static, which was exact
+/// while one window existed; with a second window, one window's
+/// first load, offline page, owed reload or suspend retry must
+/// never be consumed by, or applied to, the other window. A label
+/// is in a set while its flag is set.
+#[derive(Default)]
+struct HookFlags {
+    /// The offline page is showing in this window, so a second
+    /// failed load does not send it back there again and again.
+    offline_shown: HashSet<String>,
+    /// A muse.ai load has completed in this window. A failure
+    /// before it is a first load that really failed; a failure
+    /// after it must never replace a working chat with the offline
+    /// page (B5).
+    muse_loaded: HashSet<String>,
+    /// A renderer failed while this window was hidden or minimized.
+    /// The reload question waits for its next summon instead of
+    /// raising a topmost dialog over whatever the user is doing
+    /// (P7, 1.1.5).
+    reload_owed: HashSet<String>,
+    /// A hidden rebuild created this window: the first completed
+    /// load suspends the page again, because the TrySuspend taken
+    /// right after the build can land while the page is still
+    /// loading and fail (M4, 1.1.4).
+    suspend_on_first_load: HashSet<String>,
 }
 
-/// Called from every NavigationCompleted. Suspends once after a hidden rebuild
-/// has loaded, and only while the window is still hidden: a summon that landed
+impl HookFlags {
+    /// A rebuild starts a fresh page that has loaded nothing, so
+    /// this window must be allowed the offline page and its first
+    /// load all over again (N5). Only this label resets.
+    fn reset_window(&mut self, label: &str) {
+        self.offline_shown.remove(label);
+        self.muse_loaded.remove(label);
+        self.reload_owed.remove(label);
+    }
+}
+
+fn hook_flags() -> &'static Mutex<HookFlags> {
+    static FLAGS: std::sync::OnceLock<Mutex<HookFlags>> = std::sync::OnceLock::new();
+    FLAGS.get_or_init(|| Mutex::new(HookFlags::default()))
+}
+
+/// One crash dialog at a time, however many process failure events
+/// follow. Process-wide on purpose: the dialog is a single modal
+/// surface, whichever window failed.
+static CRASH_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// Arms the suspend-on-first-load retry for a hidden rebuild of the
+/// window addressed by `label` (M4).
+pub fn arm_hidden_suspend_for(label: &str) {
+    hook_flags()
+        .lock()
+        .expect("hook flags")
+        .suspend_on_first_load
+        .insert(label.to_string());
+}
+
+/// Called from every NavigationCompleted of the window addressed by
+/// `label`. Suspends once after a hidden rebuild has loaded, and
+/// only while that window is still hidden: a summon that landed
 /// during the load must not be frozen (M4).
-fn maybe_suspend_after_load(app: &AppHandle) {
-    if !SUSPEND_ON_FIRST_LOAD.swap(false, Ordering::SeqCst) {
+fn maybe_suspend_after_load(app: &AppHandle, label: &str) {
+    let armed = hook_flags()
+        .lock()
+        .expect("hook flags")
+        .suspend_on_first_load
+        .remove(label);
+    if !armed {
         return;
     }
-    if !suspend_retry_applies(app.state::<AppCore>().phase_now()) {
+    let phase = app
+        .state::<AppCore>()
+        .phase_now_for(label)
+        .unwrap_or(Phase::Destroyed);
+    if !suspend_retry_applies(phase) {
         return;
     }
-    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+    if let Some(window) = app.get_webview_window(label) {
         log::info!("rebuilt window loaded out of sight, suspending the page");
         crate::webview_windows::suspend(&window);
     }
@@ -95,32 +143,34 @@ pub fn suspend_retry_applies(phase: Phase) -> bool {
     matches!(phase, Phase::HiddenSuspended | Phase::Minimized)
 }
 
-/// Set when a renderer failed while the window was hidden or minimized. The
-/// reload question waits for the next summon instead of raising a topmost
-/// dialog over whatever the user is doing (P7, 1.1.5).
-static RELOAD_OWED: AtomicBool = AtomicBool::new(false);
-
 /// The reload dialog is asked straight away only while the window is on
 /// screen (P7, 1.1.5).
 pub fn reload_dialog_now(phase: Phase) -> bool {
     phase == Phase::Visible
 }
 
-/// Called on every summon: asks the reload question a failure out of sight
-/// left owing (P7, 1.1.5).
-pub fn offer_owed_reload(app: &AppHandle) {
-    if RELOAD_OWED.swap(false, Ordering::SeqCst) {
+/// Called on every summon of the window addressed by `label`: asks
+/// the reload question a failure of that window out of sight left
+/// owing (P7, 1.1.5).
+pub fn offer_owed_reload_for(app: &AppHandle, label: &str) {
+    let owed = hook_flags()
+        .lock()
+        .expect("hook flags")
+        .reload_owed
+        .remove(label);
+    if owed {
         log::info!("asking about the reload that waited for this summon");
-        offer_reload(app);
+        offer_reload(app, label);
     }
 }
 
-fn offer_reload(app: &AppHandle) {
+fn offer_reload(app: &AppHandle, label: &str) {
     if CRASH_DIALOG_OPEN.swap(true, Ordering::SeqCst) {
         log::info!("a crash dialog is already open");
         return;
     }
     let failed_app = app.clone();
+    let label = label.to_string();
     thread::spawn(move || {
         let accepted = crate::dialogs::ask_reload();
         CRASH_DIALOG_OPEN.store(false, Ordering::SeqCst);
@@ -130,7 +180,7 @@ fn offer_reload(app: &AppHandle) {
         }
         let reload_app = failed_app.clone();
         let queued = failed_app.run_on_main_thread(move || {
-            if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
+            if let Some(window) = reload_app.get_webview_window(&label) {
                 if let Err(error) = window.reload() {
                     log::warn!("could not reload after a process failure: {error}");
                 }
@@ -287,7 +337,11 @@ pub fn page_script(oled_black: bool) -> String {
     script
 }
 
-static LAST_EXTERNAL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// The last external open per window label, for the click dedupe.
+/// Keyed by label (issue #7, gate 2b): the same link clicked in two
+/// windows is two clicks, not one click reported twice.
+static LAST_EXTERNAL: Mutex<Option<std::collections::HashMap<String, (String, Instant)>>> =
+    Mutex::new(None);
 
 /// True when the same URI was already opened for the browser inside
 /// `DEDUPE_WINDOW`. Pure so the window logic can be unit tested; the caller
@@ -304,16 +358,17 @@ pub fn is_recent_duplicate(last: Option<(&str, Instant)>, uri: &str, now: Instan
     }
 }
 
-fn should_open_externally(uri: &str, now: Instant) -> bool {
+fn should_open_externally(label: &str, uri: &str, now: Instant) -> bool {
     let mut last = LAST_EXTERNAL.lock().expect("external link state");
+    let last = last.get_or_insert_with(std::collections::HashMap::new);
     if is_recent_duplicate(
-        last.as_ref().map(|(seen, at)| (seen.as_str(), *at)),
+        last.get(label).map(|(seen, at)| (seen.as_str(), *at)),
         uri,
         now,
     ) {
         return false;
     }
-    *last = Some((uri.to_string(), now));
+    last.insert(label.to_string(), (uri.to_string(), now));
     true
 }
 
@@ -327,14 +382,14 @@ pub fn browser_can_open(scheme: &str) -> bool {
 /// Opens a URI from the page in the default browser, once per click. The WebView2
 /// handler is the only caller: the Tauri navigation callback refuses an outside
 /// host and logs it, but it never forwards, so nothing opens twice (D9).
-pub fn open_blocked(app: &AppHandle, url: &Url) {
+pub fn open_blocked(app: &AppHandle, label: &str, url: &Url) {
     let uri = url.as_str().to_string();
     if !browser_can_open(url.scheme()) {
         // A page cannot hand the shell a scheme handler to run (B6).
         log::info!("ignored a {} uri from the page", url.scheme());
         return;
     }
-    if !should_open_externally(&uri, Instant::now()) {
+    if !should_open_externally(label, &uri, Instant::now()) {
         log::info!("external link already opened origin={}", origin_label(url));
         return;
     }
@@ -344,19 +399,32 @@ pub fn open_blocked(app: &AppHandle, url: &Url) {
     }
 }
 
-/// Installs the handlers on every created window, recreations included.
-pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, oled_black: bool) {
-    // Both flags belong to the page that just went away, not to the process. A
-    // rebuild starts a fresh page that has loaded nothing, so it must be allowed
-    // the offline page and its first load all over again (N5).
-    OFFLINE_SHOWN.store(false, Ordering::SeqCst);
-    MUSE_LOADED.store(false, Ordering::SeqCst);
-    RELOAD_OWED.store(false, Ordering::SeqCst);
+/// Installs the handlers on every created window, recreations
+/// included. Every handler captures the label of the window it was
+/// installed on (issue #7, gate 2b) and acts on that window's slot,
+/// flags and downloads only.
+pub fn install(
+    window: &WebviewWindow,
+    app: &AppHandle,
+    label: &str,
+    downloads_dir: &Path,
+    oled_black: bool,
+) {
+    // The flags belong to the page that just went away, not to the
+    // process. A rebuild starts a fresh page that has loaded
+    // nothing, so this window must be allowed the offline page and
+    // its first load all over again (N5). Other windows keep theirs.
+    hook_flags().lock().expect("hook flags").reset_window(label);
     let hook_app = app.clone();
     let source_app = app.clone();
     let nav_app = app.clone();
     let failed_app = app.clone();
     let download_app = app.clone();
+    let hook_label = label.to_string();
+    let nav_label = label.to_string();
+    let source_label = label.to_string();
+    let failed_label = label.to_string();
+    let download_label = label.to_string();
     let downloads_dir = downloads_dir.to_path_buf();
 
     let result = window.with_webview(move |platform| {
@@ -398,7 +466,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                 // 1.1.3). Sign in keeps working through normal navigation, which
                 // the allowlist still answers inside the window.
                 if crate::navigation::new_window_opens_in_browser(&url) {
-                    open_blocked(&hook_app, &url);
+                    open_blocked(&hook_app, &hook_label, &url);
                 } else {
                     log::info!(
                         "new window request left alone origin={}",
@@ -432,34 +500,49 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                 };
                 if success.as_bool() {
                     if crate::navigation::is_muse_host(&host) {
-                        MUSE_LOADED.store(true, Ordering::SeqCst);
-                        OFFLINE_SHOWN.store(false, Ordering::SeqCst);
-                        // N2: this is the chat a crash rebuild goes back to.
+                        let mut flags = hook_flags().lock().expect("hook flags");
+                        flags.muse_loaded.insert(nav_label.clone());
+                        flags.offline_shown.remove(&nav_label);
+                        drop(flags);
+                        // N2: this is the chat a crash rebuild of this
+                        // window goes back to.
                         if let Ok(url) = source.parse::<Url>() {
-                            nav_app.state::<AppCore>().record_muse_url(&url);
+                            nav_app
+                                .state::<AppCore>()
+                                .record_muse_url_for(&nav_label, &url);
                         }
                     }
-                    maybe_suspend_after_load(&nav_app);
+                    maybe_suspend_after_load(&nav_app, &nav_label);
                     return Ok(());
                 }
-                let loaded_before = MUSE_LOADED.load(Ordering::SeqCst);
+                let (loaded_before, offline_shown) = {
+                    let flags = hook_flags().lock().expect("hook flags");
+                    (
+                        flags.muse_loaded.contains(&nav_label),
+                        flags.offline_shown.contains(&nav_label),
+                    )
+                };
                 if !crate::navigation::offline_fallback_allowed(
                     status.0,
                     loaded_before,
-                    OFFLINE_SHOWN.load(Ordering::SeqCst),
+                    offline_shown,
                 ) {
                     log::warn!(
                         "muse.ai did not load (status {}, loaded before: {loaded_before})",
                         status.0
                     );
-                    maybe_suspend_after_load(&nav_app);
+                    maybe_suspend_after_load(&nav_app, &nav_label);
                     return Ok(());
                 }
-                OFFLINE_SHOWN.store(true, Ordering::SeqCst);
+                hook_flags()
+                    .lock()
+                    .expect("hook flags")
+                    .offline_shown
+                    .insert(nav_label.clone());
                 log::warn!("muse.ai did not load, showing the offline page");
                 match crate::navigation::OFFLINE_PAGE.parse::<Url>() {
                     Ok(url) => {
-                        if let Some(window) = nav_app.get_webview_window(WINDOW_LABEL) {
+                        if let Some(window) = nav_app.get_webview_window(&nav_label) {
                             if let Err(error) = window.navigate(url) {
                                 log::warn!("could not show the offline page: {error}");
                             }
@@ -467,7 +550,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                     }
                     Err(error) => log::warn!("the offline page address is invalid: {error}"),
                 }
-                maybe_suspend_after_load(&nav_app);
+                maybe_suspend_after_load(&nav_app, &nav_label);
                 Ok(())
             }));
         let mut token = 0i64;
@@ -484,7 +567,9 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
             let Some(sender) = sender else { return Ok(()) };
             let source = read_wide(|url| unsafe { sender.Source(url) }).unwrap_or_default();
             if let Ok(url) = source.parse::<Url>() {
-                source_app.state::<AppCore>().record_muse_url(&url);
+                source_app
+                    .state::<AppCore>()
+                    .record_muse_url_for(&source_label, &url);
             }
             Ok(())
         }));
@@ -508,17 +593,29 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                 crate::navigation::FailureResponse::Ignore => {}
                 crate::navigation::FailureResponse::Rebuild => {
                     let rebuild_app = failed_app.clone();
+                    let rebuild_label = failed_label.clone();
                     if let Err(error) = failed_app.run_on_main_thread(move || {
-                        crate::windowing::rebuild_after_process_failure(&rebuild_app);
+                        crate::windowing::rebuild_after_process_failure_for(
+                            &rebuild_app,
+                            &rebuild_label,
+                        );
                     }) {
                         log::warn!("could not queue the rebuild: {error}");
                     }
                 }
                 crate::navigation::FailureResponse::OfferReload => {
-                    if reload_dialog_now(failed_app.state::<AppCore>().phase_now()) {
-                        offer_reload(&failed_app);
+                    let phase = failed_app
+                        .state::<AppCore>()
+                        .phase_now_for(&failed_label)
+                        .unwrap_or(Phase::Destroyed);
+                    if reload_dialog_now(phase) {
+                        offer_reload(&failed_app, &failed_label);
                     } else {
-                        RELOAD_OWED.store(true, Ordering::SeqCst);
+                        hook_flags()
+                            .lock()
+                            .expect("hook flags")
+                            .reload_owed
+                            .insert(failed_label.clone());
                         log::info!("the page failed out of sight, the reload waits for a summon");
                     }
                 }
@@ -551,7 +648,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                         .or_else(|| url.as_ref().map(file_name_from_url))
                         .unwrap_or_default(),
                 );
-                let target = live_target(&downloads_dir, &name);
+                let target = live_target(&download_label, &downloads_dir, &name);
                 let wide: Vec<u16> = OsStr::new(&target)
                     .encode_wide()
                     .chain(std::iter::once(0))
@@ -563,7 +660,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                     log::warn!("could not mark the download handled: {error}");
                 }
                 log::info!("download starting, saving to {}", target.display());
-                crate::downloads::download_started();
+                crate::downloads::download_started(&download_label);
                 notify::toast(
                     &download_app,
                     "Download started",
@@ -571,13 +668,13 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path, ol
                 );
                 tray::set_tooltip(&download_app, &format!("Downloading {name}"));
                 if let Some(operation) = operation {
-                    watch_download(&download_app, &operation, &name, target);
+                    watch_download(&download_app, &download_label, &operation, &name, target);
                 } else {
                     // Nothing can report this download's end, so it must not hold
                     // the window alive forever.
                     log::warn!("download has no operation to watch, its finish is not logged");
-                    crate::downloads::download_finished();
-                    release(&target);
+                    crate::downloads::download_finished(&download_label);
+                    release(&download_label, &target);
                 }
                 Ok(())
             }));
@@ -657,37 +754,41 @@ fn download_url(operation: Option<&ICoreWebView2DownloadOperation>) -> Option<Ur
 /// longer exists for these downloads, so the state change carries both.
 fn watch_download(
     app: &AppHandle,
+    label: &str,
     operation: &ICoreWebView2DownloadOperation,
     name: &str,
     target: PathBuf,
 ) {
     let app = app.clone();
+    let label = label.to_string();
     let name = name.to_string();
-    // The handler owns the target it is given, so the failed-registration
-    // branch below releases its own copy (N8, 1.1.4).
+    // The handler owns the target and label it is given, so the
+    // failed-registration branch below releases its own copies
+    // (N8, 1.1.4).
     let reserved = target.clone();
+    let handler_label = label.clone();
     let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
         let Some(operation) = sender else {
             // The event fired, so this download is over either way. Without the
             // operation its state cannot be read, but the counter and the
             // reservation must not stick (N8, 1.1.4).
             log::warn!("download state changed without an operation, its finish is not logged");
-            release(&target);
-            crate::downloads::download_finished();
+            release(&handler_label, &target);
+            crate::downloads::download_finished(&handler_label);
             return Ok(());
         };
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE(0);
         if let Err(error) = unsafe { operation.State(&mut state) } {
             // Same: the end happened, only its kind is unknown (N8, 1.1.4).
             log::warn!("could not read the download state: {error}");
-            release(&target);
-            crate::downloads::download_finished();
+            release(&handler_label, &target);
+            crate::downloads::download_finished(&handler_label);
             return Ok(());
         }
         if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED.0 {
             log::info!("download finished: {name}");
-            release(&target);
-            crate::downloads::download_finished();
+            release(&handler_label, &target);
+            crate::downloads::download_finished(&handler_label);
             notify::toast(
                 &app,
                 "Download complete",
@@ -695,11 +796,11 @@ fn watch_download(
             );
             tray::set_tooltip(&app, &format!("Download complete: {name}"));
             tray::restore_tooltip_after(&app, DOWNLOAD_NOTICE);
-            offer_download_dialog(&app, &name);
+            offer_download_dialog(&app, &handler_label, &name);
         } else if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED.0 {
             log::warn!("download failed: {name}");
-            release(&target);
-            crate::downloads::download_finished();
+            release(&handler_label, &target);
+            crate::downloads::download_finished(&handler_label);
             notify::toast(&app, "Download failed", &format!("{name} was not saved."));
             tray::set_tooltip(&app, &format!("Download failed: {name}"));
             tray::restore_tooltip_after(&app, DOWNLOAD_NOTICE);
@@ -711,8 +812,8 @@ fn watch_download(
         // Nothing can report this download's end, so it must not hold the
         // window alive or keep its name reserved (N8, 1.1.4).
         log::warn!("download state handler not installed: {error}");
-        release(&reserved);
-        crate::downloads::download_finished();
+        release(&label, &reserved);
+        crate::downloads::download_finished(&label);
     }
 }
 
@@ -720,11 +821,15 @@ fn watch_download(
 /// this dialog cannot be refused, so it runs on its own thread, names the file
 /// and offers the folder. Silence when the tray option is off or a dialog is
 /// already up.
-fn offer_download_dialog(app: &AppHandle, name: &str) {
+fn offer_download_dialog(app: &AppHandle, label: &str, name: &str) {
     let Some(core) = app.try_state::<AppCore>() else {
         return;
     };
-    let config = core.config_snapshot();
+    // The dialog and quiet choices belong to the profile whose
+    // window downloaded the file, not to the primary profile.
+    let Some(config) = core.config_snapshot_for_label(label) else {
+        return;
+    };
     if !config.download_complete_dialog || config.notifications_quiet {
         return;
     }
@@ -759,6 +864,32 @@ pub fn cleaned_or_default(name: &str) -> String {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn hook_flags_are_isolated_per_window_label() {
+        let mut flags = HookFlags::default();
+        flags.muse_loaded.insert("profile-work".to_string());
+        flags.offline_shown.insert("profile-work".to_string());
+        flags.reload_owed.insert("profile-work".to_string());
+        flags
+            .suspend_on_first_load
+            .insert("profile-work".to_string());
+        assert!(!flags.muse_loaded.contains("main"));
+        assert!(!flags.offline_shown.contains("main"));
+        assert!(!flags.reload_owed.contains("main"));
+        assert!(!flags.suspend_on_first_load.contains("main"));
+        // Rebuilding the primary window resets only its own flags.
+        flags.reset_window("main");
+        assert!(flags.muse_loaded.contains("profile-work"));
+        assert!(flags.reload_owed.contains("profile-work"));
+        // Rebuilding the secondary window clears its page flags but
+        // keeps an armed suspend retry for the rebuild itself.
+        flags.reset_window("profile-work");
+        assert!(!flags.muse_loaded.contains("profile-work"));
+        assert!(!flags.offline_shown.contains("profile-work"));
+        assert!(!flags.reload_owed.contains("profile-work"));
+        assert!(flags.suspend_on_first_load.contains("profile-work"));
+    }
 
     #[test]
     fn the_same_uri_inside_the_window_is_a_duplicate() {

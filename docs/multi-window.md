@@ -31,6 +31,33 @@ exact gates that remain.
   slot, not in process-wide statics. The un-suffixed names remain
   primary-slot wrappers for tray, hotkey and single-instance
   callers, so the one live window behaves exactly as before.
+- Label-keyed routing, second half (gate 2b): the per-window
+  handlers act on the window they were invoked for. Zoom
+  (`set_for`/`step_for`/`reset_for`/`apply_for`) reads and writes
+  that profile's config and rescales that window; only the primary
+  window's zoom moves the tray checkmarks. Downloads bookkeeping
+  is keyed by label: the in-flight count and the reserved-name
+  ownership belong to the downloading window, while reserved names
+  stay process-wide as a set so two windows never pick the same
+  target in the shared downloads folder. Permission, webview-hook
+  and profile-key handlers are installed per window from
+  `create_window_in_for` and capture that window's label; the
+  webview-hook flags (offline page shown, first muse.ai load,
+  owed reload, suspend-on-first-load) and the external-link
+  dedupe are per label, recorded pages go to that window's slot,
+  and a process failure rebuilds or reloads that window.
+  Shell chrome host routing is parameterised by host label
+  (`sync_for`, `create_overlays_for`, `place_overlays`,
+  `focus_host`, `page_navigate_for`, `navigation_state_for`,
+  `page_go_for`, `open_downloads_for`); the overlay strips remain
+  primary-only behaviour, so syncing or pressing the compact keys
+  in a secondary window is a no-op and that page keeps its keys.
+  `src-tauri/capabilities/default.json` lists `main` and the
+  `profile-*` glob (the Tauri capability schema takes glob
+  patterns in the windows list) with an empty permission set, so
+  a secondary window gets exactly the Tauri API access the
+  primary window has: none. The un-suffixed names remain
+  primary-slot wrappers for tray and palette callers.
 - Only the primary slot is created, for the active profile, and it
   keeps the historical `main` label. A secondary window will be
   labelled `profile-<id>`; non-slug ids are refused a label.
@@ -58,11 +85,10 @@ unchanged: switching profiles still restarts Ruse.
 The state machine is per-window now, but the rest of the shell still
 addresses one window:
 
-- Tray, hotkeys, zoom, compact shell chrome, downloads, permissions
-  and the webview hooks still look up the `main` label or act on
-  the primary slot (gate 2b). A summon, hide, destroy or zoom
-  aimed at one window must not land on the other. Downloads
-  bookkeeping is process-wide and is keyed per label there.
+- The tray and the global hotkeys still address the primary
+  window: one active profile, restart-switch copy, one tooltip
+  memory figure. Per-profile live state and the summon rule are
+  gate 4.
 - The threshold watch, destroy-now, crash rebuild and suspend retry
   operate on the primary slot. Each window needs its own hidden
   clock check and rebuild path, keyed by label.
@@ -82,12 +108,12 @@ addresses one window:
 1. Per-slot config: load, snapshot, update and save keyed by profile,
    with the primary behaviour unchanged. Done; see above.
 2. Label-keyed routing, so every handler acts on the window it
-   was invoked for. Gate 2a (state accessors, windowing actions,
-   mini state in the slot) is done; see above. Gate 2b remains:
-   tray, hotkeys, zoom, shell chrome overlays, downloads,
-   permissions and webview hooks, plus the `profile-*` window
-   pattern in `src-tauri/capabilities/default.json`, verified
-   against the Tauri capability schema in the same slice.
+   was invoked for. Done: gate 2a (state accessors, windowing
+   actions, mini state in the slot) and gate 2b (zoom, downloads,
+   permissions, webview hooks, profile keys, shell chrome host
+   routing, and the `profile-*` capability pattern); see above.
+   Tray and global-hotkey routing is part of gate 4, where the
+   per-profile tray rows and summon rule are decided.
 3. Per-slot threshold watch, destroy, suspend retry and crash
    rebuild.
 4. Tray and single-instance rules: per-profile live state, total

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Grants nothing. The remote muse.ai page and the local offline page get no Tauri API access; every action happens in the Rust shell.",
-  "windows": ["main"],
+  "description": "Grants nothing. The remote muse.ai page and the local offline page get no Tauri API access; every action happens in the Rust shell. The profile-* pattern covers secondary profile windows (issue #7) with the same empty permission set, so a second window gets exactly the access the primary window has: none.",
+  "windows": ["main", "profile-*"],
   "permissions": []
 }

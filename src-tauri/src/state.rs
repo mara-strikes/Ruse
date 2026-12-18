@@ -215,13 +215,11 @@ impl AppCore {
         Some((result, saved))
     }
 
-    /// The primary profile's config. Every existing caller is a
-    /// single-window path (tray, hotkeys, zoom, shell chrome,
-    /// downloads, permissions, the threshold watch) and means the
-    /// primary window; gate 2 of `docs/multi-window.md` routes those
-    /// callers by the window they were invoked for, at which point
-    /// they move to `config_snapshot_for`. Until then this wrapper
-    /// keeps their behaviour exactly as it was.
+    /// The primary profile's config, for the callers that mean the
+    /// primary window (tray, global hotkeys, the compact shell
+    /// strips, the command palette, the threshold watch). Handlers
+    /// invoked for a specific window read that window's config
+    /// through `config_snapshot_for_label` (gate 2b).
     pub fn config_snapshot(&self) -> Config {
         let primary = self.primary_profile_id();
         self.config_snapshot_for(&primary)
@@ -336,8 +334,7 @@ impl AppCore {
     // never mutate another window's phase, clock, flags or
     // recorded pages. The un-suffixed names below remain as
     // primary-slot wrappers for the callers that still mean the
-    // primary window (tray, hotkeys, single instance, shell
-    // chrome); gate 2b routes those callers.
+    // primary window (tray, global hotkeys, single instance).
 
     pub fn phase_now_for(&self, label: &str) -> Option<Phase> {
         self.windows
@@ -500,10 +497,6 @@ impl AppCore {
         urls.drain(..keep);
     }
 
-    pub fn record_muse_url(&self, url: &Url) {
-        self.record_muse_url_for(&self.primary_label(), url);
-    }
-
     /// The rebuild target of one crashed window: the newest
     /// recorded muse.ai URL for that slot, or `None` when nothing
     /// was recorded and the rebuild must use the home page.
@@ -513,10 +506,6 @@ impl AppCore {
             .expect("windows lock")
             .get_by_label(label)
             .and_then(|slot| slot.last_urls.last().cloned())
-    }
-
-    pub fn last_muse_url(&self) -> Option<String> {
-        self.last_muse_url_for(&self.primary_label())
     }
 
     /// Reads one slot's `destroy_allowed` under the windows lock,
@@ -908,14 +897,20 @@ mod tests {
     #[test]
     fn a_completed_muse_page_becomes_the_rebuild_target() {
         let core = core_for_urls();
-        core.record_muse_url(&Url::parse("https://muse.ai/v/first-video").unwrap());
+        core.record_muse_url_for(
+            WINDOW_LABEL,
+            &Url::parse("https://muse.ai/v/first-video").unwrap(),
+        );
         assert_eq!(
-            core.last_muse_url().as_deref(),
+            core.last_muse_url_for(WINDOW_LABEL).as_deref(),
             Some("https://muse.ai/v/first-video")
         );
-        core.record_muse_url(&Url::parse("https://muse.ai/v/second-video").unwrap());
+        core.record_muse_url_for(
+            WINDOW_LABEL,
+            &Url::parse("https://muse.ai/v/second-video").unwrap(),
+        );
         assert_eq!(
-            core.last_muse_url().as_deref(),
+            core.last_muse_url_for(WINDOW_LABEL).as_deref(),
             Some("https://muse.ai/v/second-video")
         );
     }
@@ -923,12 +918,18 @@ mod tests {
     #[test]
     fn an_off_allowlist_page_is_never_the_rebuild_target() {
         let core = core_for_urls();
-        core.record_muse_url(&Url::parse("https://example.com/watch").unwrap());
-        assert_eq!(core.last_muse_url(), None);
-        core.record_muse_url(&Url::parse("https://muse.ai/v/kept").unwrap());
-        core.record_muse_url(&Url::parse("https://accounts.google.com/signin").unwrap());
+        core.record_muse_url_for(
+            WINDOW_LABEL,
+            &Url::parse("https://example.com/watch").unwrap(),
+        );
+        assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
+        core.record_muse_url_for(WINDOW_LABEL, &Url::parse("https://muse.ai/v/kept").unwrap());
+        core.record_muse_url_for(
+            WINDOW_LABEL,
+            &Url::parse("https://accounts.google.com/signin").unwrap(),
+        );
         assert_eq!(
-            core.last_muse_url().as_deref(),
+            core.last_muse_url_for(WINDOW_LABEL).as_deref(),
             Some("https://muse.ai/v/kept")
         );
     }
@@ -939,14 +940,14 @@ mod tests {
         let core = core_for_urls();
         let plain = Url::parse("http://muse.ai/v/plain").unwrap();
         assert!(!is_restorable_muse_url(&plain));
-        core.record_muse_url(&plain);
-        assert_eq!(core.last_muse_url(), None);
+        core.record_muse_url_for(WINDOW_LABEL, &plain);
+        assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         let secure = Url::parse("https://muse.ai/v/secure").unwrap();
         assert!(is_restorable_muse_url(&secure));
-        core.record_muse_url(&secure);
-        core.record_muse_url(&plain);
+        core.record_muse_url_for(WINDOW_LABEL, &secure);
+        core.record_muse_url_for(WINDOW_LABEL, &plain);
         assert_eq!(
-            core.last_muse_url().as_deref(),
+            core.last_muse_url_for(WINDOW_LABEL).as_deref(),
             Some("https://muse.ai/v/secure")
         );
     }
@@ -956,7 +957,7 @@ mod tests {
         let core = core_for_urls();
         let page = Url::parse("https://muse.ai/v/reloaded").unwrap();
         for _ in 0..3 {
-            core.record_muse_url(&page);
+            core.record_muse_url_for(WINDOW_LABEL, &page);
         }
         let recorded = core
             .windows
@@ -966,10 +967,13 @@ mod tests {
             .last_urls
             .clone();
         assert_eq!(recorded, vec!["https://muse.ai/v/reloaded".to_string()]);
-        core.record_muse_url(&Url::parse("https://muse.ai/v/other").unwrap());
-        core.record_muse_url(&page);
+        core.record_muse_url_for(
+            WINDOW_LABEL,
+            &Url::parse("https://muse.ai/v/other").unwrap(),
+        );
+        core.record_muse_url_for(WINDOW_LABEL, &page);
         assert_eq!(
-            core.last_muse_url().as_deref(),
+            core.last_muse_url_for(WINDOW_LABEL).as_deref(),
             Some("https://muse.ai/v/reloaded")
         );
     }
@@ -979,7 +983,7 @@ mod tests {
         let core = core_for_urls();
         for index in 0..MAX_RECORDED_URLS + 5 {
             let url = Url::parse(&format!("https://muse.ai/v/page-{index}")).unwrap();
-            core.record_muse_url(&url);
+            core.record_muse_url_for(WINDOW_LABEL, &url);
         }
         let recorded = core
             .windows
@@ -994,7 +998,10 @@ mod tests {
             Some("https://muse.ai/v/page-5")
         );
         let newest = format!("https://muse.ai/v/page-{}", MAX_RECORDED_URLS + 4);
-        assert_eq!(core.last_muse_url().as_deref(), Some(newest.as_str()));
+        assert_eq!(
+            core.last_muse_url_for(WINDOW_LABEL).as_deref(),
+            Some(newest.as_str())
+        );
     }
 
     /// Two slots with real config files on disk, for the per-slot
@@ -1194,7 +1201,7 @@ mod tests {
         // The primary slot saw none of it.
         assert_eq!(core.phase_now(), Phase::Visible);
         assert_eq!(core.hidden_since(), None);
-        assert_eq!(core.last_muse_url(), None);
+        assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         assert!(!core.take_summon_pending_for(WINDOW_LABEL));
         assert!(!core.take_rebuild_pending_for(WINDOW_LABEL));
         assert_eq!(core.take_rebuild_target_for(WINDOW_LABEL), None);
@@ -1263,7 +1270,7 @@ mod tests {
         );
         assert_eq!(core.phase_now(), Phase::Visible);
         assert_eq!(core.hidden_since(), None);
-        assert_eq!(core.last_muse_url(), None);
+        assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         assert!(!core.destroy_in_flight_for(WINDOW_LABEL));
         let _ = std::fs::remove_dir_all(&root);
     }
