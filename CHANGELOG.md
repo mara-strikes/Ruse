@@ -100,8 +100,34 @@ Experimental compact shell chrome:
   for the next time it is turned on.
 - Each strip is a small WebView2 window with its own profile folder,
   so the mode spends some memory the standard shell does not. The
-  profile button is a disabled placeholder until the profile manager
-  lands; it does not fake a switch.
+  left strip carries the account rail below.
+
+Account rail:
+
+- With the experimental compact shell on, the left strip carries an
+  account rail: one 44 pixel button per profile, painted in the
+  profile accent colour with its initials, since the shell has no
+  avatar source. The active account carries an accent ring and a
+  dot that is filled while its window is live and hollow once the
+  window is destroyed. Inactive accounts show no dot, because no
+  window exists for them, and there is no unread badge.
+- Clicking or tapping another account switches through the same
+  path as the tray menu, including the restart confirmation, and
+  the expanded rail states that switching restarts Ruse. Clicking
+  the active account returns focus while its window is live and
+  reopens the window once it is destroyed. The plus button adds an
+  account through the existing new profile flow.
+- Hover, keyboard focus and long-press show the account name in an
+  app styled label inside the slim strip, and the expanded row
+  shows the name, state and `Ctrl+Shift+digit` shortcut (while the
+  direct profile keys are enabled). The slim
+  strip window is 44 pixels wide and cannot float a tooltip
+  outside itself, so the label lives in the strip and the expanded
+  panel shows the name and state on each row. Right-click and
+  long-press open the existing strip context menu for now; a
+  per-account menu and drag reorder are later slices.
+- The rail exists only inside compact mode. Turning compact mode
+  off closes both strips and restores the standard shell exactly.
 
 Provider status strip:
 

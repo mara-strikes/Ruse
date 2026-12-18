@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
-use crate::{dialogs, hud, profiles, ram, report, updater, windowing, zoom};
+use crate::{dialogs, hud, profiles, ram, report, shell_chrome, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
 
@@ -437,6 +437,11 @@ pub fn refresh_profiles_menu(app: &AppHandle) {
             sync_start_with_windows(&app, actual);
         }
         refresh_profile_sizes(&app);
+        // The account rail renders from the same registry, so a
+        // profile change refreshes the strips beside the tray.
+        // With compact mode off this closes nothing that exists
+        // and the stock shell is untouched.
+        shell_chrome::sync(&app);
     });
 }
 

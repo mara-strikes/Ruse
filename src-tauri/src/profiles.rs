@@ -36,6 +36,64 @@ pub fn normalize_accent(text: &str) -> Option<String> {
     Some(format!("#{red:02x}{green:02x}{blue:02x}"))
 }
 
+/// The initials a shell surface shows for a profile with no avatar
+/// source: the first character of the first word, plus the first
+/// character of the second word when there is one, uppercased.
+/// Characters are taken with `chars()`, so a multi-byte name cannot
+/// split or panic. An empty or whitespace-only name falls back to
+/// "?" rather than inventing a letter.
+pub fn initials(name: &str) -> String {
+    let mut result = String::new();
+    for word in name.split_whitespace().take(2) {
+        if let Some(first) = word.chars().next() {
+            if let Some(upper) = first.to_uppercase().next() {
+                result.push(upper);
+            }
+        }
+    }
+    if result.is_empty() {
+        "?".to_string()
+    } else {
+        result
+    }
+}
+
+/// The accent a shell surface paints for one profile: the stored
+/// colour when it validates, otherwise the preset for this one based
+/// position. The raw registry string never reaches CSS, so a hand
+/// edited registry cannot paint an invented colour.
+pub fn accent_or_preset(accent: &str, position: usize) -> String {
+    normalize_accent(accent).unwrap_or_else(|| {
+        ACCENT_PRESETS[position.saturating_sub(1) % ACCENT_PRESETS.len()].to_string()
+    })
+}
+
+/// The text colour that stays legible on an accent background,
+/// chosen by relative luminance. The pastel presets all take dark
+/// text; a dark custom colour takes the shell's light text. An
+/// unparseable colour is treated as dark, matching the fallback
+/// surfaces paint behind it.
+pub fn accent_text_color(accent: &str) -> &'static str {
+    let Some((red, green, blue)) = parse_accent(accent) else {
+        return "#e8edf2";
+    };
+    let linear = |channel: u8| {
+        let value = f64::from(channel) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+    // Above this luminance dark text has the higher contrast ratio.
+    if luminance > 0.18 {
+        "#000000"
+    } else {
+        "#e8edf2"
+    }
+}
+
 /// Sets one profile's accent colour. The value is normalized before it
 /// is stored, and an invalid colour changes nothing.
 pub fn set_accent(registry: &mut Registry, id: &str, accent: &str) -> Result<(), ProfileError> {
@@ -1088,6 +1146,34 @@ mod tests {
 
         // After 8 profiles (1 default + 7 added), 8 % 6 = 2
         assert_eq!(next_accent(&registry), ACCENT_PRESETS[2]);
+    }
+
+    #[test]
+    fn initials_take_two_words_and_survive_non_ascii() {
+        assert_eq!(initials("Work"), "W");
+        assert_eq!(initials("work account"), "WA");
+        assert_eq!(initials("  spaced   out  name"), "SO");
+        assert_eq!(initials("\u{00e9}lodie \u{00fc}ser"), "\u{00c9}\u{00dc}");
+        assert_eq!(initials(""), "?");
+        assert_eq!(initials("   "), "?");
+    }
+
+    #[test]
+    fn accent_fallback_and_text_colour_stay_honest() {
+        assert_eq!(accent_or_preset("#FF6B6B", 1), "#ff6b6b");
+        // A stored colour that does not validate falls back to the
+        // preset for the position, wrapping past the sixth profile.
+        assert_eq!(accent_or_preset("red", 2), ACCENT_PRESETS[1]);
+        assert_eq!(accent_or_preset("", 8), ACCENT_PRESETS[1]);
+        assert_eq!(accent_or_preset("not a colour", 0), ACCENT_PRESETS[0]);
+        // Every pastel preset takes dark text; a dark custom colour
+        // and an unparseable one take light text.
+        for preset in ACCENT_PRESETS {
+            assert_eq!(accent_text_color(preset), "#000000", "{preset}");
+        }
+        assert_eq!(accent_text_color("#12202f"), "#e8edf2");
+        assert_eq!(accent_text_color("#000000"), "#e8edf2");
+        assert_eq!(accent_text_color("junk"), "#e8edf2");
     }
 
     #[test]

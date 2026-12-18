@@ -168,9 +168,157 @@
         border: 1px solid #1c232c;
         font-size: 13px;
       }
+      /* Account rail (issue 24): one 44px button per profile in a
+         scrollable region, so many accounts never push the pin and
+         collapse buttons off a short window. The avatar circle is
+         the accent colour with initials; there is no avatar source
+         and no unread badge to show. */
+      .rail {
+        flex: 1;
+        /* At least one account stays reachable at the 200 by 120
+           minimum; the rest scroll inside the rail. */
+        min-height: 44px;
+        overflow-y: auto;
+        scrollbar-width: none;
+        display: flex;
+        flex-direction: column;
+      }
+      .rail-btn {
+        position: relative;
+        flex: 0 0 auto;
+      }
+      body.slim .rail-btn {
+        justify-content: center;
+        padding: 0;
+      }
+      .rail-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 13px;
+        flex: 0 0 32px;
+      }
+      .rail-btn[aria-current="true"] .rail-avatar {
+        box-shadow:
+          0 0 0 2px #000000,
+          0 0 0 4px var(--rail-accent, #2b7fd4);
+      }
+      .rail-meta {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        gap: 1px;
+      }
+      .rail-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .rail-state {
+        color: #a9b6c4;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      body.slim .rail-meta {
+        display: none;
+      }
+      /* Live versus destroyed, legible without hover: a filled dot
+         for the live active window, a hollow one once destroyed.
+         Inactive profiles get no dot, because no window exists. */
+      .rail-dot {
+        position: absolute;
+        left: 34px;
+        bottom: 5px;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        border: 2px solid #000000;
+        background: transparent;
+        box-sizing: border-box;
+      }
+      body.slim .rail-dot {
+        left: calc(50% + 7px);
+      }
+      .rail-dot.live {
+        background: var(--rail-accent, #3fb96f);
+      }
+      .rail-dot.destroyed {
+        border-color: #6d7b89;
+        background: #000000;
+      }
+      /* The in-strip label. A 44px slim window cannot float a
+         tooltip outside itself, so hover, focus and long-press
+         show the name, state and shortcut in this app styled box
+         inside the strip instead of an OS title tooltip. */
+      .rail-tip {
+        display: none;
+        /* Overlay inside the strip, above the plus, collapse and
+           pin buttons, so showing it never crushes the rail. The
+           expanded panel already names each account on its row, so
+           the label only appears in the slim strip. */
+        position: fixed;
+        left: 4px;
+        right: 4px;
+        bottom: 148px;
+        max-height: 180px;
+        overflow: hidden;
+        z-index: 2;
+        padding: 8px 4px;
+        border: 1px solid #1c232c;
+        border-radius: 8px;
+        background: #000000;
+        color: #e8edf2;
+        font-size: 12px;
+        line-height: 1.4;
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
+      body.slim .rail-tip.show {
+        display: block;
+      }
+      .rail-tip .rail-state {
+        display: block;
+        white-space: normal;
+      }
       @media (prefers-reduced-motion: no-preference) {
         button {
           transition: background 120ms ease;
+        }
+        .rail-btn {
+          transition:
+            background 120ms ease,
+            opacity 120ms ease;
+        }
+        .rail-avatar {
+          transition:
+            box-shadow 120ms ease,
+            transform 120ms ease;
+        }
+        /* Hover lifts the hovered account with its accent ring
+           while neighbours ease back. In the slim strip a scale
+           would clip, so slim shifts 2px instead. */
+        .rail:hover .rail-btn:not(:hover) {
+          opacity: 0.65;
+        }
+        .rail-btn:hover .rail-avatar,
+        .rail-btn:focus-visible .rail-avatar {
+          box-shadow:
+            0 0 0 2px #000000,
+            0 0 0 4px var(--rail-accent, #2b7fd4),
+            0 0 12px var(--rail-accent, #2b7fd4);
+        }
+        body.slim .rail-btn:hover .rail-avatar,
+        body.slim .rail-btn:focus-visible .rail-avatar {
+          transform: translateX(2px);
+        }
+        body.expanded .rail-btn:hover .rail-avatar {
+          transform: scale(1.06);
         }
       }
     </style>
@@ -185,6 +333,8 @@
       var pressTimer = null;
       var touchStartX = null;
       var focusInside = false;
+      var suppressClickUntil = 0;
+      var railTip = null;
 
       // The one bridge out of this page. Each argument is one path
       // segment: a fixed action name, or a parameterized form such
@@ -233,6 +383,11 @@
           el.appendChild(valueEl);
         }
         el.addEventListener("click", function () {
+          // A long-press opens the menu; the click that follows
+          // releasing it must not also run the button.
+          if (Date.now() < suppressClickUntil) {
+            return;
+          }
           act(action);
         });
         return el;
@@ -258,6 +413,124 @@
         return el;
       }
 
+      function validAccent(value, fallback) {
+        // The Rust shell validates accents before they reach this
+        // page. This check is the second line of defence, so no
+        // state value can become arbitrary CSS.
+        return /^#[0-9a-f]{6}$/.test(value || "") ? value : fallback;
+      }
+
+      function railAccessibleName(profile) {
+        var parts = [profile.name || "Profile", profile.stateLabel || ""];
+        if (profile.shortcut) {
+          parts.push(profile.shortcut);
+        }
+        return parts.filter(Boolean).join(", ");
+      }
+
+      function showRailTip(profile) {
+        if (!railTip) {
+          return;
+        }
+        railTip.textContent = "";
+        // Name only: at 44px wide the state and shortcut cannot
+        // fit beside it. They stay on the expanded row and in the
+        // button accessible name, and hover in hover mode expands
+        // the strip to that row.
+        var name = document.createElement("span");
+        name.textContent = profile.name || "Profile";
+        railTip.appendChild(name);
+        railTip.classList.add("show");
+      }
+
+      function hideRailTip() {
+        if (railTip) {
+          railTip.classList.remove("show");
+        }
+      }
+
+      function railButton(profile) {
+        var el = document.createElement("button");
+        el.type = "button";
+        el.className = "rail-btn";
+        el.dataset.profileId = profile.id;
+        // No title attribute: the in-strip label replaces the OS
+        // tooltip, and both must never appear together.
+        el.setAttribute("aria-label", railAccessibleName(profile));
+        if (profile.active) {
+          el.setAttribute("aria-current", "true");
+        }
+        var accent = validAccent(profile.accent, "#2b7fd4");
+        el.style.setProperty("--rail-accent", accent);
+        var avatar = document.createElement("span");
+        avatar.className = "rail-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.style.background = accent;
+        avatar.style.color = validAccent(profile.accentText, "#000000");
+        avatar.textContent = profile.initials || "?";
+        el.appendChild(avatar);
+        if (profile.active) {
+          var dot = document.createElement("span");
+          dot.className = "rail-dot " + (profile.live ? "live" : "destroyed");
+          dot.setAttribute("aria-hidden", "true");
+          el.appendChild(dot);
+        }
+        var meta = document.createElement("span");
+        meta.className = "rail-meta";
+        var name = document.createElement("span");
+        name.className = "rail-name";
+        name.textContent = profile.name || "Profile";
+        meta.appendChild(name);
+        var detail = document.createElement("span");
+        detail.className = "rail-state";
+        detail.textContent =
+          (profile.stateLabel || "") +
+          (profile.shortcut ? " \u00b7 " + profile.shortcut : "");
+        meta.appendChild(detail);
+        el.appendChild(meta);
+        el.addEventListener("click", function () {
+          if (Date.now() < suppressClickUntil) {
+            return;
+          }
+          act("rail-switch", profile.id);
+        });
+        el.addEventListener("mouseenter", function () {
+          showRailTip(profile);
+        });
+        el.addEventListener("mouseleave", hideRailTip);
+        el.addEventListener("focus", function () {
+          showRailTip(profile);
+        });
+        el.addEventListener("blur", hideRailTip);
+        return el;
+      }
+
+      function renderRail(root) {
+        var profiles = Array.isArray(state.profiles) ? state.profiles : [];
+        var rail = document.createElement("div");
+        rail.className = "rail";
+        rail.setAttribute("role", "group");
+        rail.setAttribute("aria-label", "Accounts");
+        var activeButton = null;
+        profiles.forEach(function (profile) {
+          var el = railButton(profile);
+          if (profile.active) {
+            activeButton = el;
+          }
+          rail.appendChild(el);
+        });
+        root.appendChild(rail);
+        railTip = document.createElement("div");
+        railTip.className = "rail-tip";
+        railTip.setAttribute("aria-hidden", "true");
+        root.appendChild(railTip);
+        var add = button("rail-add", "+", "Add account");
+        root.appendChild(add);
+        if (activeButton) {
+          activeButton.scrollIntoView({ block: "nearest" });
+        }
+      }
+
       function renderLeft(root) {
         root.appendChild(
           button("back", "\u2190", "Back", { disabled: !state.canGoBack })
@@ -281,14 +554,13 @@
           host.textContent = state.host || "muse.ai";
           address.appendChild(host);
           root.appendChild(address);
-          root.appendChild(heading("Profile"));
-          var profile = button("menu-left", "R", state.profileLabel || "Default", {
-            title: "Switch account (restarts Ruse)",
-          });
-          root.appendChild(profile);
-          root.appendChild(
-            note("Switching accounts restarts Ruse.")
-          );
+          root.appendChild(heading("Accounts"));
+        }
+        // The account rail replaces the single profile button in
+        // both slim and expanded states. It exists only in this
+        // strip, so compact mode off removes it with the strip.
+        renderRail(root);
+        if (state.expanded) {
           root.appendChild(heading("Sidebar"));
           var modes = document.createElement("div");
           modes.className = "segmented panel-only";
@@ -305,7 +577,6 @@
           });
           root.appendChild(modes);
         }
-        root.appendChild(spacer());
         root.appendChild(
           button(
             "toggle-left",
@@ -456,8 +727,27 @@
         focusInside = false;
       });
 
+      function profileForEvent(event) {
+        var target =
+          event.target && event.target.closest
+            ? event.target.closest("[data-profile-id]")
+            : null;
+        if (!target || !Array.isArray(state.profiles)) {
+          return null;
+        }
+        return (
+          state.profiles.find(function (profile) {
+            return profile.id === target.dataset.profileId;
+          }) || null
+        );
+      }
+
       document.addEventListener("contextmenu", function (event) {
         event.preventDefault();
+        var profile = profileForEvent(event);
+        if (profile) {
+          showRailTip(profile);
+        }
         act(state.side === "left" ? "menu-left" : "menu-right");
       });
 
@@ -466,7 +756,15 @@
           return;
         }
         touchStartX = event.clientX;
+        var profile = profileForEvent(event);
         pressTimer = window.setTimeout(function () {
+          if (profile) {
+            showRailTip(profile);
+          }
+          // The release after a long-press fires a click. Suppress
+          // it, or a long-press on an inactive account would open
+          // the menu and then switch accounts.
+          suppressClickUntil = Date.now() + 700;
           act(state.side === "left" ? "menu-left" : "menu-right");
         }, 550);
       });
@@ -520,6 +818,12 @@
           (event.shiftKey && event.key === "F10")
         ) {
           event.preventDefault();
+          var focusedProfile = profileForEvent({
+            target: document.activeElement,
+          });
+          if (focusedProfile) {
+            showRailTip(focusedProfile);
+          }
           act(state.side === "left" ? "menu-left" : "menu-right");
         } else if (event.key === "ArrowDown" && buttons.length) {
           event.preventDefault();

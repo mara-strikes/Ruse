@@ -41,7 +41,7 @@ use tauri::{
 use crate::config::{CompactLeftMode, CompactRightTab, Config};
 use crate::profiles::Registry;
 use crate::state::{AppCore, Phase, START_URL, WINDOW_LABEL};
-use crate::{command_palette, profiles, ram, tray, windowing, zoom};
+use crate::{command_palette, hotkeys, profiles, ram, tray, windowing, zoom};
 
 pub const LEFT_LABEL: &str = "shell-left";
 pub const RIGHT_LABEL: &str = "shell-right";
@@ -116,6 +116,7 @@ pub enum Action {
     MenuRight,
     PaletteOpen,
     PaletteClose,
+    RailAdd,
 }
 
 /// What a shell page can ask for over the cancelled-navigation bridge:
@@ -210,6 +211,7 @@ fn fixed_action(name: &str) -> Option<Action> {
         "menu-right" => Action::MenuRight,
         "palette-open" => Action::PaletteOpen,
         "palette-close" => Action::PaletteClose,
+        "rail-add" => Action::RailAdd,
         _ => return None,
     })
 }
@@ -430,12 +432,69 @@ pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
     ]
 }
 
-/// The active profile name the chrome shows. Falls back to a plain
-/// word rather than inventing a name if the registry is mid repair.
-pub fn profile_label(registry: &Registry) -> String {
-    profiles::active_profile(registry)
-        .map(|profile| profile.name.clone())
-        .unwrap_or_else(|| "Default".to_string())
+/// One account rail button (issue 24), as the left strip renders
+/// it. Everything is computed in Rust: the page only paints what it
+/// is given, with `textContent`, so a profile name can never become
+/// markup and a stored accent can never reach CSS unvalidated.
+/// There is no avatar source in the shell, so the icon is the
+/// accent colour with initials. There is no unread badge either:
+/// no reliable signal exists, and the rail does not invent one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RailProfile {
+    pub id: String,
+    pub name: String,
+    pub initials: String,
+    pub accent: String,
+    pub accent_text: &'static str,
+    pub active: bool,
+    /// Only the active profile can be live in the restart based
+    /// model, so this is only ever true for it.
+    pub live: bool,
+    /// One based registry position, the same order the tray menu,
+    /// the palette and Ctrl+Shift+digit use.
+    pub position: usize,
+    /// Printed only while the direct profile keys are enabled and
+    /// the position has one, so the rail never advertises a
+    /// shortcut that does not exist.
+    pub shortcut: Option<String>,
+    pub state_label: String,
+}
+
+/// Builds the rail payload from one registry and config snapshot.
+/// `active_live` says whether the active profile's window exists
+/// right now; inactive profiles never claim a live state.
+pub fn rail_profiles(registry: &Registry, config: &Config, active_live: bool) -> Vec<RailProfile> {
+    let direct_keys = hotkeys::direct_hotkeys_enabled(config.profile_direct_hotkeys.as_deref());
+    registry
+        .profiles
+        .iter()
+        .enumerate()
+        .map(|(index, profile)| {
+            let position = index + 1;
+            let active = profile.id == registry.active_id;
+            let live = active && active_live;
+            let accent = profiles::accent_or_preset(&profile.accent, position);
+            RailProfile {
+                id: profile.id.clone(),
+                name: profile.name.clone(),
+                initials: profiles::initials(&profile.name),
+                accent_text: profiles::accent_text_color(&accent),
+                accent,
+                active,
+                live,
+                position,
+                shortcut: (direct_keys && position <= 9).then(|| format!("Ctrl+Shift+{position}")),
+                state_label: if live {
+                    "Active".to_string()
+                } else if active {
+                    "Active, window destroyed".to_string()
+                } else {
+                    "Switching restarts Ruse".to_string()
+                },
+            }
+        })
+        .collect()
 }
 
 /// Live chrome state. Expanded or slim is a momentary visual state;
@@ -503,7 +562,7 @@ struct ChromeState {
     can_go_back: bool,
     can_go_forward: bool,
     host: String,
-    profile_label: String,
+    profiles: Vec<RailProfile>,
     zoom_percent: i64,
     memory: Option<String>,
     hover_expand_ms: u64,
@@ -531,7 +590,17 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
         can_go_back,
         can_go_forward,
         host: current_host(app),
-        profile_label: profile_label(&app.state::<AppCore>().registry_snapshot()),
+        // The rail lives in the left strip only. The right strip
+        // gets an empty list and renders none of it.
+        profiles: if side == Side::Left {
+            let core = app.state::<AppCore>();
+            let phase = core.phase_now();
+            let active_live = !matches!(phase, Phase::Destroyed | Phase::Destroying)
+                && app.get_webview_window(WINDOW_LABEL).is_some();
+            rail_profiles(&core.registry_snapshot(), &config, active_live)
+        } else {
+            Vec::new()
+        },
         zoom_percent: zoom::percent(config.zoom_factor),
         memory: chrome
             .memory
@@ -750,12 +819,11 @@ pub fn close_overlays(app: &AppHandle) {
 /// except the palette open and close names, which work in and out
 /// of compact mode and so bypass the compact gate. Palette
 /// activation is revalidated against a fresh catalog inside
-/// `command_palette::activate`. The rail forms are revalidated
-/// against a fresh registry snapshot and then deliberately not
-/// acted on yet: the rail lands in its own change, and until it
-/// does these forms are accepted, checked and logged as unhandled
-/// rather than half-wired to a behaviour nobody reviewed. Returns
-/// whether the request was handled.
+/// `command_palette::activate`. Rail switches are revalidated
+/// against a fresh registry snapshot and gated on compact mode,
+/// because the rail lives in the left strip. Rail reorder is
+/// revalidated and then deliberately not acted on yet: it lands in
+/// its own change. Returns whether the request was handled.
 pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
     match request {
         ShellRequest::Chrome(Action::PaletteOpen) => {
@@ -771,14 +839,52 @@ pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
             true
         }
         ShellRequest::PaletteActivate(entry_id) => command_palette::activate(app, &entry_id),
-        request @ (ShellRequest::RailSwitch(_) | ShellRequest::RailReorder { .. }) => {
+        ShellRequest::RailSwitch(id) => {
+            // The rail exists only inside compact mode. With the
+            // mode off this request is refused, so the stock shell
+            // gains no new behaviour from the bridge form.
+            let config = app.state::<AppCore>().config_snapshot();
+            if !config.experimental_compact_shell {
+                log::warn!("rail switch refused while compact mode is off");
+                return false;
+            }
+            let registry = app.state::<AppCore>().registry_snapshot();
+            if !validate_request(&ShellRequest::RailSwitch(id.clone()), &registry, &config) {
+                log::warn!("shell request refused: it names nothing in the registry");
+                return false;
+            }
+            if id == registry.active_id {
+                // Clicking the active account never restarts. While
+                // its window is live it just returns focus; once
+                // destroyed it summons and rebuilds through the
+                // existing path.
+                let phase = app.state::<AppCore>().phase_now();
+                if matches!(phase, Phase::Destroyed | Phase::Destroying)
+                    || app.get_webview_window(WINDOW_LABEL).is_none()
+                {
+                    windowing::summon(app);
+                } else {
+                    focus_main(app);
+                }
+            } else {
+                // The same path as the tray menu and the palette,
+                // including the restart confirmation.
+                tray::switch_profile(app, &id);
+            }
+            sync(app);
+            true
+        }
+        request @ ShellRequest::RailReorder { .. } => {
             let registry = app.state::<AppCore>().registry_snapshot();
             let config = app.state::<AppCore>().config_snapshot();
             if !validate_request(&request, &registry, &config) {
                 log::warn!("shell request refused: it names nothing in the registry");
                 return false;
             }
-            log::info!("rail request received before the rail exists; not handled");
+            // Drag reorder is its own slice. Until it lands the
+            // form is accepted, checked and logged as unhandled
+            // rather than half-wired.
+            log::info!("rail reorder received before reorder exists; not handled");
             false
         }
     }
@@ -879,6 +985,10 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
         Action::MenuRight => show_context_menu(app, Side::Right),
         Action::PaletteOpen => command_palette::toggle_from_shell(app),
         Action::PaletteClose => command_palette::close(app),
+        // The rail plus button, through the same flow as the tray
+        // menu and the context menu. The refresh that follows a
+        // created profile re-renders the rail.
+        Action::RailAdd => tray::new_profile_flow(app.clone()),
     }
     sync(app);
 }
@@ -1402,6 +1512,89 @@ mod tests {
             &registry,
             &config
         ));
+    }
+
+    fn rail_registry() -> Registry {
+        Registry {
+            version: 1,
+            active_id: "default".to_string(),
+            profiles: vec![
+                crate::profiles::Profile {
+                    id: "default".to_string(),
+                    name: "Default".to_string(),
+                    accent: "not a colour".to_string(),
+                    ..crate::profiles::Profile::default()
+                },
+                crate::profiles::Profile {
+                    id: "work".to_string(),
+                    name: "Work Account".to_string(),
+                    accent: "#FFD93D".to_string(),
+                    ..crate::profiles::Profile::default()
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn rail_payload_states_are_honest() {
+        let registry = rail_registry();
+        let config = Config::default();
+        // Active and live: only the active profile claims it.
+        let rail = rail_profiles(&registry, &config, true);
+        assert_eq!(rail.len(), 2);
+        assert!(rail[0].active && rail[0].live);
+        assert_eq!(rail[0].state_label, "Active");
+        assert!(!rail[1].active && !rail[1].live);
+        assert_eq!(rail[1].state_label, "Switching restarts Ruse");
+        // Active and destroyed says so; inactive never turns live.
+        let rail = rail_profiles(&registry, &config, false);
+        assert!(rail[0].active && !rail[0].live);
+        assert_eq!(rail[0].state_label, "Active, window destroyed");
+        assert!(!rail[1].live);
+        // Initials, validated accent with preset fallback, and a
+        // legible text colour are all computed before the page.
+        assert_eq!(rail[0].initials, "D");
+        assert_eq!(rail[0].accent, profiles::ACCENT_PRESETS[0]);
+        assert_eq!(rail[1].initials, "WA");
+        assert_eq!(rail[1].accent, "#ffd93d");
+        assert_eq!(rail[1].accent_text, "#000000");
+        assert_eq!(rail[0].position, 1);
+        assert_eq!(rail[1].position, 2);
+    }
+
+    #[test]
+    fn rail_shortcuts_only_print_while_direct_keys_are_on() {
+        let registry = rail_registry();
+        let rail = rail_profiles(&registry, &Config::default(), true);
+        assert_eq!(rail[0].shortcut.as_deref(), Some("Ctrl+Shift+1"));
+        assert_eq!(rail[1].shortcut.as_deref(), Some("Ctrl+Shift+2"));
+        let off = Config {
+            profile_direct_hotkeys: Some("off".to_string()),
+            ..Config::default()
+        };
+        let rail = rail_profiles(&registry, &off, true);
+        assert!(rail.iter().all(|profile| profile.shortcut.is_none()));
+        // Positions past 9 have no direct key to print.
+        let mut many = rail_registry();
+        for index in 3..=10 {
+            many.profiles.push(crate::profiles::Profile {
+                id: format!("p{index}"),
+                name: format!("Profile {index}"),
+                ..crate::profiles::Profile::default()
+            });
+        }
+        let rail = rail_profiles(&many, &Config::default(), true);
+        assert_eq!(rail[8].shortcut.as_deref(), Some("Ctrl+Shift+9"));
+        assert_eq!(rail[9].shortcut, None);
+    }
+
+    #[test]
+    fn rail_add_is_a_fixed_action() {
+        let url: Url = "ruse-shell://action/rail-add".parse().expect("url");
+        assert_eq!(
+            parse_shell_url(&url),
+            Some(ShellRequest::Chrome(Action::RailAdd))
+        );
     }
 
     #[test]
