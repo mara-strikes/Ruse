@@ -14,7 +14,11 @@
 //! in-window keys below pass through untouched, so the stock shell is
 //! restored exactly. The chrome page holds no Tauri API access: its
 //! buttons navigate to `ruse-shell://action/...`, which the navigation
-//! handler intercepts, cancels and turns into a shell action. State
+//! handler intercepts, cancels and turns into a shell action. The
+//! bridge also accepts the parameterized palette and rail forms
+//! (`palette-activate/<entry-id>`, `rail-switch/<profile-id>`,
+//! `rail-reorder/<profile-id>/<index>`), revalidated against the
+//! registry at dispatch; see `parse_shell_url`. State
 //! goes back the other way as a JSON assignment in the chrome window
 //! only, never in the hosted page.
 //!
@@ -112,11 +116,69 @@ pub enum Action {
     MenuRight,
 }
 
-pub fn parse_action(url: &Url) -> Option<Action> {
-    if url.scheme() != "ruse-shell" || url.host_str() != Some("action") {
+/// What a shell page can ask for over the cancelled-navigation bridge:
+/// the fixed chrome actions above, plus the parameterized forms the
+/// command palette (issue 78) and the account rail (issue 24) need.
+/// A parameter only ever names a palette entry or a profile; it is
+/// never a path, a command, a URL or config text, and dispatch
+/// revalidates it against the registry (see `validate_request`)
+/// before anything acts on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellRequest {
+    Chrome(Action),
+    /// `palette-activate/<entry-id>`, entry ids are `profile:<id>`,
+    /// `action:<name>` or `setting:<name>`.
+    PaletteActivate(String),
+    /// `rail-switch/<profile-id>`.
+    RailSwitch(String),
+    /// `rail-reorder/<profile-id>/<index>`. The index is clamped to
+    /// the registry bounds when the reorder itself lands; parsing
+    /// only requires a plain non-negative integer.
+    RailReorder {
+        id: String,
+        index: usize,
+    },
+}
+
+/// The slug charset `profiles::allocate_id` hands out: lowercase
+/// ASCII letters, digits and single interior hyphens, at most 48
+/// characters. Anything else, percent-encoding included, is refused
+/// rather than decoded, so an encoded segment can never smuggle a
+/// separator or a traversal past the parser.
+fn is_slug_id(text: &str) -> bool {
+    let slug_byte = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    !text.is_empty()
+        && text.len() <= 48
+        && !text.starts_with('-')
+        && !text.ends_with('-')
+        && !text.contains("--")
+        && text.bytes().all(slug_byte)
+}
+
+/// A palette entry id: one known kind prefix and a slug after it.
+/// The kind set is closed, so a page cannot invent a new namespace
+/// for the dispatcher to misread later.
+fn is_palette_entry_id(text: &str) -> bool {
+    let slug = text
+        .strip_prefix("profile:")
+        .or_else(|| text.strip_prefix("action:"))
+        .or_else(|| text.strip_prefix("setting:"));
+    slug.is_some_and(is_slug_id)
+}
+
+/// A reorder index in the only form the shell page generates: plain
+/// decimal, no sign, no leading zero unless the value is zero.
+fn parse_index(text: &str) -> Option<usize> {
+    if text.is_empty()
+        || !text.bytes().all(|byte| byte.is_ascii_digit())
+        || (text.len() > 1 && text.starts_with('0'))
+    {
         return None;
     }
-    let name = url.path().trim_start_matches('/');
+    text.parse().ok()
+}
+
+fn fixed_action(name: &str) -> Option<Action> {
     Some(match name {
         "back" => Action::Back,
         "forward" => Action::Forward,
@@ -146,6 +208,63 @@ pub fn parse_action(url: &Url) -> Option<Action> {
         "menu-right" => Action::MenuRight,
         _ => return None,
     })
+}
+
+/// Parses one bridge navigation. The accepted shapes are exactly
+/// `ruse-shell://action/<fixed-name>`,
+/// `ruse-shell://action/palette-activate/<entry-id>`,
+/// `ruse-shell://action/rail-switch/<profile-id>` and
+/// `ruse-shell://action/rail-reorder/<profile-id>/<index>`.
+/// Credentials, a port, a query, a fragment, empty or extra path
+/// segments and unknown names are all refused, and the navigation
+/// is cancelled either way, exactly as before this extension.
+pub fn parse_shell_url(url: &Url) -> Option<ShellRequest> {
+    if url.scheme() != "ruse-shell"
+        || url.host_str() != Some("action")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    let segments: Vec<&str> = url.path().split('/').collect();
+    match segments.as_slice() {
+        ["", name] => fixed_action(name).map(ShellRequest::Chrome),
+        ["", "palette-activate", entry_id] if is_palette_entry_id(entry_id) => {
+            Some(ShellRequest::PaletteActivate((*entry_id).to_string()))
+        }
+        ["", "rail-switch", profile_id] if is_slug_id(profile_id) => {
+            Some(ShellRequest::RailSwitch((*profile_id).to_string()))
+        }
+        ["", "rail-reorder", profile_id, index] if is_slug_id(profile_id) => parse_index(index)
+            .map(|index| ShellRequest::RailReorder {
+                id: (*profile_id).to_string(),
+                index,
+            }),
+        _ => None,
+    }
+}
+
+/// Dispatch-time revalidation, the security boundary of the bridge.
+/// Parsing proves a parameter is shaped like an id; this proves it
+/// names something that exists right now, in a fresh registry
+/// snapshot, so a stale or hand-crafted navigation cannot act on a
+/// profile that is not there. Palette entries are checked against
+/// the catalog the shell can build today, which is the profile
+/// entries; `action:` and `setting:` entries are refused until the
+/// palette catalog itself lands and can vouch for them.
+pub fn validate_request(request: &ShellRequest, registry: &Registry) -> bool {
+    let profile_exists = |id: &str| registry.profiles.iter().any(|profile| profile.id == id);
+    match request {
+        ShellRequest::Chrome(_) => true,
+        ShellRequest::PaletteActivate(entry_id) => entry_id
+            .strip_prefix("profile:")
+            .is_some_and(profile_exists),
+        ShellRequest::RailSwitch(id) => profile_exists(id),
+        ShellRequest::RailReorder { id, .. } => profile_exists(id),
+    }
 }
 
 /// One overlay rectangle in logical pixels, relative to the screen.
@@ -528,10 +647,11 @@ fn create_overlay(app: &AppHandle, main: &WebviewWindow, side: Side) -> tauri::R
     .initialization_script(state_script(app, side))
     .on_navigation(move |url| {
         // The one bridge out of the chrome page: a fixed action name
-        // in a cancelled navigation. Anything else the chrome page
-        // tries to reach is refused, so it can never become a browser.
-        if let Some(action) = parse_action(url) {
-            handle_action(&handle, action);
+        // or a validated parameterized request in a cancelled
+        // navigation. Anything else the chrome page tries to reach
+        // is refused, so it can never become a browser.
+        if let Some(request) = parse_shell_url(url) {
+            handle_shell_request(&handle, request);
         } else if !is_chrome_page(url) {
             log::info!("shell chrome navigation refused");
         }
@@ -617,6 +737,38 @@ pub fn close_overlays(app: &AppHandle) {
             }
         }
     }
+}
+
+/// Routes one bridge request. Fixed chrome actions run as before.
+/// The parameterized palette and rail forms are revalidated against
+/// a fresh registry snapshot and then deliberately not acted on yet:
+/// the palette window and the rail land in their own changes, and
+/// until they do these forms are accepted, checked and logged as
+/// unhandled rather than half-wired to a behaviour nobody reviewed.
+/// Returns whether the request was handled.
+pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
+    if let ShellRequest::Chrome(action) = request {
+        handle_action(app, action);
+        return true;
+    }
+    let registry = app.state::<AppCore>().registry_snapshot();
+    if !validate_request(&request, &registry) {
+        log::warn!("shell request refused: it names nothing in the registry");
+        return false;
+    }
+    match &request {
+        ShellRequest::PaletteActivate(_) => {
+            log::info!("palette activation received before the palette exists; not handled")
+        }
+        ShellRequest::RailSwitch(_) => {
+            log::info!("rail switch received before the rail exists; not handled")
+        }
+        ShellRequest::RailReorder { .. } => {
+            log::info!("rail reorder received before the rail exists; not handled")
+        }
+        ShellRequest::Chrome(_) => unreachable!("chrome actions return above"),
+    }
+    false
 }
 
 /// Runs one chrome action. Every action ends in a sync, so the
@@ -1024,17 +1176,183 @@ mod tests {
     #[test]
     fn only_fixed_action_names_parse() {
         let url: Url = "ruse-shell://action/pin-left".parse().expect("url");
-        assert_eq!(parse_action(&url), Some(Action::PinLeft));
+        assert_eq!(
+            parse_shell_url(&url),
+            Some(ShellRequest::Chrome(Action::PinLeft))
+        );
         for text in [
             "ruse-shell://action/../../config",
             "ruse-shell://action/run-anything",
             "ruse-shell://other/back",
             "https://muse.ai/",
             "file:///etc/passwd",
+            // A fixed name takes no parameter, and no decoration.
+            "ruse-shell://action/back/extra",
+            "ruse-shell://action/back?next=home",
+            "ruse-shell://action/back#home",
+            "ruse-shell://action/back/",
+            "ruse-shell://user@action/back",
+            "ruse-shell://action:80/back",
         ] {
             let url: Url = text.parse().expect("url");
-            assert_eq!(parse_action(&url), None, "{text}");
+            assert_eq!(parse_shell_url(&url), None, "{text}");
         }
+    }
+
+    #[test]
+    fn parameterized_palette_and_rail_forms_parse() {
+        let cases = [
+            (
+                "ruse-shell://action/palette-activate/profile:work-2",
+                ShellRequest::PaletteActivate("profile:work-2".to_string()),
+            ),
+            (
+                "ruse-shell://action/palette-activate/action:zoom-in",
+                ShellRequest::PaletteActivate("action:zoom-in".to_string()),
+            ),
+            (
+                "ruse-shell://action/palette-activate/setting:always-on-top",
+                ShellRequest::PaletteActivate("setting:always-on-top".to_string()),
+            ),
+            (
+                "ruse-shell://action/rail-switch/default",
+                ShellRequest::RailSwitch("default".to_string()),
+            ),
+            (
+                "ruse-shell://action/rail-reorder/work/0",
+                ShellRequest::RailReorder {
+                    id: "work".to_string(),
+                    index: 0,
+                },
+            ),
+            (
+                "ruse-shell://action/rail-reorder/work-2/12",
+                ShellRequest::RailReorder {
+                    id: "work-2".to_string(),
+                    index: 12,
+                },
+            ),
+        ];
+        for (text, expected) in cases {
+            let url: Url = text.parse().expect("url");
+            assert_eq!(parse_shell_url(&url), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn malformed_parameterized_forms_are_refused() {
+        let mut cases = vec![
+            // Missing, empty and extra segments.
+            "ruse-shell://action/palette-activate",
+            "ruse-shell://action/palette-activate/",
+            "ruse-shell://action/rail-switch",
+            "ruse-shell://action/rail-switch/",
+            "ruse-shell://action/rail-switch/work/extra",
+            "ruse-shell://action/rail-reorder/work",
+            "ruse-shell://action/rail-reorder/work/1/extra",
+            // Traversal and percent-encoding are refused, not decoded.
+            "ruse-shell://action/rail-switch/..",
+            "ruse-shell://action/rail-switch/%2e%2e",
+            "ruse-shell://action/rail-switch/%64efault",
+            "ruse-shell://action/palette-activate/profile%3Awork",
+            "ruse-shell://action/rail-switch/work%2f..%2fconfig",
+            // Ids keep the slug charset the registry allocates.
+            "ruse-shell://action/rail-switch/Work",
+            "ruse-shell://action/rail-switch/work_profile",
+            "ruse-shell://action/rail-switch/-work",
+            "ruse-shell://action/rail-switch/work-",
+            "ruse-shell://action/rail-switch/work--profile",
+            "ruse-shell://action/rail-switch/work.profile",
+            // Entry ids keep their closed kind set.
+            "ruse-shell://action/palette-activate/chat:recent",
+            "ruse-shell://action/palette-activate/work",
+            "ruse-shell://action/palette-activate/profile:",
+            "ruse-shell://action/palette-activate/profile:Work",
+            "ruse-shell://action/palette-activate/profile:work:extra",
+            // Indices are plain decimal, nothing else.
+            "ruse-shell://action/rail-reorder/work/-1",
+            "ruse-shell://action/rail-reorder/work/+1",
+            "ruse-shell://action/rail-reorder/work/01",
+            "ruse-shell://action/rail-reorder/work/1.5",
+            "ruse-shell://action/rail-reorder/work/first",
+            "ruse-shell://action/rail-reorder/work/99999999999999999999999999",
+            // No decoration on a parameterized form either.
+            "ruse-shell://action/rail-switch/work?confirm=no",
+            "ruse-shell://action/rail-switch/work#top",
+        ];
+        let long_id_case = format!("ruse-shell://action/rail-switch/{}", "a".repeat(49));
+        cases.push(&long_id_case);
+        for text in cases {
+            let url: Url = text.parse().expect("url");
+            assert_eq!(parse_shell_url(&url), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn dispatch_revalidates_ids_against_the_registry() {
+        let registry = Registry {
+            version: 1,
+            active_id: "default".to_string(),
+            profiles: vec![
+                crate::profiles::Profile {
+                    id: "default".to_string(),
+                    ..crate::profiles::Profile::default()
+                },
+                crate::profiles::Profile {
+                    id: "work".to_string(),
+                    name: "Work".to_string(),
+                    ..crate::profiles::Profile::default()
+                },
+            ],
+        };
+        // Fixed actions need no registry entry.
+        assert!(validate_request(
+            &ShellRequest::Chrome(Action::Back),
+            &registry
+        ));
+        // Ids that exist right now pass; ids that do not, however
+        // well shaped, are refused at dispatch.
+        assert!(validate_request(
+            &ShellRequest::RailSwitch("work".to_string()),
+            &registry
+        ));
+        assert!(!validate_request(
+            &ShellRequest::RailSwitch("gone".to_string()),
+            &registry
+        ));
+        assert!(validate_request(
+            &ShellRequest::RailReorder {
+                id: "default".to_string(),
+                index: 1,
+            },
+            &registry
+        ));
+        assert!(!validate_request(
+            &ShellRequest::RailReorder {
+                id: "gone".to_string(),
+                index: 0,
+            },
+            &registry
+        ));
+        // Palette profile entries vouch through the same registry.
+        // Action and setting entries wait for the palette catalog
+        // that can vouch for them, so they are refused for now.
+        assert!(validate_request(
+            &ShellRequest::PaletteActivate("profile:work".to_string()),
+            &registry
+        ));
+        assert!(!validate_request(
+            &ShellRequest::PaletteActivate("profile:gone".to_string()),
+            &registry
+        ));
+        assert!(!validate_request(
+            &ShellRequest::PaletteActivate("action:zoom-in".to_string()),
+            &registry
+        ));
+        assert!(!validate_request(
+            &ShellRequest::PaletteActivate("setting:always-on-top".to_string()),
+            &registry
+        ));
     }
 
     #[test]
