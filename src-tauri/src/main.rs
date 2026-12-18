@@ -26,8 +26,8 @@ mod tray;
 mod updater;
 mod webview_hooks;
 mod webview_windows;
-mod windows;
 mod windowing;
+mod windows;
 mod zoom;
 
 fn main() {
