@@ -22,6 +22,7 @@ pub struct TrayHandles {
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
     pub download_dialog: Mutex<CheckMenuItem<Wry>>,
     pub always_on_top: Mutex<CheckMenuItem<Wry>>,
+    pub mini: Mutex<CheckMenuItem<Wry>>,
     /// Disabled line showing the last measured memory, or no number at all.
     pub memory: Mutex<MenuItem<Wry>>,
     /// One entry per zoom step, in menu order: the factor and its check item.
@@ -86,6 +87,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         config.always_on_top,
         None::<&str>,
     )?;
+    let mini = CheckMenuItem::with_id(
+        app,
+        "mini-mode",
+        "Mini mode",
+        true,
+        windowing::mini_active(),
+        None::<&str>,
+    )?;
     let send_log = MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;
     let downloads = MenuItem::with_id(
         app,
@@ -142,6 +151,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &check_updates,
             &update_checks,
             &always_on_top,
+            &mini,
             &send_log,
             &downloads,
             &memory,
@@ -193,6 +203,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         update_checks: Mutex::new(update_checks),
         download_dialog: Mutex::new(download_dialog),
         always_on_top: Mutex::new(always_on_top),
+        mini: Mutex::new(mini),
         memory: Mutex::new(memory),
         zoom: Mutex::new(zoom_items),
     });
@@ -283,6 +294,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
             }
         }
+        "mini-mode" => windowing::toggle_mini(app),
         "send-log" => report::save_support_log(app),
         // The gate lives in `windowing::destroy_now` (AppCore::destroy_now_refusal).
         "destroy-now" => windowing::destroy_now(app),
@@ -394,5 +406,16 @@ pub fn sync_destroy_items(app: &AppHandle, enabled: bool) {
         if let Ok(item) = handles.destroy_now.lock() {
             let _ = item.set_enabled(enabled);
         }
+    }
+}
+
+/// Keeps the Mini mode checkmark on the state the window is really in,
+/// including expands and clears that did not come from the menu.
+pub fn sync_mini(app: &AppHandle, active: bool) {
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    if let Ok(item) = handles.mini.lock() {
+        let _ = item.set_checked(active);
     }
 }
