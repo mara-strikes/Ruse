@@ -72,6 +72,14 @@ pub struct Config {
     #[serde(default)]
     #[allow(dead_code)] // read through native_replay_enabled until shell wiring lands
     pub experimental_native_replay: bool,
+    /// Native mode retirement switch (#44). One config change disables
+    /// native mode everywhere and returns every profile to the WebView
+    /// surface, whatever the experimental flag says, so a protocol
+    /// break is an inconvenience and not a trap. Off by default;
+    /// turning it on is the deliberate act.
+    #[serde(default)]
+    #[allow(dead_code)] // read through native_replay_enabled until shell wiring lands
+    pub native_mode_retired: bool,
     /// Memory warning threshold in MiB of private working set for the shell
     /// plus its WebView2 descendants. 0 means off. Off by default because no
     /// measured baseline has landed yet, so no default is invented. Set in
@@ -93,6 +101,11 @@ pub struct Config {
     /// The inspector tab last shown. Hiding the panel is visual only,
     /// so the tab survives hide and show and a restart.
     pub compact_right_tab: CompactRightTab,
+    /// Optional provider status endpoint for the tray status strip, for
+    /// example a private network status service. Unset by default, and a
+    /// stock install makes no request. Config file only. The strip shows
+    /// reachability and age only, never a remaining quota figure.
+    pub hud_status_endpoint: Option<String>,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -228,11 +241,13 @@ impl Default for Config {
             zoom_factor: DEFAULT_ZOOM_FACTOR,
             always_on_top: false,
             experimental_native_replay: false,
+            native_mode_retired: false,
             ram_warning_threshold_mib: 0,
             experimental_compact_shell: false,
             compact_left_mode: CompactLeftMode::Hover,
             compact_right_pinned: false,
             compact_right_tab: CompactRightTab::Shell,
+            hud_status_endpoint: None,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
@@ -296,11 +311,13 @@ impl Config {
     }
 
     /// Whether the experimental native replay surface may run. This is
-    /// the single decision point the shell consults; the retirement
-    /// switch (#44) will override it here rather than at call sites.
+    /// the single decision point the shell consults, and the retirement
+    /// switch (#44) overrides the experimental flag here rather than at
+    /// call sites: retired means every profile uses the WebView surface,
+    /// with no other config change needed.
     #[allow(dead_code)] // decision point for the shell surface switch, not yet wired
     pub fn native_replay_enabled(&self) -> bool {
-        self.experimental_native_replay
+        self.experimental_native_replay && !self.native_mode_retired
     }
 
     /// Keeps hand edited values inside ranges the app can survive.
@@ -750,6 +767,39 @@ mod tests {
         };
         save(&path, &config).expect("save config");
         assert!(load(&path).native_replay_enabled());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn retirement_switch_overrides_the_experimental_flag() {
+        // The full matrix: retired wins over every opt-in, and clearing
+        // retirement restores exactly what the flag said.
+        for (experimental, retired, expected) in [
+            (false, false, false),
+            (true, false, true),
+            (false, true, false),
+            (true, true, false),
+        ] {
+            let config = Config {
+                experimental_native_replay: experimental,
+                native_mode_retired: retired,
+                ..Config::default()
+            };
+            assert_eq!(
+                config.native_replay_enabled(),
+                expected,
+                "experimental={experimental} retired={retired}"
+            );
+        }
+        // And through the file, the way a maintainer would flip it.
+        let path = temp_config_path("native-retired");
+        let _ = fs::remove_file(&path);
+        fs::write(
+            &path,
+            "{\"experimental_native_replay\": true, \"native_mode_retired\": true}",
+        )
+        .expect("write retired config");
+        assert!(!load(&path).native_replay_enabled());
         let _ = fs::remove_file(&path);
     }
 

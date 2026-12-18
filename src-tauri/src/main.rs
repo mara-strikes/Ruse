@@ -5,6 +5,7 @@ mod config;
 mod dialogs;
 mod downloads;
 mod hotkeys;
+mod hud;
 mod logging;
 mod navigation;
 mod notify;
