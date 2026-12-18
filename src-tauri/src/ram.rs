@@ -51,8 +51,9 @@ fn creation_ticks(handle: HANDLE) -> u64 {
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
-    let read =
-        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
+    let read = unsafe {
+        GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user)
+    };
     read.map_or(0, |_| {
         (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime)
     })
