@@ -15,6 +15,41 @@ pub const ACCENT_PRESETS: [&str; 6] = [
     "#ff9f43", // orange
 ];
 
+/// Display names for `ACCENT_PRESETS`, in the same order.
+pub const ACCENT_PRESET_NAMES: [&str; 6] = ["Blue", "Red", "Green", "Yellow", "Purple", "Orange"];
+
+/// Parses a `#rrggbb` accent colour. Anything else is refused, so a
+/// hand edited registry can never paint the window an invented colour.
+pub fn parse_accent(text: &str) -> Option<(u8, u8, u8)> {
+    let hex = text.trim().strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |range: std::ops::Range<usize>| u8::from_str_radix(&hex[range], 16).ok();
+    Some((channel(0..2)?, channel(2..4)?, channel(4..6)?))
+}
+
+/// The stored form of an accent colour: lowercase `#rrggbb`, or `None`
+/// when the input is not a colour this shell will use.
+pub fn normalize_accent(text: &str) -> Option<String> {
+    let (red, green, blue) = parse_accent(text)?;
+    Some(format!("#{red:02x}{green:02x}{blue:02x}"))
+}
+
+/// Sets one profile's accent colour. The value is normalized before it
+/// is stored, and an invalid colour changes nothing.
+pub fn set_accent(registry: &mut Registry, id: &str, accent: &str) -> Result<(), ProfileError> {
+    let normalized = normalize_accent(accent)
+        .ok_or_else(|| ProfileError::InvalidName(format!("not a hex colour: {accent}")))?;
+    let profile = registry
+        .profiles
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or_else(|| ProfileError::NotFound(id.to_string()))?;
+    profile.accent = normalized;
+    Ok(())
+}
+
 const RESERVED_IDS: &[&str] = &[
     "default",
     "profiles",
@@ -998,6 +1033,23 @@ mod tests {
         let mut dangling = registry.clone();
         dangling.active_id = "ghost".to_string();
         assert!(active_profile(&dangling).is_none());
+    }
+
+    #[test]
+    fn accent_colours_parse_normalize_and_refuse_garbage() {
+        assert_eq!(parse_accent("#4cc2ff"), Some((0x4c, 0xc2, 0xff)));
+        assert_eq!(parse_accent(" #FF6B6B "), Some((0xff, 0x6b, 0x6b)));
+        assert_eq!(normalize_accent("#FF6B6B").as_deref(), Some("#ff6b6b"));
+        for bad in ["red", "#fff", "#12345g", "4cc2ff", "", "#4cc2ff00"] {
+            assert_eq!(parse_accent(bad), None, "{bad}");
+            assert_eq!(normalize_accent(bad), None, "{bad}");
+        }
+        let mut registry = Registry::default();
+        set_accent(&mut registry, DEFAULT_ID, "#00FF00").expect("set accent");
+        assert_eq!(registry.profiles[0].accent, "#00ff00");
+        assert!(set_accent(&mut registry, DEFAULT_ID, "green").is_err());
+        assert_eq!(registry.profiles[0].accent, "#00ff00");
+        assert!(set_accent(&mut registry, "ghost", "#00ff00").is_err());
     }
 
     #[test]
