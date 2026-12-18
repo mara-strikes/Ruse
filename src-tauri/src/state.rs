@@ -351,7 +351,9 @@ impl AppCore {
     // never mutate another window's phase, clock, flags or
     // recorded pages. The un-suffixed names below remain as
     // primary-slot wrappers for the callers that still mean the
-    // primary window (tray, global hotkeys, single instance).
+    // primary window (tray toggles, the compact shell strips).
+    // A summon no longer means the primary window: it resolves
+    // the most recently used live window (gate 4).
 
     pub fn phase_now_for(&self, label: &str) -> Option<Phase> {
         self.windows
@@ -379,11 +381,9 @@ impl AppCore {
     /// unregistered label, inner `None` for a window that is not
     /// hidden.
     ///
-    /// Staged for issue #7: the threshold watch reads every live
-    /// slot's clock through `live_threshold_slots` (gate 3), so
-    /// the first production caller of the single-slot read is the
-    /// per-profile tray rows in gate 4. Until then this is
-    /// exercised by tests only.
+    /// The threshold watch reads every live slot's clock through
+    /// `live_threshold_slots` (gate 3), so this single-slot read
+    /// is exercised by tests only.
     #[allow(dead_code)]
     pub fn hidden_since_for(&self, label: &str) -> Option<Option<Instant>> {
         self.windows
@@ -532,11 +532,10 @@ impl AppCore {
 
     /// Whether a window for `profile_id` may open under the memory
     /// guard, priced from the latest watchdog measurement against
-    /// the user's warning threshold.
-    ///
-    /// Staged for issue #7: the first production caller is the tray
-    /// new-window entry. Until then this is exercised by tests only.
-    #[allow(dead_code)]
+    /// the user's warning threshold. The tray new-window entry
+    /// consults this first, before the experimental parallel
+    /// windows switch, so a refusal always carries the figures
+    /// (issue #7, gate 4).
     pub fn window_admission(&self, profile_id: &str) -> crate::ram::Admission {
         let threshold_mib = self.config_snapshot().ram_warning_threshold_mib;
         let already_open = {
@@ -548,6 +547,87 @@ impl AppCore {
         };
         let current_mib = *self.last_ram_mib.lock().expect("ram lock");
         crate::ram::admit_additional_window(already_open, current_mib, threshold_mib)
+    }
+
+    /// Records that the window addressed by `label` was focused
+    /// or summoned, for the most-recently-used summon rule
+    /// (issue #7, gate 4).
+    pub fn note_window_used(&self, label: &str) {
+        self.windows.lock().expect("windows lock").note_used(label);
+    }
+
+    /// The label a summon brings forward: the most recently used
+    /// live window, or the primary window when none is live.
+    pub fn summon_target_label(&self) -> String {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .summon_target_label()
+    }
+
+    /// The label of the slot registered for `profile_id`, if any.
+    /// The tray new-window entry uses this to focus or recreate
+    /// the window a profile already has instead of registering a
+    /// second slot on the same data directory.
+    pub fn label_for_profile_id(&self, profile_id: &str) -> Option<String> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get(profile_id)
+            .map(|slot| slot.label.clone())
+    }
+
+    /// The phase of the slot registered for `profile_id`, or
+    /// `None` when that profile has no window slot. The tray
+    /// profile rows read live, destroyed and not open from this
+    /// (issue #7, gate 4): no slot is not open, a destroyed slot
+    /// is destroyed, and every other phase holds a WebView.
+    pub fn phase_for_profile(&self, profile_id: &str) -> Option<Phase> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get(profile_id)
+            .map(|slot| slot.phase)
+    }
+
+    /// Registers a secondary slot for `profile_id` with that
+    /// profile's own paths and config, returning its label. The
+    /// slot starts destroyed; the caller builds the window
+    /// through `windowing::create_window_for`, which reads the
+    /// label, paths and config from the slot, so the new window
+    /// can never land on another profile's data directory. A
+    /// non-slug profile id gets no label and registers nothing.
+    pub fn register_secondary_slot(
+        &self,
+        profile_id: &str,
+        paths: ProfilePaths,
+        config: Config,
+    ) -> Result<String, String> {
+        let label = crate::windows::label_for_profile(profile_id, false)
+            .ok_or_else(|| format!("profile id {profile_id} cannot be a window label"))?;
+        let slot = WindowSlot::new(
+            profile_id.to_string(),
+            label.clone(),
+            paths,
+            config,
+            Phase::Destroyed,
+        );
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .register(slot)
+            .map(|()| label)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Removes a destroyed secondary slot before its profile is
+    /// deleted. A live slot is left registered, and the caller
+    /// must refuse the deletion in that case.
+    pub fn unregister_destroyed_slot(&self, profile_id: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .remove_destroyed(profile_id)
     }
 
     /// Puts one slot's hidden clock back to now. A failed destroy
@@ -1517,5 +1597,29 @@ mod tests {
                 threshold_mib: 1_500,
             }
         );
+    }
+
+    #[test]
+    fn the_summon_target_is_the_most_recently_used_live_window() {
+        let (core, root) = core_with_two_slots("summon-mru");
+        assert_eq!(core.summon_target_label(), WINDOW_LABEL);
+        core.note_window_used("profile-work");
+        assert_eq!(core.summon_target_label(), "profile-work");
+        assert_eq!(
+            core.label_for_profile_id("work").as_deref(),
+            Some("profile-work")
+        );
+        assert_eq!(core.phase_for_profile("work"), Some(Phase::Visible));
+        assert_eq!(core.phase_for_profile("missing"), None);
+        // The most recently used window destroyed: the summon
+        // falls back to the live primary instead of rebuilding it.
+        core.set_phase_for("profile-work", Phase::Destroyed);
+        assert_eq!(core.summon_target_label(), WINDOW_LABEL);
+        // A destroyed secondary slot can be unregistered for
+        // profile deletion; the primary slot cannot.
+        assert!(core.unregister_destroyed_slot("work"));
+        assert_eq!(core.phase_for_profile("work"), None);
+        assert!(!core.unregister_destroyed_slot("default"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
