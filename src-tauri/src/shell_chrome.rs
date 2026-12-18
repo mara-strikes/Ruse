@@ -959,64 +959,28 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
 /// zoom keys. The handler checks the config first: with compact mode
 /// off it marks nothing handled and the page keeps every key.
 pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
-    use webview2_com::AcceleratorKeyPressedEventHandler;
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
-    };
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
-
     let handle = app.clone();
-    let result = window.with_webview(move |platform| {
-        let controller = platform.controller();
-        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_sender, args| {
-            let Some(args) = args else { return Ok(()) };
-            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND(0);
-            if unsafe { args.KeyEventKind(&mut kind) }.is_err()
-                || kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
-            {
-                return Ok(());
-            }
-            let mut key = 0u32;
-            if unsafe { args.VirtualKey(&mut key) }.is_err() {
-                return Ok(());
-            }
-            let down = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe {
-                GetKeyState(vk.0 as i32) < 0
-            };
-            let enabled = handle
-                .state::<AppCore>()
-                .config_snapshot()
-                .experimental_compact_shell;
-            let Some(command) = key_command(
-                key,
-                down(VK_CONTROL),
-                down(VK_SHIFT),
-                down(VK_MENU),
-                enabled,
-            ) else {
-                return Ok(());
-            };
-            if let Err(error) = unsafe { args.SetHandled(true) } {
-                log::warn!("could not mark the compact shell key handled: {error}");
-            }
-            match command {
-                KeyCommand::ToggleLeft => handle_action(&handle, Action::ToggleLeft),
-                KeyCommand::ToggleRight => handle_action(&handle, Action::ToggleRight),
-                KeyCommand::CompactOff => handle_action(&handle, Action::CompactOff),
-            }
-            Ok(())
-        }));
-        let mut token = 0i64;
-        match unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) } {
-            Ok(()) => {
-                log::info!("compact shell keys installed: Ctrl+Shift+B, Ctrl+Shift+I, Ctrl+Shift+C")
-            }
-            Err(error) => log::warn!("compact shell keys could not be installed: {error}"),
+    crate::webview_windows::install_key_handler(window, "compact shell", move |press| {
+        let enabled = handle
+            .state::<AppCore>()
+            .config_snapshot()
+            .experimental_compact_shell;
+        let Some(command) = key_command(
+            press.virtual_key,
+            press.ctrl,
+            press.shift,
+            press.alt,
+            enabled,
+        ) else {
+            return false;
+        };
+        match command {
+            KeyCommand::ToggleLeft => handle_action(&handle, Action::ToggleLeft),
+            KeyCommand::ToggleRight => handle_action(&handle, Action::ToggleRight),
+            KeyCommand::CompactOff => handle_action(&handle, Action::CompactOff),
         }
+        true
     });
-    if let Err(error) = result {
-        log::warn!("could not reach the webview to install the compact shell keys: {error}");
-    }
 }
 
 #[cfg(test)]

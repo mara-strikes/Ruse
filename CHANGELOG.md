@@ -19,6 +19,10 @@ Profiles:
   paints the window border and a square on the tray icon, and the
   window title names the active profile. Shell surfaces only; the
   page is never recoloured.
+- `Ctrl+Alt+P` (or `Ctrl+Shift+P`) cycles to the next profile from
+  anywhere, and `Ctrl+1` to `Ctrl+9` inside the window switch to the
+  profile at that menu position. `profile_cycle_hotkey` in the config
+  file names another combination or turns the global hotkey off.
 - Switching profiles restarts Ruse. Profiles do not run side by side in
   separate windows. The active profile is named in words in the tray
   menu and, with the experimental compact shell on, in its context

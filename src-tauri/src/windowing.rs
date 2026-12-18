@@ -347,6 +347,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
     shell_chrome::install_keys(&window, app);
+    hotkeys::install_profile_keys(&window, app);
     zoom::apply(app, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
     // the window that is really there: a window built during a rebuild is
