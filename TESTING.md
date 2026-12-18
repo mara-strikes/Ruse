@@ -393,7 +393,7 @@ long-press opens the same menu as right-click, and an edge swipe opens and
 closes each panel. By keyboard, `Ctrl+Shift+B` and `Ctrl+Shift+I` toggle the
 panels, arrows move inside a strip, `Shift+F10` opens its menu and `Esc`
 collapses it and returns focus to the chat. Right-click a strip: the menu
-shows pin and always on top states checked. Turn compact shell off from
+shows the pin states checked. Turn compact shell off from
 that menu, from the inspector, and with `Ctrl+Shift+C`: both strips close
 at once and the standard shell is back exactly, with no settings lost.
 Hide to the tray, minimize, destroy and summon with the mode on: the strips

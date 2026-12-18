@@ -22,7 +22,7 @@ Experimental compact shell chrome:
   off, plus arrow keys, Shift+F10 and Esc inside the strips. While
   the mode is off those keys pass through to the page untouched.
 - Right-clicking a strip opens a short native context menu with the
-  pin and always on top states checked, and the compact shell switch
+  pin states checked, and the compact shell switch
   itself at the bottom. Turning the mode off closes both strips and
   restores the standard shell exactly; the panel choices are kept
   for the next time it is turned on.

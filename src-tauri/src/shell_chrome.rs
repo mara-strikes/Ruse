@@ -85,7 +85,6 @@ pub enum Action {
     Forward,
     Reload,
     Home,
-    NewChat,
     ExpandLeft,
     CollapseLeft,
     ToggleLeft,
@@ -99,7 +98,6 @@ pub enum Action {
     PinRight,
     TabShell,
     TabWindow,
-    AlwaysOnTop,
     Screenshot,
     Downloads,
     RefreshMemory,
@@ -121,7 +119,6 @@ pub fn parse_action(url: &Url) -> Option<Action> {
         "forward" => Action::Forward,
         "reload" => Action::Reload,
         "home" => Action::Home,
-        "new-chat" => Action::NewChat,
         "expand-left" => Action::ExpandLeft,
         "collapse-left" => Action::CollapseLeft,
         "toggle-left" => Action::ToggleLeft,
@@ -135,7 +132,6 @@ pub fn parse_action(url: &Url) -> Option<Action> {
         "pin-right" => Action::PinRight,
         "tab-shell" => Action::TabShell,
         "tab-window" => Action::TabWindow,
-        "always-on-top" => Action::AlwaysOnTop,
         "screenshot" => Action::Screenshot,
         "downloads" => Action::Downloads,
         "refresh-memory" => Action::RefreshMemory,
@@ -258,11 +254,6 @@ pub struct MenuSpec {
 pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
     vec![
         MenuSpec {
-            id: "shell-new-chat",
-            label: "New chat",
-            checked: None,
-        },
-        MenuSpec {
             id: "shell-reload",
             label: "Reload page",
             checked: None,
@@ -281,11 +272,6 @@ pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
             id: "shell-pin-right",
             label: "Pin inspector",
             checked: Some(config.compact_right_pinned),
-        },
-        MenuSpec {
-            id: "shell-always-on-top",
-            label: "Always on top",
-            checked: Some(config.always_on_top),
         },
         MenuSpec {
             id: "shell-screenshot",
@@ -370,7 +356,6 @@ struct ChromeState {
     left_mode: &'static str,
     right_pinned: bool,
     right_tab: &'static str,
-    always_on_top: bool,
     can_go_back: bool,
     can_go_forward: bool,
     host: String,
@@ -399,7 +384,6 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
             CompactRightTab::Shell => "shell",
             CompactRightTab::Window => "window",
         },
-        always_on_top: config.always_on_top,
         can_go_back,
         can_go_forward,
         host: current_host(),
@@ -631,7 +615,6 @@ pub fn handle_action(app: &AppHandle, action: Action) {
         Action::Forward => page_navigate(app, PageNav::Forward),
         Action::Reload => page_navigate(app, PageNav::Reload),
         Action::Home => page_go(app, START_URL),
-        Action::NewChat => page_go(app, START_URL),
         Action::ExpandLeft => chrome.set_expanded(Side::Left, true),
         Action::CollapseLeft => {
             if config.compact_left_mode != CompactLeftMode::Expanded {
@@ -679,12 +662,6 @@ pub fn handle_action(app: &AppHandle, action: Action) {
         }
         Action::TabShell => set_right_tab(app, CompactRightTab::Shell),
         Action::TabWindow => set_right_tab(app, CompactRightTab::Window),
-        Action::AlwaysOnTop => {
-            let wanted = !config.always_on_top;
-            windowing::change_config(app, |config| config.always_on_top = wanted);
-            windowing::apply_always_on_top(app, wanted);
-            log::info!("always on top set to {wanted} from the shell chrome");
-        }
         Action::Screenshot => windowing::screenshot_to_clipboard(app),
         Action::Downloads => open_downloads(app),
         Action::RefreshMemory => {
@@ -903,12 +880,10 @@ fn show_context_menu(app: &AppHandle, side: Side) {
 /// never mistaken for chrome actions.
 pub fn on_menu_event(app: &AppHandle, id: &str) {
     let action = match id {
-        "shell-new-chat" => Action::NewChat,
         "shell-reload" => Action::Reload,
         "shell-home" => Action::Home,
         "shell-pin-left" => Action::PinLeft,
         "shell-pin-right" => Action::PinRight,
-        "shell-always-on-top" => Action::AlwaysOnTop,
         "shell-screenshot" => Action::Screenshot,
         "shell-compact-off" => Action::CompactOff,
         _ => return,
@@ -1054,7 +1029,6 @@ mod tests {
             experimental_compact_shell: true,
             compact_left_mode: CompactLeftMode::Expanded,
             compact_right_pinned: false,
-            always_on_top: true,
             ..Config::default()
         };
         let menu = context_menu(&config);
@@ -1066,7 +1040,6 @@ mod tests {
         };
         assert_eq!(checked("shell-pin-left"), Some(true));
         assert_eq!(checked("shell-pin-right"), Some(false));
-        assert_eq!(checked("shell-always-on-top"), Some(true));
         assert_eq!(checked("shell-compact-off"), Some(true));
         // The mode switch sits last, apart from navigation rows.
         assert_eq!(menu.last().map(|spec| spec.id), Some("shell-compact-off"));

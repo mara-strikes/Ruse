@@ -267,7 +267,6 @@
           host.textContent = state.host || "muse.ai";
           address.appendChild(host);
           root.appendChild(address);
-          root.appendChild(button("new-chat", "+", "New chat"));
           root.appendChild(heading("Profile"));
           var profile = button("profile-stub", "R", state.profileLabel || "Default profile", {
             disabled: true,
@@ -354,12 +353,6 @@
         root.appendChild(tabs);
         if (state.rightTab === "window") {
           root.appendChild(heading("Window"));
-          root.appendChild(
-            button("always-on-top", "\u25a3", "Always on top", {
-              pressed: state.alwaysOnTop,
-              value: state.alwaysOnTop ? "On" : "Off",
-            })
-          );
           root.appendChild(
             button("screenshot", "\u25a2", "Screenshot to clipboard")
           );
