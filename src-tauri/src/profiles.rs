@@ -145,10 +145,7 @@ pub fn load_or_migrate(root: &Path) -> Registry {
                     "profiles.json is not valid JSON ({}), renaming aside and seeding default",
                     error
                 );
-                let corrupt_name = format!(
-                    "profiles.json.corrupt-{}",
-                    current_timestamp()
-                );
+                let corrupt_name = format!("profiles.json.corrupt-{}", current_timestamp());
                 let corrupt_path = root.join(corrupt_name);
                 if let Err(e) = fs::rename(&registry_path, &corrupt_path) {
                     log::error!("failed to rename corrupt profiles.json: {e}");
@@ -285,8 +282,10 @@ pub fn delete(root: &Path, registry: &mut Registry, id: &str) -> Result<(), Prof
     let profiles_dir = root.join("profiles");
     let target_dir = profiles_dir.join(id);
 
-    let canonical_profiles = fs::canonicalize(&profiles_dir).map_err(|e| ProfileError::Io(e.to_string()))?;
-    let canonical_target = fs::canonicalize(&target_dir).map_err(|e| ProfileError::Io(e.to_string()))?;
+    let canonical_profiles =
+        fs::canonicalize(&profiles_dir).map_err(|e| ProfileError::Io(e.to_string()))?;
+    let canonical_target =
+        fs::canonicalize(&target_dir).map_err(|e| ProfileError::Io(e.to_string()))?;
 
     // Must be a direct child (one level deeper)
     let target_parent = canonical_target
@@ -294,13 +293,17 @@ pub fn delete(root: &Path, registry: &mut Registry, id: &str) -> Result<(), Prof
         .ok_or_else(|| ProfileError::Io("target has no parent".to_string()))?;
 
     if target_parent != canonical_profiles {
-        return Err(ProfileError::Io("target is not a direct child of profiles directory".to_string()));
+        return Err(ProfileError::Io(
+            "target is not a direct child of profiles directory".to_string(),
+        ));
     }
 
     // Refuse symlinks/reparse points
     let metadata = fs::metadata(&target_dir).map_err(|e| ProfileError::Io(e.to_string()))?;
     if metadata.file_type().is_symlink() {
-        return Err(ProfileError::Io("target is a symlink or reparse point".to_string()));
+        return Err(ProfileError::Io(
+            "target is a symlink or reparse point".to_string(),
+        ));
     }
 
     // Remove from registry first
@@ -309,7 +312,11 @@ pub fn delete(root: &Path, registry: &mut Registry, id: &str) -> Result<(), Prof
 
     // Then delete the directory
     if let Err(e) = fs::remove_dir_all(&target_dir) {
-        log::error!("failed to delete profile directory {}: {}", target_dir.display(), e);
+        log::error!(
+            "failed to delete profile directory {}: {}",
+            target_dir.display(),
+            e
+        );
         return Err(ProfileError::Io(e.to_string()));
     }
 
@@ -369,7 +376,10 @@ pub fn allocate_id(registry: &Registry, name: &str) -> String {
     }
 
     // Reject Windows device names
-    if WINDOWS_DEVICE_NAMES.iter().any(|d| d.eq_ignore_ascii_case(&base)) {
+    if WINDOWS_DEVICE_NAMES
+        .iter()
+        .any(|d| d.eq_ignore_ascii_case(&base))
+    {
         return format!("{}-2", base);
     }
 
@@ -537,7 +547,11 @@ mod tests {
         let corrupt_files: Vec<_> = fs::read_dir(&root)
             .expect("read dir")
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("profiles.json.corrupt-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("profiles.json.corrupt-")
+            })
             .collect();
         assert_eq!(corrupt_files.len(), 1);
 
@@ -616,8 +630,8 @@ mod tests {
         let seed_config = Config::default();
 
         // Create
-        let profile = create(&root, &mut registry, "Work Profile", &seed_config)
-            .expect("create profile");
+        let profile =
+            create(&root, &mut registry, "Work Profile", &seed_config).expect("create profile");
         assert_eq!(profile.name, "Work Profile");
         assert_eq!(profile.id, "work-profile");
         assert_eq!(registry.profiles.len(), 2);
@@ -626,7 +640,11 @@ mod tests {
         rename(&mut registry, &profile.id, "Work Renamed").expect("rename profile");
         save(&root, &registry).expect("save after rename");
         let reloaded = load_or_migrate(&root);
-        let renamed = reloaded.profiles.iter().find(|p| p.id == profile.id).unwrap();
+        let renamed = reloaded
+            .profiles
+            .iter()
+            .find(|p| p.id == profile.id)
+            .unwrap();
         assert_eq!(renamed.name, "Work Renamed");
         assert_eq!(renamed.id, profile.id); // id unchanged
 
@@ -809,7 +827,11 @@ mod tests {
         save(&root, &registry).expect("save");
 
         let reloaded = load_or_migrate(&root);
-        let renamed = reloaded.profiles.iter().find(|p| p.id == original_id).unwrap();
+        let renamed = reloaded
+            .profiles
+            .iter()
+            .find(|p| p.id == original_id)
+            .unwrap();
         assert_eq!(renamed.name, "Renamed");
         assert_eq!(renamed.id, original_id);
         assert_eq!(renamed.accent, profile.accent); // unchanged
