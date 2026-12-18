@@ -77,6 +77,11 @@ pub struct Config {
     /// measured baseline has landed yet, so no default is invented. Set in
     /// the config file only.
     pub ram_warning_threshold_mib: u32,
+    /// Optional provider status endpoint for the tray status strip, for
+    /// example a private network status service. Unset by default, and a
+    /// stock install makes no request. Config file only. The strip shows
+    /// reachability and age only, never a remaining quota figure.
+    pub hud_status_endpoint: Option<String>,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -193,6 +198,7 @@ impl Default for Config {
             always_on_top: false,
             experimental_native_replay: false,
             ram_warning_threshold_mib: 0,
+            hud_status_endpoint: None,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,

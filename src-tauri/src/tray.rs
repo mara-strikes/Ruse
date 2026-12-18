@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
-use crate::{ram, report, updater, windowing, zoom};
+use crate::{hud, ram, report, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
 /// The tooltip Ruse carries when it has nothing to say.
@@ -25,6 +25,8 @@ pub struct TrayHandles {
     pub mini: Mutex<CheckMenuItem<Wry>>,
     /// Disabled line showing the last measured memory, or no number at all.
     pub memory: Mutex<MenuItem<Wry>>,
+    /// Disabled line showing provider reachability, or why there is none.
+    pub status: Mutex<MenuItem<Wry>>,
     /// One entry per zoom step, in menu order: the factor and its check item.
     pub zoom: Mutex<Vec<(f64, CheckMenuItem<Wry>)>>,
 }
@@ -119,6 +121,17 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         false,
         None::<&str>,
     )?;
+    let status = MenuItem::with_id(
+        app,
+        "status",
+        if config.hud_status_endpoint.is_some() {
+            "Status: not checked yet"
+        } else {
+            "Status: not configured"
+        },
+        false,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Quit Ruse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
@@ -155,6 +168,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &send_log,
             &downloads,
             &memory,
+            &status,
             &destroy_now,
             &second_separator,
             &quit,
@@ -186,6 +200,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                     // runs on a worker thread so the menu is not blocked,
                     // and the fresh number lands when the read finishes.
                     ram::refresh(tray.app_handle());
+                    hud::refresh(tray.app_handle());
                 }
                 _ => {}
             }
@@ -205,6 +220,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         always_on_top: Mutex::new(always_on_top),
         mini: Mutex::new(mini),
         memory: Mutex::new(memory),
+        status: Mutex::new(status),
         zoom: Mutex::new(zoom_items),
     });
     Ok(())
@@ -419,4 +435,18 @@ pub fn sync_mini(app: &AppHandle, active: bool) {
         return;
     };
     let _ = item.set_checked(active);
+}
+
+/// Updates the tray status line. The text comes from `hud`, which clears it
+/// to unavailable on a failed read rather than leaving a stale count.
+pub fn set_status_line(app: &AppHandle, text: &str) {
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    let Ok(item) = handles.status.lock() else {
+        return;
+    };
+    if let Err(error) = item.set_text(text) {
+        log::warn!("could not update the tray status line: {error}");
+    }
 }
