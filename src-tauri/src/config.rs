@@ -53,6 +53,9 @@ pub struct Config {
     /// Page zoom as a factor, not a percentage. 1.0 is the page as muse.ai
     /// draws it. Kept across destroy and recreate, and across restarts.
     pub zoom_factor: f64,
+    /// Keep the window above other windows. Off by default; the tray
+    /// check item turns it on and the choice persists across restarts.
+    pub always_on_top: bool,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -102,6 +105,7 @@ impl Default for Config {
             first_hide_notice_shown: false,
             download_complete_dialog: true,
             zoom_factor: DEFAULT_ZOOM_FACTOR,
+            always_on_top: false,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
@@ -250,6 +254,7 @@ mod tests {
         assert!(!config.first_hide_notice_shown);
         assert!(config.download_complete_dialog);
         assert_eq!(config.zoom_factor, 1.0);
+        assert!(!config.always_on_top);
         assert_eq!(config.window.width, 1400);
         assert_eq!(config.window.height, 900);
         assert_eq!(config.window.x, None);
@@ -522,5 +527,17 @@ mod tests {
         };
         save(&path, &config).expect("save config");
         assert_eq!(load(&path), config);
+    }
+
+    #[test]
+    fn always_on_top_round_trips_through_the_config_file() {
+        let path = temp_config_path("always-on-top");
+        let config = Config {
+            always_on_top: true,
+            ..Config::default()
+        };
+        save(&path, &config).expect("save config");
+        assert!(load(&path).always_on_top);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }
 }
