@@ -112,3 +112,13 @@ imports are validated field by field and unknown keys are dropped.
 Changing bubbles re-measures turn heights while keeping the selected
 turn anchored, and reduced-motion settings are respected.
 
+## Retirement switch
+
+Setting `native_mode_retired: true` in the shell config disables
+native mode everywhere and returns every profile to the WebView
+surface, whatever the experimental flag says (#44). The decision is
+made in one place, `Config::native_replay_enabled`, and the replay
+page mirrors it: a retirement signal overrides every opt-in and the
+page explains that the WebView surface remains the way in. Clearing
+the switch restores exactly what the experimental flag said; no other
+config change is needed either way.

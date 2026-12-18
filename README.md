@@ -165,6 +165,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `first_hide_notice_shown` | boolean | `false` | Set by Ruse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
 | `experimental_native_replay` | boolean | `false` | Experimental native replay renderer. Off by default, config file only. Synthetic local data only; no live transport, no sign-in, and the shipped shell surface is unchanged either way. |
+| `native_mode_retired` | boolean | `false` | Native mode retirement switch. Setting it to `true` disables native mode everywhere and returns every profile to the WebView surface, whatever `experimental_native_replay` says. |
 | `zoom_factor` | number | `1.0` | Page zoom as a factor: `1.5` is 150 percent. The tray **Zoom** menu and the Ctrl keys write this. Clamped to 0.5 to 3.0. |
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Ruse. |
