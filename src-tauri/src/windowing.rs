@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
@@ -213,9 +213,10 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     }
     let url = WebviewUrl::External(start);
 
+    let saved_window = config.active_window();
     let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
         .title("Ruse")
-        .inner_size(config.window.width as f64, config.window.height as f64)
+        .inner_size(saved_window.width as f64, saved_window.height as f64)
         .min_inner_size(
             config::MIN_WINDOW_WIDTH as f64,
             config::MIN_WINDOW_HEIGHT as f64,
@@ -269,14 +270,14 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         builder = builder.focused(false);
     }
 
-    if let (Some(x), Some(y)) = (config.window.x, config.window.y) {
+    if let (Some(x), Some(y)) = (saved_window.x, saved_window.y) {
         if position_is_on_screen(x, y, app) {
             builder = builder.position(x as f64, y as f64);
         } else {
             log::info!("the saved window position is off screen, centering instead");
         }
     }
-    if config.window.maximized {
+    if saved_window.maximized {
         builder = builder.maximized(true);
     }
 
@@ -710,20 +711,60 @@ pub fn save_window_state(app: &AppHandle) {
     });
 
     change_config(app, |config| {
-        if let Some(maximized) = maximized {
-            config.window.maximized = maximized;
-        }
-        if !config.window.maximized {
-            if let Some((width, height)) = size {
-                config.window.width = width.round().max(config::MIN_WINDOW_WIDTH as f64) as u32;
-                config.window.height = height.round().max(config::MIN_WINDOW_HEIGHT as f64) as u32;
-            }
-            if let Some((x, y)) = position {
-                config.window.x = Some(x);
-                config.window.y = Some(y);
-            }
-        }
+        let next = config.active_window().observed(maximized, size, position);
+        config.record_active_window(next);
     });
+}
+
+/// Move and resize events arrive in bursts during a drag. Geometry is saved
+/// once the burst settles, at most one config write per settle window, with
+/// the final geometry kept. That is what makes geometry survive a hard kill
+/// or a crash before any hide, not just a clean quit.
+const SETTLE_WINDOW: Duration = Duration::from_millis(500);
+static SETTLE_GENERATION: AtomicU64 = AtomicU64::new(0);
+static SETTLE_WORKER: AtomicBool = AtomicBool::new(false);
+
+/// The trailing edge rule as a pure function: write only when no newer move
+/// or resize arrived during the settle window.
+pub fn settle_should_write(scheduled_generation: u64, current_generation: u64) -> bool {
+    scheduled_generation == current_generation
+}
+
+fn schedule_settled_save(app: &AppHandle) {
+    SETTLE_GENERATION.fetch_add(1, Ordering::SeqCst);
+    if SETTLE_WORKER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    let spawned = thread::Builder::new()
+        .name("muse-window-settle".to_string())
+        .spawn(move || loop {
+            let seen = SETTLE_GENERATION.load(Ordering::SeqCst);
+            thread::sleep(SETTLE_WINDOW);
+            if !settle_should_write(seen, SETTLE_GENERATION.load(Ordering::SeqCst)) {
+                continue;
+            }
+            let creator = handle.clone();
+            if let Err(error) = handle.run_on_main_thread(move || {
+                save_window_state(&creator);
+            }) {
+                log::warn!("could not queue the settled window save: {error}");
+            }
+            if settle_should_write(seen, SETTLE_GENERATION.load(Ordering::SeqCst)) {
+                SETTLE_WORKER.store(false, Ordering::SeqCst);
+                // A move that landed while the worker was finishing saw the
+                // worker flag up and did not spawn. Pick it up here instead
+                // of losing the final geometry.
+                if !settle_should_write(seen, SETTLE_GENERATION.load(Ordering::SeqCst)) {
+                    schedule_settled_save(&handle);
+                }
+                break;
+            }
+        });
+    if let Err(error) = spawned {
+        SETTLE_WORKER.store(false, Ordering::SeqCst);
+        log::warn!("could not start the window settle thread: {error}");
+    }
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -786,7 +827,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 }
             }
         }
+        WindowEvent::Moved(_) => {
+            schedule_settled_save(app);
+        }
         WindowEvent::Resized(_) => {
+            schedule_settled_save(app);
             // Restored from the taskbar without a summon: the webview was
             // suspended on the way down and needs to come back (B8).
             let core = app.state::<AppCore>();
@@ -1062,5 +1107,14 @@ mod tests {
             || *calls.borrow_mut() += 1
         ));
         assert_eq!(*calls.borrow(), 0, "nothing runs when the hint was shown");
+    }
+    #[test]
+    fn a_move_burst_collapses_to_one_trailing_write() {
+        // Generations 1 and 2 arrived during the settle window, so neither
+        // writes. Only the final generation, with no newer event behind it,
+        // writes, and it reads the final geometry when it runs.
+        assert!(!settle_should_write(1, 3));
+        assert!(!settle_should_write(2, 3));
+        assert!(settle_should_write(3, 3));
     }
 }

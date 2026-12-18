@@ -31,6 +31,15 @@ Experimental compact shell chrome:
   profile button is a disabled placeholder until the profile manager
   lands; it does not fake a switch.
 
+Per-profile window restore:
+
+- Window position, size and maximized state are stored per profile
+  (`gpu-on`, `gpu-off`) under `window_by_profile`, so switching GPU mode
+  no longer inherits the other mode geometry. The legacy `window` field
+  mirrors the active profile, existing configs seed their active profile
+  from it, and geometry is saved once a move or resize settles, so it
+  survives a crash or a hard kill.
+
 Memory line and warning in the tray:
 
 - The tray menu shows the private working set of the shell plus its
