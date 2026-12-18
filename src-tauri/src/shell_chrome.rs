@@ -1236,11 +1236,23 @@ fn show_context_menu(app: &AppHandle, side: Side) {
         }
         Err(error) => log::warn!("could not build context menu separator: {error}"),
     }
+    popup_menu_items(app, &window, items, "shell context menu");
+}
+
+/// Builds one native menu from its rows, keeps it alive in state
+/// while shown (dropping it early can dismiss it before a row is
+/// picked) and pops it up on its strip window.
+fn popup_menu_items(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    items: Vec<Box<dyn IsMenuItem<Wry>>>,
+    name: &str,
+) {
     let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|item| item.as_ref()).collect();
     let menu = match MenuBuilder::new(app).items(&refs).build() {
         Ok(menu) => menu,
         Err(error) => {
-            log::warn!("could not build the shell context menu: {error}");
+            log::warn!("could not build the {name}: {error}");
             return;
         }
     };
@@ -1250,10 +1262,9 @@ fn show_context_menu(app: &AppHandle, side: Side) {
         }
     }
     if let Err(error) = window.popup_menu(&menu) {
-        log::warn!("could not show the shell context menu: {error}");
+        log::warn!("could not show the {name}: {error}");
     }
 }
-
 
 /// Menu id prefixes for one account rail row. The profile id
 /// follows the prefix, and dispatch revalidates it against the
@@ -1309,13 +1320,11 @@ pub fn profile_menu(
         return Vec::new();
     };
     let active = profile.id == registry.active_id;
-    let row = |id: String, label: String, enabled: bool, kind: ProfileMenuRowKind| {
-        ProfileMenuRow {
-            id,
-            label,
-            enabled,
-            kind,
-        }
+    let row = |id: String, label: String, enabled: bool, kind: ProfileMenuRowKind| ProfileMenuRow {
+        id,
+        label,
+        enabled,
+        kind,
     };
     let mut rows = vec![
         row(
@@ -1498,22 +1507,7 @@ fn show_profile_menu(app: &AppHandle, profile_id: &str) {
             }
         }
     }
-    let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|item| item.as_ref()).collect();
-    let menu = match MenuBuilder::new(app).items(&refs).build() {
-        Ok(menu) => menu,
-        Err(error) => {
-            log::warn!("could not build the profile menu: {error}");
-            return;
-        }
-    };
-    if let Some(chrome) = app.try_state::<ShellChrome>() {
-        if let Ok(mut held) = chrome.menu.lock() {
-            *held = Some(menu.clone());
-        }
-    }
-    if let Err(error) = window.popup_menu(&menu) {
-        log::warn!("could not show the profile menu: {error}");
-    }
+    popup_menu_items(app, &window, items, "profile menu");
 }
 
 /// One parsed profile menu pick: the action name, the profile id
@@ -1575,7 +1569,8 @@ fn on_profile_menu_event(app: &AppHandle, id: &str) {
         }
         "rename" => tray::rename_profile_flow(app.clone(), profile_id.to_string()),
         "accent" => {
-            if let Some(preset) = accent_index.and_then(|index| profiles::ACCENT_PRESETS.get(index)) {
+            if let Some(preset) = accent_index.and_then(|index| profiles::ACCENT_PRESETS.get(index))
+            {
                 tray::set_profile_accent(app, profile_id, preset);
             }
         }
@@ -2050,7 +2045,6 @@ mod tests {
         // The mode switch sits last, apart from navigation rows.
         assert_eq!(menu.last().map(|spec| spec.id), Some("shell-compact-off"));
     }
-
 
     #[test]
     fn profile_menu_rows_match_the_account_state() {
