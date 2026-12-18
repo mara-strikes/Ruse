@@ -95,9 +95,10 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let started_by_windows = std::env::args().any(|argument| argument == AUTOSTART_ARG);
 
-    // The primary window slot carries the active profile's paths and
-    // state. It is the only slot today; a second profile window gets
-    // its own slot, label and paths from the same registry (issue #7).
+    // The primary window slot carries the active profile's paths,
+    // config and state. It is the only slot today; a second profile
+    // window gets its own slot, label, paths and config, loaded from
+    // its own config file, from the same registry (issue #7).
     let primary_label = crate::windows::label_for_profile(&active_id, true)
         .expect("the primary label always resolves");
     let core = AppCore::new(
@@ -106,12 +107,12 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             root: local,
         },
         downloads_dir,
-        config.clone(),
         registry,
         crate::windows::WindowSlot::new(
             active_id,
             primary_label,
             profile_paths,
+            config.clone(),
             if started_by_windows {
                 Phase::Destroyed
             } else {
@@ -1201,10 +1202,6 @@ mod tests {
                 registry_file: std::path::PathBuf::new(),
             },
             std::path::PathBuf::new(),
-            Config {
-                destroy_enabled: true,
-                ..Config::default()
-            },
             crate::profiles::Registry::default(),
             crate::windows::WindowSlot::new(
                 crate::profiles::DEFAULT_ID.to_string(),
@@ -1213,6 +1210,10 @@ mod tests {
                     config_file: std::path::PathBuf::new(),
                     webview_gpu_on: std::path::PathBuf::new(),
                     webview_gpu_off: std::path::PathBuf::new(),
+                },
+                Config {
+                    destroy_enabled: true,
+                    ..Config::default()
                 },
                 Phase::HiddenSuspended,
             ),

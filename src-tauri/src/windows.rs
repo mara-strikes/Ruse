@@ -11,11 +11,14 @@
 //! working. No second window is built yet. The remaining work before a
 //! second window may open is listed in `docs/multi-window.md`: the tray,
 //! hotkeys, compact shell chrome, zoom and downloads still address the
-//! primary window only, and the config in `AppCore` is still the active
-//! profile's config alone.
+//! primary window only. Each slot owns its profile's config (gate 1 of
+//! `docs/multi-window.md`), loaded from and saved to that profile's own
+//! config file, so a second window can never write its settings into
+//! the primary profile's file.
 
 use std::time::Instant;
 
+use crate::config::Config;
 use crate::profiles::ProfilePaths;
 use crate::state::{Phase, RebuildTarget, WINDOW_LABEL};
 
@@ -52,6 +55,12 @@ pub struct WindowSlot {
     /// so a second window can never be built on the primary profile's
     /// data directory by mistake.
     pub paths: ProfilePaths,
+    /// This profile's config, loaded from `paths.config_file` when the
+    /// slot is created and saved back to the same file on update. It
+    /// lives in the slot, not in `AppCore`, so two live windows can
+    /// never share one config or write into each other's file
+    /// (issue #7, gate 1).
+    pub config: Config,
     pub phase: Phase,
     pub hidden_since: Option<Instant>,
     /// Set right before a deliberate window destroy so the close
@@ -72,11 +81,18 @@ pub struct WindowSlot {
 }
 
 impl WindowSlot {
-    pub fn new(profile_id: String, label: String, paths: ProfilePaths, phase: Phase) -> Self {
+    pub fn new(
+        profile_id: String,
+        label: String,
+        paths: ProfilePaths,
+        config: Config,
+        phase: Phase,
+    ) -> Self {
         Self {
             profile_id,
             label,
             paths,
+            config,
             phase,
             hidden_since: None,
             destroy_allowed: false,
@@ -130,6 +146,10 @@ impl WindowRegistry {
             slots: vec![primary],
             primary_profile_id,
         }
+    }
+
+    pub fn primary_profile_id(&self) -> &str {
+        &self.primary_profile_id
     }
 
     pub fn primary(&self) -> &WindowSlot {
@@ -194,7 +214,13 @@ mod tests {
 
     fn slot(id: &str, primary: bool) -> WindowSlot {
         let label = label_for_profile(id, primary).expect("test ids are slugs");
-        WindowSlot::new(id.to_string(), label, paths(id), Phase::Visible)
+        WindowSlot::new(
+            id.to_string(),
+            label,
+            paths(id),
+            Config::default(),
+            Phase::Visible,
+        )
     }
 
     #[test]

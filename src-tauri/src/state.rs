@@ -133,17 +133,22 @@ pub struct Paths {
 }
 
 /// Process-wide state. Per-window state (phase, hidden clock, destroy
-/// and rebuild flags, recorded pages, profile paths) lives in the
-/// window registry, keyed by profile; see `windows.rs`. The config is
-/// still the active profile's alone, which is one of the gates in
-/// `docs/multi-window.md` before a second window may open.
+/// and rebuild flags, recorded pages, profile paths, and since gate 1
+/// of `docs/multi-window.md` the profile's config) lives in the window
+/// registry, keyed by profile; see `windows.rs`.
 ///
-/// Lock order, where locks nest: config, then registry, then windows,
-/// then last_ram_mib. No path takes them in the opposite order.
+/// Lock order, where locks nest: registry, then windows, then
+/// last_ram_mib. No path takes them in the opposite order. The config
+/// used to have its own lock ahead of the windows lock; it now lives
+/// inside the window slot, so the windows lock is the config lock.
+/// That means `update_config_for` holds the windows lock across the
+/// config file write, exactly as the old config lock was held across
+/// it, so two updates can never save out of order. The cost is that
+/// phase and clock accessors wait for one small JSON write, the same
+/// wait config readers already had.
 pub struct AppCore {
     pub paths: Paths,
     pub downloads_dir: PathBuf,
-    pub config: Mutex<Config>,
     pub registry: Mutex<Registry>,
     pub windows: Mutex<WindowRegistry>,
     /// Latest process-tree private working set from the memory
@@ -155,14 +160,12 @@ impl AppCore {
     pub fn new(
         paths: Paths,
         downloads_dir: PathBuf,
-        config: Config,
         registry: Registry,
         primary: WindowSlot,
     ) -> Self {
         Self {
             paths,
             downloads_dir,
-            config: Mutex::new(config),
             registry: Mutex::new(registry),
             windows: Mutex::new(WindowRegistry::new(primary)),
             last_ram_mib: Mutex::new(None),
@@ -171,22 +174,71 @@ impl AppCore {
 }
 
 impl AppCore {
-    pub fn config_snapshot(&self) -> Config {
-        self.config.lock().expect("config lock").clone()
+    /// The primary profile's id. The primary slot is registered at
+    /// construction and never removed, so this always resolves.
+    pub fn primary_profile_id(&self) -> String {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .primary_profile_id()
+            .to_string()
     }
 
-    /// Reads, changes and writes the config as one step under one lock, so two
-    /// changes made at the same moment cannot overwrite each other.
+    /// A copy of one profile's config, or `None` when that profile has
+    /// no window slot. The copy is the slot's own config, loaded from
+    /// that profile's config file; it is never another profile's.
+    pub fn config_snapshot_for(&self, profile_id: &str) -> Option<Config> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get(profile_id)
+            .map(|slot| slot.config.clone())
+    }
+
+    /// Reads, changes and writes one profile's config as one step under
+    /// one lock, saving to that profile's own config file, so two
+    /// changes made at the same moment cannot overwrite each other and
+    /// an update for one profile can never land in another profile's
+    /// file. `None` when the profile has no window slot; the change is
+    /// not run in that case.
+    pub fn update_config_for<T>(
+        &self,
+        profile_id: &str,
+        change: impl FnOnce(&mut Config) -> T,
+    ) -> Option<(T, std::io::Result<()>)> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.get_mut(profile_id)?;
+        let result = change(&mut slot.config);
+        slot.config.sanitize();
+        let saved = crate::config::save(&slot.paths.config_file, &slot.config);
+        Some((result, saved))
+    }
+
+    /// The primary profile's config. Every existing caller is a
+    /// single-window path (tray, hotkeys, zoom, shell chrome,
+    /// downloads, permissions, the threshold watch) and means the
+    /// primary window; gate 2 of `docs/multi-window.md` routes those
+    /// callers by the window they were invoked for, at which point
+    /// they move to `config_snapshot_for`. Until then this wrapper
+    /// keeps their behaviour exactly as it was.
+    pub fn config_snapshot(&self) -> Config {
+        let primary = self.primary_profile_id();
+        self.config_snapshot_for(&primary)
+            .expect("the primary slot is registered at construction and never removed")
+    }
+
+    /// Reads, changes and writes the primary profile's config as one
+    /// step under one lock, so two changes made at the same moment
+    /// cannot overwrite each other. Primary-slot wrapper around
+    /// `update_config_for`; see `config_snapshot` for why the wrapper
+    /// exists.
     pub fn update_config<T>(
         &self,
         change: impl FnOnce(&mut Config) -> T,
     ) -> (T, std::io::Result<()>) {
-        let mut config = self.config.lock().expect("config lock");
-        let result = change(&mut config);
-        config.sanitize();
-        let config_file = self.primary_paths().config_file;
-        let saved = crate::config::save(&config_file, &config);
-        (result, saved)
+        let primary = self.primary_profile_id();
+        self.update_config_for(&primary, change)
+            .expect("the primary slot is registered at construction and never removed")
     }
 
     pub fn registry_snapshot(&self) -> Registry {
@@ -610,7 +662,6 @@ mod tests {
                 registry_file: PathBuf::new(),
             },
             PathBuf::new(),
-            Config::default(),
             Registry::default(),
             WindowSlot::new(
                 crate::profiles::DEFAULT_ID.to_string(),
@@ -620,6 +671,7 @@ mod tests {
                     webview_gpu_on: PathBuf::new(),
                     webview_gpu_off: PathBuf::new(),
                 },
+                Config::default(),
                 Phase::Visible,
             ),
         )
@@ -629,7 +681,12 @@ mod tests {
     fn destroy_now_is_refused_while_off_or_while_a_destroy_is_closing() {
         let core = core_for_urls();
         assert_eq!(core.destroy_now_refusal(), Some("destroy is disabled"));
-        core.config.lock().expect("config lock").destroy_enabled = true;
+        core.windows
+            .lock()
+            .expect("windows lock")
+            .primary_mut()
+            .config
+            .destroy_enabled = true;
         assert_eq!(core.destroy_now_refusal(), None);
         core.begin_destroy();
         assert_eq!(
@@ -731,13 +788,176 @@ mod tests {
         let newest = format!("https://muse.ai/v/page-{}", MAX_RECORDED_URLS + 4);
         assert_eq!(core.last_muse_url().as_deref(), Some(newest.as_str()));
     }
+
+    /// Two slots with real config files on disk, for the per-slot
+    /// config tests. Returns the core and the scratch directory.
+    fn core_with_two_slots(name: &str) -> (AppCore, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "ruse-per-slot-config-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths_for = |id: &str| ProfilePaths {
+            config_file: root.join(id).join("config.json"),
+            webview_gpu_on: root.join(id).join("webview2"),
+            webview_gpu_off: root.join(id).join("webview2-gpu-off"),
+        };
+        let primary_config = Config {
+            hidden_threshold_minutes: 30,
+            ..Config::default()
+        };
+        let work_config = Config {
+            hidden_threshold_minutes: 45,
+            oled_black: true,
+            ..Config::default()
+        };
+        crate::config::save(&paths_for("default").config_file, &primary_config)
+            .expect("primary config saves");
+        crate::config::save(&paths_for("work").config_file, &work_config)
+            .expect("work config saves");
+        let core = AppCore::new(
+            Paths {
+                root: root.clone(),
+                registry_file: root.join("profiles.json"),
+            },
+            PathBuf::new(),
+            Registry::default(),
+            WindowSlot::new(
+                "default".to_string(),
+                WINDOW_LABEL.to_string(),
+                paths_for("default"),
+                primary_config,
+                Phase::Visible,
+            ),
+        );
+        core.windows
+            .lock()
+            .expect("windows lock")
+            .register(WindowSlot::new(
+                "work".to_string(),
+                "profile-work".to_string(),
+                paths_for("work"),
+                work_config,
+                Phase::Visible,
+            ))
+            .expect("secondary slot registers");
+        (core, root)
+    }
+
+    #[test]
+    fn each_slot_snapshots_its_own_config() {
+        let (core, root) = core_with_two_slots("snapshot");
+        assert_eq!(
+            core.config_snapshot_for("default")
+                .expect("primary slot")
+                .hidden_threshold_minutes,
+            30
+        );
+        let work = core.config_snapshot_for("work").expect("work slot");
+        assert_eq!(work.hidden_threshold_minutes, 45);
+        assert!(work.oled_black);
+        assert_eq!(core.config_snapshot_for("missing"), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn updating_one_slot_saves_only_to_that_profiles_file() {
+        let (core, root) = core_with_two_slots("isolation");
+        let primary_file = root.join("default").join("config.json");
+        let work_file = root.join("work").join("config.json");
+        let primary_before = std::fs::read(&primary_file).expect("primary file reads");
+
+        let (returned, saved) = core
+            .update_config_for("work", |config| {
+                config.hidden_threshold_minutes = 60;
+                // Sanitizing still runs on the per-slot path.
+                config.zoom_factor = 99.0;
+                "changed"
+            })
+            .expect("work slot exists");
+        assert_eq!(returned, "changed");
+        saved.expect("work config saves");
+
+        // The other profile's file is byte-identical and its in-memory
+        // config is untouched; the updated profile persisted.
+        assert_eq!(
+            std::fs::read(&primary_file).expect("primary file reads"),
+            primary_before
+        );
+        assert_eq!(core.config_snapshot().hidden_threshold_minutes, 30);
+        let work = core.config_snapshot_for("work").expect("work slot");
+        assert_eq!(work.hidden_threshold_minutes, 60);
+        assert_eq!(work.zoom_factor, crate::config::MAX_ZOOM_FACTOR);
+        let reloaded = crate::config::load(&work_file);
+        assert_eq!(reloaded.hidden_threshold_minutes, 60);
+        assert!(reloaded.oled_black);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_primary_wrappers_are_the_primary_slot() {
+        let (core, root) = core_with_two_slots("wrappers");
+        let work_file = root.join("work").join("config.json");
+        let work_before = std::fs::read(&work_file).expect("work file reads");
+
+        assert_eq!(core.primary_profile_id(), "default");
+        assert_eq!(
+            core.config_snapshot(),
+            core.config_snapshot_for("default").expect("primary slot")
+        );
+
+        let (_, saved) = core.update_config(|config| {
+            config.hidden_threshold_minutes = 15;
+        });
+        saved.expect("primary config saves");
+        assert_eq!(core.config_snapshot().hidden_threshold_minutes, 15);
+        assert_eq!(
+            core.config_snapshot_for("default")
+                .expect("primary slot")
+                .hidden_threshold_minutes,
+            15
+        );
+        // The wrapper wrote the primary file only.
+        assert_eq!(
+            crate::config::load(&root.join("default").join("config.json")).hidden_threshold_minutes,
+            15
+        );
+        assert_eq!(
+            std::fs::read(&work_file).expect("work file reads"),
+            work_before
+        );
+        assert_eq!(
+            core.config_snapshot_for("work")
+                .expect("work slot")
+                .hidden_threshold_minutes,
+            45
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn updating_a_profile_with_no_slot_changes_nothing() {
+        let (core, root) = core_with_two_slots("missing");
+        let ran = std::cell::Cell::new(false);
+        let outcome = core.update_config_for("missing", |config| {
+            ran.set(true);
+            config.hidden_threshold_minutes = 1;
+        });
+        assert!(outcome.is_none());
+        assert!(!ran.get(), "the change must not run without a slot");
+        assert_eq!(core.config_snapshot().hidden_threshold_minutes, 30);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn window_admission_prices_a_second_window_from_the_watchdog() {
         use crate::ram::Admission;
         let core = core_for_urls();
-        core.config
+        core.windows
             .lock()
-            .expect("config lock")
+            .expect("windows lock")
+            .primary_mut()
+            .config
             .ram_warning_threshold_mib = 1_500;
         // The primary profile already has its window.
         assert_eq!(
