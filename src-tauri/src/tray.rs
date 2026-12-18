@@ -502,6 +502,25 @@ pub fn switch_profile(app: &AppHandle, id: &str) {
     app.restart();
 }
 
+/// Cycles to the next profile, for the global hotkey. With one
+/// profile there is nowhere to go and nothing happens.
+pub fn cycle_profile(app: &AppHandle) {
+    let registry = app.state::<AppCore>().registry_snapshot();
+    match profiles::cycle_target(&registry) {
+        Some(profile) => switch_profile(app, &profile.id),
+        None => log::info!("profile cycle hotkey pressed with a single profile, nothing to do"),
+    }
+}
+
+/// Switches to the profile at a one based position, for Ctrl+1 to
+/// Ctrl+9 inside the window.
+pub fn switch_to_position(app: &AppHandle, position: usize) {
+    let registry = app.state::<AppCore>().registry_snapshot();
+    if let Some(profile) = profiles::profile_at_position(&registry, position) {
+        switch_profile(app, &profile.id);
+    }
+}
+
 pub fn new_profile_flow(app: AppHandle) {
     thread::spawn(move || {
         let Some(entered) = dialogs::ask_text("New profile", "Profile name:", "") else {

@@ -177,3 +177,71 @@ pub fn paint_window_frame(
     _accent: Option<(u8, u8, u8)>,
 ) {
 }
+
+/// One in-window key press, as the shell key handlers see it. The
+/// accelerator callback reports the key but not the modifier state,
+/// so the modifiers are read from Windows here, once, for every
+/// handler instead of once per handler.
+pub struct KeyPress {
+    pub virtual_key: u32,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// Installs an accelerator key handler on the page controller. The
+/// callback returns whether it consumed the key; only then is the
+/// key marked handled, so keys no handler claims belong to the page.
+/// No script runs in the page. Like the other WebView2 hooks this
+/// fails soft: a missing callback leaves the menus working.
+pub fn install_key_handler(
+    window: &WebviewWindow,
+    label: &'static str,
+    on_key: impl Fn(KeyPress) -> bool + Send + 'static,
+) {
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+    };
+
+    let result = window.with_webview(move |platform| {
+        let controller = platform.controller();
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND(0);
+            if unsafe { args.KeyEventKind(&mut kind) }.is_err()
+                || kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+            {
+                return Ok(());
+            }
+            let mut key = 0u32;
+            if unsafe { args.VirtualKey(&mut key) }.is_err() {
+                return Ok(());
+            }
+            let down = |vk: VIRTUAL_KEY| unsafe { GetKeyState(vk.0 as i32) < 0 };
+            let press = KeyPress {
+                virtual_key: key,
+                ctrl: down(VK_CONTROL),
+                shift: down(VK_SHIFT),
+                alt: down(VK_MENU),
+            };
+            if on_key(press) {
+                if let Err(error) = unsafe { args.SetHandled(true) } {
+                    log::warn!("could not mark the {label} key handled: {error}");
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        match unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) } {
+            Ok(()) => log::info!("{label} keys installed"),
+            Err(error) => log::warn!("{label} keys could not be installed: {error}"),
+        }
+    });
+    if let Err(error) = result {
+        log::warn!("could not reach the webview to install the {label} keys: {error}");
+    }
+}
