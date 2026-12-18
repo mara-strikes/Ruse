@@ -705,7 +705,6 @@ fn clear_mini(app: &AppHandle, label: &str) {
     }
 }
 
-#[allow(clippy::all)]
 pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
     save_window_state_for(app, label);
     let actions = app.state::<AppCore>().dispatch_for(label, Event::Hide);
@@ -718,7 +717,6 @@ pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
 /// by `label` (issue #7, gate 2a). Compact shell overlays and
 /// the command palette belong to the primary window until gate
 /// 2b, so their side effects stay primary-only here.
-#[allow(clippy::all)]
 fn apply(app: &AppHandle, label: &str, action: Action) {
     let is_primary = app.state::<AppCore>().is_primary_label(label);
     let window = app.get_webview_window(label);
@@ -776,7 +774,6 @@ fn apply(app: &AppHandle, label: &str, action: Action) {
     }
 }
 
-#[allow(clippy::all)]
 fn destroy_window(app: &AppHandle, label: &str) {
     clear_mini(app, label);
     let core = app.state::<AppCore>();
@@ -818,13 +815,11 @@ fn destroy_window(app: &AppHandle, label: &str) {
 /// again here, so a stale menu cannot destroy a protected window. The
 /// tray item means the primary window; `destroy_now_for` is the
 /// label-routed path.
-#[allow(clippy::all)]
 pub fn destroy_now(app: &AppHandle) {
     let label = app.state::<AppCore>().primary_label();
     destroy_now_for(app, &label);
 }
 
-#[allow(clippy::all)]
 pub fn destroy_now_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
     if let Some(reason) = core.destroy_now_refusal_for(label) {
@@ -841,7 +836,6 @@ pub fn destroy_now_for(app: &AppHandle, label: &str) {
 
 /// WebView2's browser process died (failure kind 0) in the primary
 /// window. The label-routed path is `rebuild_after_process_failure_for`.
-#[allow(clippy::all)]
 pub fn rebuild_after_process_failure(app: &AppHandle) {
     let label = app.state::<AppCore>().primary_label();
     rebuild_after_process_failure_for(app, &label);
@@ -854,7 +848,6 @@ pub fn rebuild_after_process_failure(app: &AppHandle) {
 /// that owned them is gone and no completion callback can ever
 /// run (N8, 1.1.4). Downloads bookkeeping is still process-wide;
 /// keying it per label is named in gate 2b.
-#[allow(clippy::all)]
 pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
     save_window_state_for(app, label);
@@ -885,7 +878,6 @@ pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
 /// rebuild is what actually waits and the phase must not say
 /// Visible before it can (N3). The wait is on that label only, so
 /// one window's rebuild never waits on, or builds, another's.
-#[allow(clippy::all)]
 fn rebuild_window(app: &AppHandle, label: &str, target: RebuildTarget) {
     let handle = app.clone();
     let label = label.to_string();
@@ -921,7 +913,6 @@ fn rebuild_window(app: &AppHandle, label: &str, target: RebuildTarget) {
 
 /// Shows the live window addressed by `label`, or rebuilds it once
 /// an in flight destroy of that window has finished.
-#[allow(clippy::all)]
 fn recreate_window(app: &AppHandle, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         let core = app.state::<AppCore>();
@@ -959,7 +950,6 @@ fn recreate_window(app: &AppHandle, label: &str) {
     });
 }
 
-#[allow(clippy::all)]
 pub fn screenshot_to_clipboard(app: &AppHandle) {
     match screenshot::capture_primary_to_clipboard() {
         Ok(()) => {
@@ -978,7 +968,6 @@ pub fn screenshot_to_clipboard(app: &AppHandle) {
     summon(app);
 }
 
-#[allow(clippy::all)]
 pub fn quit(app: &AppHandle) {
     save_window_state(app);
     log::info!("quitting");
@@ -986,7 +975,6 @@ pub fn quit(app: &AppHandle) {
 }
 
 /// Changes and writes the primary profile's config as one locked step.
-#[allow(clippy::all)]
 pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
     let core = app.state::<AppCore>();
     let (_, saved) = core.update_config(change);
@@ -998,7 +986,6 @@ pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
 /// Changes and writes the config of the profile that owns the
 /// window addressed by `label`, as one locked step. An
 /// unregistered label changes nothing.
-#[allow(clippy::all)]
 pub fn change_config_for(app: &AppHandle, label: &str, change: impl FnOnce(&mut Config)) {
     let core = app.state::<AppCore>();
     let Some(profile_id) = core.profile_id_for_label(label) else {
