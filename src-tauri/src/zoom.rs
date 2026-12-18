@@ -18,7 +18,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU};
 
 use crate::config::{DEFAULT_ZOOM_FACTOR, MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR};
-use crate::state::{AppCore, WINDOW_LABEL};
+use crate::state::AppCore;
 
 /// The steps the tray menu offers and the Ctrl keys walk through, as factors.
 pub const STEPS: [f64; 9] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5];
@@ -106,31 +106,56 @@ pub fn key_command(virtual_key: u32, ctrl_down: bool, alt_down: bool) -> Option<
     }
 }
 
-/// Applies a factor to the live window and remembers it. Returns the stored
-/// factor, so the caller can set the menu checkmark from the same value.
-pub fn set(app: &AppHandle, factor: f64, reason: &str) -> f64 {
+/// Applies a factor to the window addressed by `label` and remembers
+/// it in that profile's config (issue #7, gate 2b), so zooming one
+/// window never writes another profile's config or rescales another
+/// window. Returns the stored factor.
+pub fn set_for(app: &AppHandle, label: &str, factor: f64, reason: &str) -> f64 {
     let factor = clamp_factor(factor);
-    crate::windowing::change_config(app, |config| config.zoom_factor = factor);
-    apply(app, factor, reason);
+    crate::windowing::change_config_for(app, label, |config| config.zoom_factor = factor);
+    apply_for(app, label, factor, reason);
     factor
 }
 
-/// Steps one notch. The current value comes from the config, not from WebView2,
-/// so the tray and the keys can never drift apart.
-pub fn step(app: &AppHandle, up: bool, reason: &str) -> f64 {
-    let current = app.state::<AppCore>().config_snapshot().zoom_factor;
-    set(app, next_step(current, up), reason)
+/// Applies a factor to the primary window and remembers it. The tray
+/// menu means the primary window; `set_for` is the label-routed path.
+/// Returns the stored factor, so the caller can set the menu
+/// checkmark from the same value.
+pub fn set(app: &AppHandle, factor: f64, reason: &str) -> f64 {
+    let label = app.state::<AppCore>().primary_label();
+    set_for(app, &label, factor, reason)
 }
 
-pub fn reset(app: &AppHandle, reason: &str) -> f64 {
-    set(app, DEFAULT_ZOOM_FACTOR, reason)
+/// Steps the window addressed by `label` one notch. The current value
+/// comes from that profile's config, not from WebView2, so the tray
+/// and the keys can never drift apart.
+pub fn step_for(app: &AppHandle, label: &str, up: bool, reason: &str) -> f64 {
+    let current = app
+        .state::<AppCore>()
+        .config_snapshot_for_label(label)
+        .map(|config| config.zoom_factor)
+        .unwrap_or(DEFAULT_ZOOM_FACTOR);
+    set_for(app, label, next_step(current, up), reason)
 }
 
-/// Puts the remembered factor on the window and keeps the tray checkmark on it.
-/// Called on creation, so a window rebuilt after a destroy comes back zoomed.
-pub fn apply(app: &AppHandle, factor: f64, reason: &str) {
+pub fn reset_for(app: &AppHandle, label: &str, reason: &str) -> f64 {
+    set_for(app, label, DEFAULT_ZOOM_FACTOR, reason)
+}
+
+/// Whether applying zoom to `label` also moves the tray checkmarks.
+/// The tray menu shows the primary profile's zoom, so only the
+/// primary window's zoom syncs it; a secondary window's zoom must
+/// not move checkmarks that describe another profile.
+pub fn tray_sync_applies(is_primary: bool) -> bool {
+    is_primary
+}
+
+/// Puts the remembered factor on the window addressed by `label`.
+/// Called on creation, so a window rebuilt after a destroy comes
+/// back zoomed at its own profile's factor.
+pub fn apply_for(app: &AppHandle, label: &str, factor: f64, reason: &str) {
     let factor = clamp_factor(factor);
-    match app.get_webview_window(WINDOW_LABEL) {
+    match app.get_webview_window(label) {
         Some(window) => match window.set_zoom(factor) {
             Ok(()) => log::info!("zoom {} percent ({reason})", percent(factor)),
             Err(error) => log::warn!(
@@ -143,7 +168,9 @@ pub fn apply(app: &AppHandle, factor: f64, reason: &str) {
             percent(factor)
         ),
     }
-    crate::tray::sync_zoom_checks(app, factor);
+    if tray_sync_applies(app.state::<AppCore>().is_primary_label(label)) {
+        crate::tray::sync_zoom_checks(app, factor);
+    }
 }
 
 /// Reads Ctrl from Windows. The accelerator event carries no modifier state.
@@ -161,6 +188,10 @@ fn alt_down() -> bool {
 /// hooks this fails soft: a missing callback leaves the tray menu working.
 pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
     let handle = app.clone();
+    // The keys act on the window they were pressed in (issue #7,
+    // gate 2b): its label is captured here, at install time, from
+    // the window this handler is installed on.
+    let label = window.label().to_string();
     let result = window.with_webview(move |platform| {
         let controller = platform.controller();
         let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_sender, args| {
@@ -186,13 +217,13 @@ pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
             }
             match command {
                 KeyCommand::In => {
-                    step(&handle, true, "Ctrl+=");
+                    step_for(&handle, &label, true, "Ctrl+=");
                 }
                 KeyCommand::Out => {
-                    step(&handle, false, "Ctrl+-");
+                    step_for(&handle, &label, false, "Ctrl+-");
                 }
                 KeyCommand::Reset => {
-                    reset(&handle, "Ctrl+0");
+                    reset_for(&handle, &label, "Ctrl+0");
                 }
             }
             Ok(())
@@ -321,6 +352,12 @@ mod tests {
             assert_eq!(key_command(key, false, false), None, "key {key:#x}");
         }
         assert_eq!(key_command(0x41, true, false), None, "Ctrl+A is not ours");
+    }
+
+    #[test]
+    fn only_the_primary_windows_zoom_moves_the_tray_checkmarks() {
+        assert!(tray_sync_applies(true));
+        assert!(!tray_sync_applies(false));
     }
 
     #[test]

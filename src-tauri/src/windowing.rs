@@ -183,7 +183,8 @@ fn sync_autostart(app: &AppHandle, config: &Config) {
 /// Recreated windows pick the persisted value up in the builder, so this
 /// only covers the immediate toggle. Focus is not touched.
 pub fn apply_always_on_top(app: &AppHandle, wanted: bool) {
-    // Tray-driven and primary-addressed until gate 2b.
+    // Tray-driven, so it means the primary window; per-profile
+    // tray rows are gate 4.
     let label = app.state::<AppCore>().primary_label();
     if let Some(window) = app.get_webview_window(&label) {
         if let Err(error) = window.set_always_on_top(wanted) {
@@ -195,7 +196,8 @@ pub fn apply_always_on_top(app: &AppHandle, wanted: bool) {
 /// Repaints the live window frame from the current config and active
 /// profile accent, after an accent change that needs no restart.
 pub fn repaint_window_frame(app: &AppHandle) {
-    // Tray-driven and primary-addressed until gate 2b.
+    // Tray-driven, so it means the primary window; per-profile
+    // tray rows are gate 4.
     let label = app.state::<AppCore>().primary_label();
     let Some(window) = app.get_webview_window(&label) else {
         return;
@@ -369,19 +371,19 @@ pub fn create_window_in_for(
         config.oled_black,
         active_profile.and_then(|profile| profiles::parse_accent(&profile.accent)),
     );
-    permissions::install(&window);
-    webview_hooks::install(&window, app, &downloads_dir, config.oled_black);
+    // Every handler is installed on this window and captures its
+    // label (issue #7, gate 2b), so zoom, downloads, permissions,
+    // webview hooks and the profile keys act on the window they
+    // were invoked for and read that profile's config.
+    permissions::install(&window, &label);
+    webview_hooks::install(&window, app, &label, &downloads_dir, config.oled_black);
     // Before the first paint: a window rebuilt after a destroy comes back at the
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
     shell_chrome::install_keys(&window, app);
     command_palette::install_keys(&window, app);
     hotkeys::install_profile_keys(&window, app);
-    if is_primary {
-        // Zoom still addresses the primary window (gate 2b); a
-        // secondary window keeps its builder zoom until then.
-        zoom::apply(app, config.zoom_factor, "window created");
-    }
+    zoom::apply_for(app, &label, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
     // the window that is really there: a window built during a rebuild is
     // created while the phase still says Destroying.
@@ -408,9 +410,7 @@ pub fn create_window_in_for(
             window.minimize()?;
             window.show()?;
             // P4, 1.1.5: the same first-load retry as a hidden rebuild.
-            if is_primary {
-                crate::webview_hooks::arm_hidden_suspend();
-            }
+            crate::webview_hooks::arm_hidden_suspend_for(&label);
             crate::webview_windows::suspend(&window);
             core.set_phase_for(&label, Phase::Minimized);
         }
@@ -420,9 +420,7 @@ pub fn create_window_in_for(
         // navigation handler suspends again on the first completed load (M4).
         RebuildTarget::Hidden => {
             let _ = window.hide();
-            if is_primary {
-                crate::webview_hooks::arm_hidden_suspend();
-            }
+            crate::webview_hooks::arm_hidden_suspend_for(&label);
             crate::webview_windows::suspend(&window);
             core.set_phase_for(&label, Phase::HiddenSuspended);
             core.rearm_hidden_for(&label);
@@ -434,10 +432,9 @@ pub fn create_window_in_for(
     );
     // Compact shell strips follow the window they overlay. With the
     // mode off this is a no-op and the stock window stands alone.
-    // The strips overlay the primary window until gate 2b.
-    if is_primary {
-        shell_chrome::sync(app);
-    }
+    // The strips overlay the primary window only, so syncing a
+    // secondary window is a no-op inside `sync_for` (gate 2b).
+    shell_chrome::sync_for(app, &label);
     Ok(())
 }
 
@@ -525,10 +522,9 @@ pub fn summon_for(app: &AppHandle, label: &str) {
     for action in actions {
         apply(app, label, action);
     }
-    if is_primary {
-        // P7: a renderer failure out of sight asks its reload question now.
-        crate::webview_hooks::offer_owed_reload(app);
-    }
+    // P7: a renderer failure of this window out of sight asks its
+    // reload question now that this window is summoned.
+    crate::webview_hooks::offer_owed_reload_for(app, label);
 }
 
 pub fn toggle_from_tray(app: &AppHandle) {
@@ -715,8 +711,8 @@ pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
 
 /// Carries out one state machine action on the window addressed
 /// by `label` (issue #7, gate 2a). Compact shell overlays and
-/// the command palette belong to the primary window until gate
-/// 2b, so their side effects stay primary-only here.
+/// the command palette belong to the primary window, so their
+/// side effects stay primary-only here (gate 2b).
 fn apply(app: &AppHandle, label: &str, action: Action) {
     let is_primary = app.state::<AppCore>().is_primary_label(label);
     let window = app.get_webview_window(label);
@@ -769,8 +765,9 @@ fn apply(app: &AppHandle, label: &str, action: Action) {
         Action::Destroy => destroy_window(app, label),
         Action::Recreate => recreate_window(app, label),
     }
-    if is_primary && matches!(action, Action::Show | Action::Focus) {
-        shell_chrome::sync(app);
+    if matches!(action, Action::Show | Action::Focus) {
+        // No-op for a secondary window: the strips are primary-only.
+        shell_chrome::sync_for(app, label);
     }
 }
 
@@ -846,8 +843,8 @@ pub fn rebuild_after_process_failure(app: &AppHandle) {
 /// page (N2, 1.1.4), with the window state saved first (B7). The
 /// download counter and reservations are cleared here: the page
 /// that owned them is gone and no completion callback can ever
-/// run (N8, 1.1.4). Downloads bookkeeping is still process-wide;
-/// keying it per label is named in gate 2b.
+/// run (N8, 1.1.4). Only this window's downloads are cleared;
+/// another window's downloads keep running (gate 2b).
 pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
     save_window_state_for(app, label);
@@ -855,7 +852,7 @@ pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
     core.clear_destroy_allowed_for(label);
     core.set_summon_pending_for(label, false);
     core.set_rebuild_pending_for(label, false);
-    downloads::window_destroyed();
+    downloads::window_destroyed(label);
     if let Some(window) = app.get_webview_window(label) {
         let unfocused = previous == Phase::Visible && !window.is_focused().unwrap_or(true);
         if core.is_primary_label(label) {
@@ -1125,12 +1122,12 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 save_window_state_for(app, &label);
                 core.set_phase_for(&label, Phase::Destroyed);
                 log::info!("window destroyed");
+                // The page and any download it was running go with the
+                // window, so the counter that holds a destroy cannot
+                // outlive it (N8). Only this window's downloads are
+                // cleared (gate 2b).
+                crate::downloads::window_destroyed(&label);
                 if is_primary {
-                    // The page and any download it was running go with the
-                    // window, so the counter that holds a destroy cannot
-                    // outlive it (N8). Downloads bookkeeping is still
-                    // process-wide; keying it per label is gate 2b.
-                    crate::downloads::window_destroyed();
                     HOLD_LOGGED.store(false, Ordering::SeqCst);
                 }
                 if core.take_summon_pending_for(&label) {
@@ -1182,7 +1179,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             if is_primary {
                 // The strips track the window they overlay. Sync is a
                 // no-op while compact mode is off.
-                shell_chrome::sync(app);
+                shell_chrome::sync_for(app, &label);
                 command_palette::sync(app);
             }
         }
@@ -1206,7 +1203,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 }
             }
             if is_primary {
-                shell_chrome::sync(app);
+                shell_chrome::sync_for(app, &label);
                 command_palette::sync(app);
             }
         }
@@ -1214,7 +1211,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             // The main window taking focus while the palette is
             // open means the user clicked the page: dismiss it.
             command_palette::on_main_focused(app);
-            shell_chrome::sync(app);
+            shell_chrome::sync_for(app, &label);
         }
         _ => {}
     }
@@ -1306,7 +1303,7 @@ fn start_threshold_watch(app: AppHandle) {
             // run the page's completion callback. Destroying it loses the
             // download (B23). The line is written once per hidden period, not
             // every fifteen seconds for the length of a large download (N8).
-            if crate::downloads::downloads_in_flight() {
+            if crate::downloads::downloads_in_flight_for(&core.primary_label()) {
                 if !HOLD_LOGGED.swap(true, Ordering::SeqCst) {
                     log::info!("threshold reached, but a download is still running");
                 }

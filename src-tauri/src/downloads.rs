@@ -1,6 +1,5 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tauri::Url;
@@ -34,66 +33,122 @@ pub fn next_free(dir: &Path, file_name: &str, taken: impl Fn(&Path) -> bool) -> 
         .unwrap_or_else(|| numbered(dir, file_name, 10_000))
 }
 
-static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
-
-/// Marks a download as running. The threshold destroy checks this before it
-/// closes a window whose page owns an unfinished download (B23).
-pub fn download_started() {
-    IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+/// Download bookkeeping keyed by window label (issue #7, gate 2b).
+/// The in-flight count belongs to the window whose page started the
+/// download, so one window's download never holds another window's
+/// destroy, and destroying one window drops only its own marks.
+/// Reserved target names stay process-wide as a set of paths, because
+/// every window downloads into the same folder and two windows must
+/// never pick the same target; each reservation records its owning
+/// label so a destroyed window releases only its own names.
+#[derive(Default)]
+struct DownloadBook {
+    in_flight: HashMap<String, usize>,
+    reserved: HashMap<PathBuf, String>,
 }
 
-/// Clears the mark on every ending, a failure or a cancel included, so a failed
-/// download can never keep the window alive forever.
-pub fn download_finished() {
-    // Saturating, so a finish without a start can never wrap the counter and
-    // keep the threshold from ever running again.
-    let mut current = IN_FLIGHT.load(Ordering::SeqCst);
-    loop {
-        let next = current.saturating_sub(1);
-        match IN_FLIGHT.compare_exchange(current, next, Ordering::SeqCst, Ordering::SeqCst) {
-            Ok(_) => break,
-            Err(actual) => current = actual,
+impl DownloadBook {
+    fn started(&mut self, label: &str) {
+        *self.in_flight.entry(label.to_string()).or_insert(0) += 1;
+    }
+
+    fn finished(&mut self, label: &str) {
+        // Saturating, so a finish without a start can never wrap the
+        // count and keep the threshold from ever running again.
+        if let Some(count) = self.in_flight.get_mut(label) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.in_flight.remove(label);
+            }
         }
+    }
+
+    fn in_flight_for(&self, label: &str) -> bool {
+        self.in_flight.get(label).copied().unwrap_or(0) > 0
+    }
+
+    #[cfg(test)]
+    fn any_in_flight(&self) -> bool {
+        self.in_flight.values().any(|count| *count > 0)
+    }
+
+    fn reserve(&mut self, label: &str, dir: &Path, file_name: &str) -> PathBuf {
+        let target = next_free(dir, file_name, |candidate| {
+            candidate.exists() || self.reserved.contains_key(candidate)
+        });
+        self.reserved.insert(target.clone(), label.to_string());
+        target
+    }
+
+    fn release(&mut self, label: &str, target: &Path) {
+        // Only the owning window releases its reservation, so a late
+        // callback from a destroyed window cannot free a name another
+        // window has since reserved.
+        if self.reserved.get(target).map(String::as_str) == Some(label) {
+            self.reserved.remove(target);
+        }
+    }
+
+    fn window_destroyed(&mut self, label: &str) {
+        self.in_flight.remove(label);
+        self.reserved.retain(|_, owner| owner != label);
     }
 }
 
-pub fn downloads_in_flight() -> bool {
-    IN_FLIGHT.load(Ordering::SeqCst) > 0
+fn book() -> &'static Mutex<DownloadBook> {
+    static BOOK: OnceLock<Mutex<DownloadBook>> = OnceLock::new();
+    BOOK.get_or_init(|| Mutex::new(DownloadBook::default()))
 }
 
-/// Drops every mark when the window that owned the downloads is gone. The page
-/// cannot run a completion callback once it is destroyed, so a counter left
-/// behind would hold the next destroy forever (N8). The reserved names go with
-/// it: nothing can complete a reservation released this way, and a set left
-/// behind would climb the copy numbers for the life of the process (N8, 1.1.4).
-pub fn window_destroyed() {
-    IN_FLIGHT.store(0, Ordering::SeqCst);
-    reserved().lock().expect("download reservations").clear();
+/// Marks a download as running for the window addressed by `label`.
+/// The threshold destroy checks this before it closes a window whose
+/// page owns an unfinished download (B23).
+pub fn download_started(label: &str) {
+    book().lock().expect("download book").started(label);
 }
 
-fn reserved() -> &'static Mutex<HashSet<PathBuf>> {
-    static RESERVED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
-    RESERVED.get_or_init(|| Mutex::new(HashSet::new()))
+/// Clears the mark on every ending, a failure or a cancel included,
+/// so a failed download can never keep its window alive forever.
+pub fn download_finished(label: &str) {
+    book().lock().expect("download book").finished(label);
 }
 
-/// The live download path. A name is reserved in this process before the file
-/// exists, so two download starts can never pick the same target, and a file
-/// already on disk is still numbered around.
-pub fn live_target(dir: &Path, file_name: &str) -> PathBuf {
-    let mut reserved = reserved().lock().expect("download reservations");
-    let target = next_free(dir, file_name, |candidate| {
-        candidate.exists() || reserved.contains(candidate)
-    });
-    reserved.insert(target.clone());
-    target
+/// Whether the window addressed by `label` has a download running.
+pub fn downloads_in_flight_for(label: &str) -> bool {
+    book().lock().expect("download book").in_flight_for(label)
 }
 
-/// Frees a reserved name when the download ends, cancelled or failed included,
-/// so the next download can use it again instead of climbing the numbers for
-/// the life of the process.
-pub fn release(target: &Path) {
-    let mut reserved = reserved().lock().expect("download reservations");
-    reserved.remove(target);
+/// Drops every mark of the window addressed by `label` when that
+/// window is gone. The page cannot run a completion callback once it
+/// is destroyed, so a count left behind would hold the next destroy
+/// forever (N8). That window's reserved names go with it: nothing can
+/// complete a reservation released this way, and names left behind
+/// would climb the copy numbers for the life of the process (N8,
+/// 1.1.4). Other windows' downloads and reservations are untouched.
+pub fn window_destroyed(label: &str) {
+    book()
+        .lock()
+        .expect("download book")
+        .window_destroyed(label);
+}
+
+/// The live download path for the window addressed by `label`. A name
+/// is reserved in this process before the file exists, so two
+/// download starts, in this window or another, can never pick the
+/// same target, and a file already on disk is still numbered around.
+pub fn live_target(label: &str, dir: &Path, file_name: &str) -> PathBuf {
+    book()
+        .lock()
+        .expect("download book")
+        .reserve(label, dir, file_name)
+}
+
+/// Frees a reserved name when the download ends, cancelled or failed
+/// included, so the next download can use it again instead of
+/// climbing the numbers for the life of the process. Only the owning
+/// window's release frees the name.
+pub fn release(label: &str, target: &Path) {
+    book().lock().expect("download book").release(label, target);
 }
 
 fn split_name(file_name: &str) -> (&str, Option<&str>) {
@@ -280,10 +335,11 @@ mod tests {
     }
 
     fn is_reserved(path: &Path) -> bool {
-        reserved()
+        book()
             .lock()
-            .expect("download reservations")
-            .contains(path)
+            .expect("download book")
+            .reserved
+            .contains_key(path)
     }
 
     fn dir_for(name: &str) -> PathBuf {
@@ -315,16 +371,16 @@ mod tests {
     fn repeat_downloads_never_share_a_target() {
         let _guard = global_state_lock();
         let dir = temp_dir("repeat-live");
-        let first = live_target(&dir, "download-test.txt");
-        let second = live_target(&dir, "download-test.txt");
-        let third = live_target(&dir, "download-test.txt");
+        let first = live_target("main", &dir, "download-test.txt");
+        let second = live_target("main", &dir, "download-test.txt");
+        let third = live_target("main", &dir, "download-test.txt");
         assert_ne!(first, second);
         assert_ne!(second, third);
         assert_eq!(second, dir.join("download-test (1).txt"));
         assert_eq!(third, dir.join("download-test (2).txt"));
-        release(&first);
-        release(&second);
-        release(&third);
+        release("main", &first);
+        release("main", &second);
+        release("main", &third);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -441,20 +497,20 @@ mod tests {
         // parallel could take a reservation between the snapshot and the
         // assertion. This asserts on membership, which no other test can move.
         let _guard = global_state_lock();
-        let first = live_target(&dir_for("release"), "cancel-me.txt");
-        let second = live_target(&dir_for("release"), "cancel-me.txt");
+        let first = live_target("main", &dir_for("release"), "cancel-me.txt");
+        let second = live_target("main", &dir_for("release"), "cancel-me.txt");
         assert_ne!(first, second);
         assert!(is_reserved(&first) && is_reserved(&second));
 
-        release(&first);
+        release("main", &first);
         assert!(!is_reserved(&first), "the released name is free again");
         assert!(is_reserved(&second), "the other reservation is untouched");
-        let reused = live_target(&dir_for("release"), "cancel-me.txt");
+        let reused = live_target("main", &dir_for("release"), "cancel-me.txt");
         assert_eq!(reused, first, "the released name should be free again");
 
-        release(&first);
-        release(&second);
-        release(&reused);
+        release("main", &first);
+        release("main", &second);
+        release("main", &reused);
         assert!(!is_reserved(&reused));
     }
 
@@ -476,24 +532,27 @@ mod tests {
     #[test]
     fn the_download_counter_holds_a_destroy_until_every_download_ends() {
         let _guard = global_state_lock();
-        assert!(!downloads_in_flight());
-        download_started();
-        download_started();
-        assert!(downloads_in_flight());
-        download_finished();
-        assert!(downloads_in_flight(), "one download is still running");
-        download_finished();
-        assert!(!downloads_in_flight());
-        download_finished();
+        assert!(!downloads_in_flight_for("main"));
+        download_started("main");
+        download_started("main");
+        assert!(downloads_in_flight_for("main"));
+        download_finished("main");
         assert!(
-            !downloads_in_flight(),
+            downloads_in_flight_for("main"),
+            "one download is still running"
+        );
+        download_finished("main");
+        assert!(!downloads_in_flight_for("main"));
+        download_finished("main");
+        assert!(
+            !downloads_in_flight_for("main"),
             "a finish without a start must not wrap the counter"
         );
-        download_started();
-        assert!(downloads_in_flight());
-        window_destroyed();
+        download_started("main");
+        assert!(downloads_in_flight_for("main"));
+        window_destroyed("main");
         assert!(
-            !downloads_in_flight(),
+            !downloads_in_flight_for("main"),
             "a destroyed window drops every mark"
         );
     }
@@ -502,20 +561,70 @@ mod tests {
     fn a_destroyed_window_lets_go_of_its_reserved_names() {
         let _guard = global_state_lock();
         let dir = temp_dir("destroyed-reservations");
-        let first = live_target(&dir, "lost.txt");
-        let second = live_target(&dir, "lost.txt");
+        let first = live_target("main", &dir, "lost.txt");
+        let second = live_target("main", &dir, "lost.txt");
         assert!(is_reserved(&first) && is_reserved(&second));
-        window_destroyed();
+        window_destroyed("main");
         assert!(
             !is_reserved(&first) && !is_reserved(&second),
             "the page that owns them is gone, nothing can complete them (N8)"
         );
-        let next = live_target(&dir, "lost.txt");
+        let next = live_target("main", &dir, "lost.txt");
         assert_eq!(
             next, first,
             "the numbering restarts instead of climbing forever"
         );
-        release(&next);
+        release("main", &next);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_windows_download_never_holds_another_window() {
+        // Pure bookkeeping, no process-wide state: an event for one
+        // label must never move another label's count (issue #7,
+        // gate 2b).
+        let mut book = DownloadBook::default();
+        book.started("profile-work");
+        assert!(book.in_flight_for("profile-work"));
+        assert!(!book.in_flight_for("main"));
+        assert!(book.any_in_flight());
+        book.finished("main");
+        assert!(
+            book.in_flight_for("profile-work"),
+            "a finish in one window does not clear another window's download"
+        );
+        book.window_destroyed("main");
+        assert!(
+            book.in_flight_for("profile-work"),
+            "destroying one window leaves the other's download marked"
+        );
+        book.window_destroyed("profile-work");
+        assert!(!book.any_in_flight());
+    }
+
+    #[test]
+    fn reserved_names_are_shared_but_released_per_window() {
+        let dir = temp_dir("per-window-reservations");
+        let mut book = DownloadBook::default();
+        let first = book.reserve("main", &dir, "shared.txt");
+        let second = book.reserve("profile-work", &dir, "shared.txt");
+        assert_ne!(
+            first, second,
+            "two windows never pick the same download target"
+        );
+        book.release("profile-work", &first);
+        assert!(
+            book.reserved.contains_key(&first),
+            "only the owning window releases its reservation"
+        );
+        book.window_destroyed("main");
+        assert!(!book.reserved.contains_key(&first));
+        assert!(
+            book.reserved.contains_key(&second),
+            "destroying one window keeps the other's reservation"
+        );
+        let reused = book.reserve("profile-work", &dir, "shared.txt");
+        assert_eq!(reused, first, "the released name is free again");
         let _ = fs::remove_dir_all(&dir);
     }
 }

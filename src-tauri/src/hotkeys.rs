@@ -216,10 +216,16 @@ pub fn profile_position_key(
 
 /// Installs the Ctrl+Shift+digit profile keys on the page
 /// controller, beside the zoom keys. No script runs in the page.
-/// When the keys are disabled in the config, or a position has no
+/// Installed per window from `create_window_in_for` (issue #7, gate
+/// 2b): whether the keys are enabled is read from the config of the
+/// profile that owns the window they were pressed in, never from
+/// the primary profile's config. The switch itself still goes
+/// through the tray flow and restarts the app until gate 5. When
+/// the keys are disabled in that config, or a position has no
 /// profile, the key is not marked handled, so the page keeps it.
 pub fn install_profile_keys(window: &WebviewWindow, app: &AppHandle) {
     let handle = app.clone();
+    let label = window.label().to_string();
     crate::webview_windows::install_key_handler(window, "profile", move |press| {
         let Some(position) =
             profile_position_key(press.virtual_key, press.ctrl, press.shift, press.alt)
@@ -227,7 +233,10 @@ pub fn install_profile_keys(window: &WebviewWindow, app: &AppHandle) {
             return false;
         };
         let core = handle.state::<AppCore>();
-        if !direct_hotkeys_enabled(core.config_snapshot().profile_direct_hotkeys.as_deref()) {
+        let Some(config) = core.config_snapshot_for_label(&label) else {
+            return false;
+        };
+        if !direct_hotkeys_enabled(config.profile_direct_hotkeys.as_deref()) {
             return false;
         }
         let registry = core.registry_snapshot();

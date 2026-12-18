@@ -41,7 +41,7 @@ use tauri::{
 
 use crate::config::{CompactLeftMode, CompactRightTab, Config};
 use crate::profiles::Registry;
-use crate::state::{AppCore, Phase, START_URL, WINDOW_LABEL};
+use crate::state::{AppCore, Phase, START_URL};
 use crate::{command_palette, dialogs, hotkeys, profiles, ram, tray, windowing, zoom};
 
 pub const LEFT_LABEL: &str = "shell-left";
@@ -579,9 +579,14 @@ struct ChromeState {
 }
 
 fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
-    let config = app.state::<AppCore>().config_snapshot();
+    // The strips overlay the primary window only (issue #7, gate
+    // 2b), so their state is the primary profile's, addressed by
+    // the primary label rather than a literal.
+    let core = app.state::<AppCore>();
+    let host_label = core.primary_label();
+    let config = core.config_snapshot();
     let chrome = app.state::<ShellChrome>();
-    let (can_go_back, can_go_forward) = navigation_state(app);
+    let (can_go_back, can_go_forward) = navigation_state_for(app, &host_label);
     ChromeState {
         side: side.name(),
         expanded: chrome.expanded(side),
@@ -597,14 +602,13 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
         },
         can_go_back,
         can_go_forward,
-        host: current_host(app),
+        host: current_host(app, &host_label),
         // The rail lives in the left strip only. The right strip
         // gets an empty list and renders none of it.
         profiles: if side == Side::Left {
-            let core = app.state::<AppCore>();
             let phase = core.phase_now();
             let active_live = !matches!(phase, Phase::Destroyed | Phase::Destroying)
-                && app.get_webview_window(WINDOW_LABEL).is_some();
+                && app.get_webview_window(&host_label).is_some();
             rail_profiles(&core.registry_snapshot(), &config, active_live)
         } else {
             Vec::new()
@@ -625,9 +629,9 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
 /// The host of the last completed muse.ai page, for the compact
 /// address field. Origin only: the path can carry a chat identifier
 /// and the chrome does not need it.
-fn current_host(app: &AppHandle) -> String {
+fn current_host(app: &AppHandle, host_label: &str) -> String {
     app.state::<AppCore>()
-        .last_muse_url()
+        .last_muse_url_for(host_label)
         .and_then(|text| text.parse::<Url>().ok())
         .and_then(|url| url.host_str().map(str::to_string))
         .unwrap_or_else(|| "muse.ai".to_string())
@@ -639,26 +643,54 @@ fn state_script(app: &AppHandle, side: Side) -> String {
     format!("window.__RUSE_CHROME__ = {json};")
 }
 
-/// Brings the overlays in line with the config and the main window:
-/// created and shown over a visible main window while compact mode is
-/// on, hidden with it, and closed outright when the mode is off so
-/// the stock shell is what remains. Safe to call from window events;
-/// creation itself is deferred to the main thread.
+/// Whether the compact shell overlays apply to the window
+/// addressed by a label. The strips are a single pair of overlay
+/// windows parented to the primary window; a secondary profile
+/// window gets no strips in this gate (issue #7, gate 2b), so
+/// every overlay entry point checks this instead of assuming the
+/// caller meant the primary window.
+pub fn overlays_apply_to_host(is_primary: bool) -> bool {
+    is_primary
+}
+
+/// Brings the overlays in line with the config and the primary
+/// window. The strips and palette callers mean the primary window;
+/// `sync_for` is the label-routed path.
 pub fn sync(app: &AppHandle) {
+    let host_label = app.state::<AppCore>().primary_label();
+    sync_for(app, &host_label);
+}
+
+/// Brings the overlays in line with the config of the profile that
+/// owns the host window addressed by `host_label`: created and
+/// shown over a visible host while compact mode is on, hidden with
+/// it, and closed outright when the mode is off so the stock shell
+/// is what remains. A non-primary host is a no-op: the overlays
+/// remain primary-only behaviour, and syncing a secondary window
+/// must never create, move or close the primary window's strips.
+/// Safe to call from window events; creation itself is deferred to
+/// the main thread.
+pub fn sync_for(app: &AppHandle, host_label: &str) {
     let Some(chrome) = app.try_state::<ShellChrome>() else {
         return;
     };
-    let config = app.state::<AppCore>().config_snapshot();
+    let core = app.state::<AppCore>();
+    if !overlays_apply_to_host(core.is_primary_label(host_label)) {
+        return;
+    }
+    let Some(config) = core.config_snapshot_for_label(host_label) else {
+        return;
+    };
     if !config.experimental_compact_shell {
         close_overlays(app);
         return;
     }
-    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+    let Some(host) = app.get_webview_window(host_label) else {
         hide_overlays(app);
         return;
     };
-    let phase = app.state::<AppCore>().phase_now();
-    let visible = main.is_visible().unwrap_or(false) && !main.is_minimized().unwrap_or(false);
+    let phase = core.phase_now_for(host_label).unwrap_or(Phase::Destroyed);
+    let visible = host.is_visible().unwrap_or(false) && !host.is_minimized().unwrap_or(false);
     if phase != Phase::Visible || !visible {
         hide_overlays(app);
         return;
@@ -667,12 +699,13 @@ pub fn sync(app: &AppHandle) {
     {
         if !chrome.creating.swap(true, Ordering::SeqCst) {
             let handle = app.clone();
+            let host_label = host_label.to_string();
             let queued = app.run_on_main_thread(move || {
-                create_overlays(&handle);
+                create_overlays_for(&handle, &host_label);
                 if let Some(chrome) = handle.try_state::<ShellChrome>() {
                     chrome.creating.store(false, Ordering::SeqCst);
                 }
-                sync(&handle);
+                sync_for(&handle, &host_label);
             });
             if let Err(error) = queued {
                 chrome.creating.store(false, Ordering::SeqCst);
@@ -681,24 +714,27 @@ pub fn sync(app: &AppHandle) {
         }
         return;
     }
-    place_overlays(app, &main);
+    place_overlays(app, host_label);
 }
 
-fn create_overlays(app: &AppHandle) {
-    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+fn create_overlays_for(app: &AppHandle, host_label: &str) {
+    if !overlays_apply_to_host(app.state::<AppCore>().is_primary_label(host_label)) {
+        return;
+    }
+    let Some(host) = app.get_webview_window(host_label) else {
         return;
     };
     for side in [Side::Left, Side::Right] {
         if app.get_webview_window(side.label()).is_some() {
             continue;
         }
-        if let Err(error) = create_overlay(app, &main, side) {
+        if let Err(error) = create_overlay(app, &host, side) {
             log::warn!("could not create the {} shell strip: {error}", side.name());
         }
     }
 }
 
-fn create_overlay(app: &AppHandle, main: &WebviewWindow, side: Side) -> tauri::Result<()> {
+fn create_overlay(app: &AppHandle, host: &WebviewWindow, side: Side) -> tauri::Result<()> {
     let handle = app.clone();
     let data_directory = app
         .path()
@@ -717,7 +753,7 @@ fn create_overlay(app: &AppHandle, main: &WebviewWindow, side: Side) -> tauri::R
     .focused(false)
     .visible(false)
     .shadow(false)
-    .parent(main)?
+    .parent(host)?
     .data_directory(data_directory)
     // The chrome is a static local page. It keeps its own small
     // profile and no GPU process; the page profile and its sign-in
@@ -752,12 +788,18 @@ fn is_chrome_page(url: &Url) -> bool {
     url.scheme() == "tauri" && url.path().ends_with("shell-chrome.html")
 }
 
-fn place_overlays(app: &AppHandle, main: &WebviewWindow) {
-    let scale = main.scale_factor().unwrap_or(1.0);
-    let Ok(position) = main.inner_position() else {
+fn place_overlays(app: &AppHandle, host_label: &str) {
+    if !overlays_apply_to_host(app.state::<AppCore>().is_primary_label(host_label)) {
+        return;
+    }
+    let Some(host) = app.get_webview_window(host_label) else {
         return;
     };
-    let Ok(size) = main.inner_size() else {
+    let scale = host.scale_factor().unwrap_or(1.0);
+    let Ok(position) = host.inner_position() else {
+        return;
+    };
+    let Ok(size) = host.inner_size() else {
         return;
     };
     let position = position.to_logical::<f64>(scale);
@@ -831,9 +873,10 @@ pub fn close_overlays(app: &AppHandle) {
 /// The caller has already revalidated `id` against `registry`.
 fn open_or_switch_profile(app: &AppHandle, id: &str, registry: &Registry) {
     if id == registry.active_id {
-        let phase = app.state::<AppCore>().phase_now();
+        let core = app.state::<AppCore>();
+        let phase = core.phase_now();
         if matches!(phase, Phase::Destroyed | Phase::Destroying)
-            || app.get_webview_window(WINDOW_LABEL).is_none()
+            || app.get_webview_window(&core.primary_label()).is_none()
         {
             windowing::summon(app);
         } else {
@@ -847,9 +890,10 @@ fn open_or_switch_profile(app: &AppHandle, id: &str, registry: &Registry) {
 /// Whether the active profile's window exists right now. Only the
 /// active profile can be live in the restart based model.
 fn active_window_live(app: &AppHandle) -> bool {
-    let phase = app.state::<AppCore>().phase_now();
+    let core = app.state::<AppCore>();
+    let phase = core.phase_now();
     !matches!(phase, Phase::Destroyed | Phase::Destroying)
-        && app.get_webview_window(WINDOW_LABEL).is_some()
+        && app.get_webview_window(&core.primary_label()).is_some()
 }
 
 /// Routes one bridge request. Fixed chrome actions run as before,
@@ -987,24 +1031,27 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
     let Some(chrome) = app.try_state::<ShellChrome>() else {
         return;
     };
+    // Strip and palette actions act on the primary window, the
+    // strips' host, addressed by its label (issue #7, gate 2b).
+    let host_label = app.state::<AppCore>().primary_label();
     let config = app.state::<AppCore>().config_snapshot();
     match action {
-        Action::Back => page_navigate(app, PageNav::Back),
-        Action::Forward => page_navigate(app, PageNav::Forward),
-        Action::Reload => page_navigate(app, PageNav::Reload),
-        Action::Home => page_go(app, START_URL),
+        Action::Back => page_navigate_for(app, &host_label, PageNav::Back),
+        Action::Forward => page_navigate_for(app, &host_label, PageNav::Forward),
+        Action::Reload => page_navigate_for(app, &host_label, PageNav::Reload),
+        Action::Home => page_go_for(app, &host_label, START_URL),
         Action::ExpandLeft => chrome.set_expanded(Side::Left, true),
         Action::CollapseLeft => {
             if config.compact_left_mode != CompactLeftMode::Expanded {
                 chrome.set_expanded(Side::Left, false);
             }
-            focus_main(app);
+            focus_host(app, &host_label);
         }
         Action::ToggleLeft => {
             let expanded = !chrome.expanded(Side::Left);
             chrome.set_expanded(Side::Left, expanded);
             if !expanded {
-                focus_main(app);
+                focus_host(app, &host_label);
             }
         }
         Action::PinLeft => {
@@ -1023,13 +1070,13 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
             if !config.compact_right_pinned {
                 chrome.set_expanded(Side::Right, false);
             }
-            focus_main(app);
+            focus_host(app, &host_label);
         }
         Action::ToggleRight => {
             let expanded = !chrome.expanded(Side::Right);
             chrome.set_expanded(Side::Right, expanded);
             if !expanded {
-                focus_main(app);
+                focus_host(app, &host_label);
             }
         }
         Action::PinRight => {
@@ -1041,7 +1088,7 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
         Action::TabShell => set_right_tab(app, CompactRightTab::Shell),
         Action::TabWindow => set_right_tab(app, CompactRightTab::Window),
         Action::Screenshot => windowing::screenshot_to_clipboard(app),
-        Action::Downloads => open_downloads(app),
+        Action::Downloads => open_downloads_for(app, &host_label),
         Action::RefreshMemory => {
             let measured = ram::read_tree_private_working_set();
             if let Ok(mut memory) = chrome.memory.lock() {
@@ -1049,13 +1096,13 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
             }
         }
         Action::ZoomIn => {
-            zoom::step(app, true, "shell chrome");
+            zoom::step_for(app, &host_label, true, "shell chrome");
         }
         Action::ZoomOut => {
-            zoom::step(app, false, "shell chrome");
+            zoom::step_for(app, &host_label, false, "shell chrome");
         }
         Action::ZoomReset => {
-            zoom::reset(app, "shell chrome");
+            zoom::reset_for(app, &host_label, "shell chrome");
         }
         Action::CompactOff => set_compact_enabled(app, false),
         Action::MenuLeft => show_context_menu(app, Side::Left),
@@ -1067,7 +1114,7 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
         // created profile re-renders the rail.
         Action::RailAdd => tray::new_profile_flow(app.clone()),
     }
-    sync(app);
+    sync_for(app, &host_label);
 }
 
 fn set_left_mode(app: &AppHandle, mode: CompactLeftMode) {
@@ -1104,14 +1151,31 @@ pub fn set_compact_enabled(app: &AppHandle, enabled: bool) {
     }
 }
 
-pub(crate) fn focus_main(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window(WINDOW_LABEL) {
-        let _ = main.set_focus();
+/// Focuses the window addressed by `label`.
+pub(crate) fn focus_host(app: &AppHandle, label: &str) {
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.set_focus();
     }
 }
 
-fn open_downloads(app: &AppHandle) {
-    let dir = app.state::<AppCore>().downloads_dir.clone();
+/// Focuses the primary window. The palette's focus return and the
+/// compact-off path mean the primary window; `focus_host` is the
+/// label-routed path.
+pub(crate) fn focus_main(app: &AppHandle) {
+    let label = app.state::<AppCore>().primary_label();
+    focus_host(app, &label);
+}
+
+/// Opens the downloads folder for the window addressed by `label`.
+/// The folder itself is shared by every profile; the label check
+/// keeps a stale or unknown address from opening anything, and the
+/// routing stays explicit for the per-window callers.
+fn open_downloads_for(app: &AppHandle, label: &str) {
+    let core = app.state::<AppCore>();
+    if !core.has_slot_for_label(label) {
+        return;
+    }
+    let dir = core.downloads_dir.clone();
     let target = dir.to_string_lossy().to_string();
     if let Err(error) = tauri_plugin_opener::OpenerExt::opener(app).open_path(target, None::<&str>)
     {
@@ -1126,13 +1190,15 @@ enum PageNav {
     Reload,
 }
 
-/// Back, forward and reload go through the WebView2 core, the same
-/// surface the other shell hooks use. No script runs in the page.
-fn page_navigate(app: &AppHandle, nav: PageNav) {
-    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+/// Back, forward and reload go through the WebView2 core of the
+/// window addressed by `label`, the same surface the other shell
+/// hooks use. No script runs in the page, and focus returns to
+/// that window, never to the primary by default.
+fn page_navigate_for(app: &AppHandle, label: &str, nav: PageNav) {
+    let Some(window) = app.get_webview_window(label) else {
         return;
     };
-    let result = main.with_webview(move |platform| {
+    let result = window.with_webview(move |platform| {
         let controller = platform.controller();
         let core = match unsafe { controller.CoreWebView2() } {
             Ok(core) => core,
@@ -1155,18 +1221,19 @@ fn page_navigate(app: &AppHandle, nav: PageNav) {
     if let Err(error) = result {
         log::warn!("could not reach the webview to navigate: {error}");
     }
-    focus_main(app);
+    focus_host(app, label);
 }
 
-/// Whether back and forward have anywhere to go, read from the core
-/// so the strip buttons disable honestly instead of guessing.
-pub(crate) fn navigation_state(app: &AppHandle) -> (bool, bool) {
-    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+/// Whether back and forward have anywhere to go in the window
+/// addressed by `label`, read from its core so the strip buttons
+/// disable honestly instead of guessing.
+pub(crate) fn navigation_state_for(app: &AppHandle, label: &str) -> (bool, bool) {
+    let Some(window) = app.get_webview_window(label) else {
         return (false, false);
     };
     let state = std::sync::Arc::new(Mutex::new((false, false)));
     let sink = state.clone();
-    let result = main.with_webview(move |platform| {
+    let result = window.with_webview(move |platform| {
         let controller = platform.controller();
         if let Ok(core) = unsafe { controller.CoreWebView2() } {
             let mut back = windows::core::BOOL(0);
@@ -1186,19 +1253,28 @@ pub(crate) fn navigation_state(app: &AppHandle) -> (bool, bool) {
     state.lock().map(|value| *value).unwrap_or((false, false))
 }
 
-fn page_go(app: &AppHandle, url: &str) {
-    let Some(main) = app.get_webview_window(WINDOW_LABEL) else {
+/// The primary window's navigation state, for the command palette,
+/// which overlays the primary window; see `navigation_state_for`.
+pub(crate) fn navigation_state(app: &AppHandle) -> (bool, bool) {
+    let label = app.state::<AppCore>().primary_label();
+    navigation_state_for(app, &label)
+}
+
+/// Navigates the window addressed by `label` to `url` and returns
+/// focus to that window.
+fn page_go_for(app: &AppHandle, label: &str, url: &str) {
+    let Some(window) = app.get_webview_window(label) else {
         return;
     };
     match url.parse::<Url>() {
         Ok(url) => {
-            if let Err(error) = main.navigate(url) {
+            if let Err(error) = window.navigate(url) {
                 log::warn!("could not navigate the page home: {error}");
             }
         }
         Err(error) => log::warn!("the start url did not parse: {error}"),
     }
-    focus_main(app);
+    focus_host(app, label);
 }
 
 /// Right-click and long-press land here (issue 36). The menu is built
@@ -1673,14 +1749,20 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
 
 /// Installs the compact shell keys on the page controller, beside the
 /// zoom keys. The handler checks the config first: with compact mode
-/// off it marks nothing handled and the page keeps every key.
+/// off it marks nothing handled and the page keeps every key. The
+/// strips overlay the primary window only (issue #7, gate 2b), so
+/// on any other window the keys are never claimed and that page
+/// keeps them; the config read is the pressed window's own.
 pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
     let handle = app.clone();
+    let label = window.label().to_string();
     crate::webview_windows::install_key_handler(window, "compact shell", move |press| {
-        let enabled = handle
-            .state::<AppCore>()
-            .config_snapshot()
-            .experimental_compact_shell;
+        let core = handle.state::<AppCore>();
+        let enabled = overlays_apply_to_host(core.is_primary_label(&label))
+            && core
+                .config_snapshot_for_label(&label)
+                .map(|config| config.experimental_compact_shell)
+                .unwrap_or(false);
         let Some(command) = key_command(
             press.virtual_key,
             press.ctrl,
@@ -1702,6 +1784,12 @@ pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlays_apply_to_the_primary_host_only() {
+        assert!(overlays_apply_to_host(true));
+        assert!(!overlays_apply_to_host(false));
+    }
 
     #[test]
     fn slim_strips_are_finger_sized_and_hug_the_edges() {

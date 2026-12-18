@@ -215,13 +215,11 @@ impl AppCore {
         Some((result, saved))
     }
 
-    /// The primary profile's config. Every existing caller is a
-    /// single-window path (tray, hotkeys, zoom, shell chrome,
-    /// downloads, permissions, the threshold watch) and means the
-    /// primary window; gate 2 of `docs/multi-window.md` routes those
-    /// callers by the window they were invoked for, at which point
-    /// they move to `config_snapshot_for`. Until then this wrapper
-    /// keeps their behaviour exactly as it was.
+    /// The primary profile's config, for the callers that mean the
+    /// primary window (tray, global hotkeys, the compact shell
+    /// strips, the command palette, the threshold watch). Handlers
+    /// invoked for a specific window read that window's config
+    /// through `config_snapshot_for_label` (gate 2b).
     pub fn config_snapshot(&self) -> Config {
         let primary = self.primary_profile_id();
         self.config_snapshot_for(&primary)
@@ -336,8 +334,7 @@ impl AppCore {
     // never mutate another window's phase, clock, flags or
     // recorded pages. The un-suffixed names below remain as
     // primary-slot wrappers for the callers that still mean the
-    // primary window (tray, hotkeys, single instance, shell
-    // chrome); gate 2b routes those callers.
+    // primary window (tray, global hotkeys, single instance).
 
     pub fn phase_now_for(&self, label: &str) -> Option<Phase> {
         self.windows

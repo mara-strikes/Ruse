@@ -334,15 +334,22 @@ fn state_script(app: &AppHandle) -> String {
     format!("window.__RUSE_PALETTE__ = {json};")
 }
 
-/// Installs Ctrl+K on the main controller. While disabled, the
-/// page keeps the key. The focused palette has its own controller,
-/// so it also needs a native handler to catch WebView2 accelerators.
+/// Installs Ctrl+K on the primary window's controller. While
+/// disabled, the page keeps the key. The palette overlays the
+/// primary window only (issue #7, gate 2b), so on any other
+/// window nothing is installed and that page keeps Ctrl+K. The
+/// focused palette has its own controller, so it also needs a
+/// native handler to catch WebView2 accelerators.
 pub fn install_keys(window: &WebviewWindow, app: &AppHandle) {
+    if !app.state::<AppCore>().is_primary_label(window.label()) {
+        return;
+    }
     install_palette_key(window, app, false);
 }
 
 fn install_palette_key(window: &WebviewWindow, app: &AppHandle, dismiss_only: bool) {
     let handle = app.clone();
+    let label = window.label().to_string();
     crate::webview_windows::install_key_handler(window, "command palette", move |press| {
         if !is_palette_key(press.virtual_key, press.ctrl, press.shift, press.alt) {
             return false;
@@ -350,8 +357,9 @@ fn install_palette_key(window: &WebviewWindow, app: &AppHandle, dismiss_only: bo
         if !dismiss_only
             && !handle
                 .state::<AppCore>()
-                .config_snapshot()
-                .command_palette_enabled
+                .config_snapshot_for_label(&label)
+                .map(|config| config.command_palette_enabled)
+                .unwrap_or(false)
         {
             return false;
         }
@@ -359,13 +367,14 @@ fn install_palette_key(window: &WebviewWindow, app: &AppHandle, dismiss_only: bo
         // the newly focused palette or reopen it after focus returns.
         if !press.repeat {
             let app = handle.clone();
+            let label = label.clone();
             // Leave the accelerator callback before moving focus or
             // calling the WebView2 controller.
             if let Err(error) = handle.run_on_main_thread(move || {
                 if dismiss_only {
                     close(&app);
                 } else {
-                    toggle(&app, WINDOW_LABEL);
+                    toggle(&app, &label);
                 }
             }) {
                 log::warn!("could not queue the command palette shortcut: {error}");
