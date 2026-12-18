@@ -829,6 +829,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         WindowEvent::Moved(_) => {
             schedule_settled_save(app);
+            // The strips track the window they overlay. Sync is a
+            // no-op while compact mode is off.
+            shell_chrome::sync(app);
         }
         WindowEvent::Resized(_) => {
             schedule_settled_save(app);
@@ -844,9 +847,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             }
             shell_chrome::sync(app);
         }
-        // The strips track the window they overlay. Sync is a no-op
-        // while compact mode is off.
-        WindowEvent::Moved(_) | WindowEvent::Focused(true) => {
+        WindowEvent::Focused(true) => {
             shell_chrome::sync(app);
         }
         _ => {}
