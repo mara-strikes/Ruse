@@ -61,7 +61,7 @@ pub struct Registry {
 
 impl Default for Registry {
     fn default() -> Self {
-        let now = current_timestamp();
+        let now = now();
         Self {
             version: 1,
             active_id: DEFAULT_ID.to_string(),
@@ -113,7 +113,7 @@ impl From<io::Error> for ProfileError {
 }
 
 /// Returns the current Unix timestamp in seconds.
-fn current_timestamp() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -151,7 +151,7 @@ pub fn load_or_migrate(root: &Path) -> Registry {
                     "profiles.json is not valid JSON ({}), renaming aside and seeding default",
                     error
                 );
-                let corrupt_name = format!("profiles.json.corrupt-{}", current_timestamp());
+                let corrupt_name = format!("profiles.json.corrupt-{}", now());
                 let corrupt_path = root.join(corrupt_name);
                 if let Err(e) = fs::rename(&registry_path, &corrupt_path) {
                     log::error!("failed to rename corrupt profiles.json: {e}");
@@ -220,7 +220,7 @@ pub fn create(
     }
 
     let id = allocate_id(registry, trimmed);
-    let now = current_timestamp();
+    let now = now();
     let accent = next_accent(registry);
 
     let paths = resolve_paths(root, &id);
