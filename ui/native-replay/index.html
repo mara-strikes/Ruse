@@ -14,6 +14,7 @@
   <button type="button" id="btn-stream">Stream reply</button>
   <button type="button" id="btn-500">500 turns</button>
   <button type="button" id="btn-reset">Reset</button>
+  <button type="button" id="btn-bubbles" aria-expanded="false" aria-controls="bubble-panel">Bubbles</button>
   <span class="menu-wrap">
     <button type="button" id="btn-menu" aria-haspopup="menu" aria-expanded="false">Menu</button>
     <span class="menu" id="menu" role="menu" hidden>
@@ -30,6 +31,65 @@
   live transport, no sign-in, and no network access. Enable it explicitly
   to view the replay prototype.</p>
   <p><a id="enable-link" href="?experimental=1">Enable the experimental replay</a></p>
+</section>
+
+<section id="bubble-panel" hidden aria-labelledby="bubble-title">
+  <h2 id="bubble-title">Chat bubbles</h2>
+  <p class="panel-note">Style each speaker separately. Changes preview
+  live and are saved for this profile on this device only.</p>
+  <div class="bubble-grid">
+    <div class="bubble-controls">
+      <label>Preset
+        <select id="bubble-preset">
+          <option value="minimal">True black minimal</option>
+          <option value="pill">Pill</option>
+          <option value="squared">Squared</option>
+          <option value="plain">No bubble, plain text</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      <label>Speaker
+        <select id="bubble-slot">
+          <option value="you">You</option>
+          <option value="assistant">This assistant</option>
+          <option value="other">Other assistants</option>
+          <option value="system">System rows</option>
+          <option value="tool">Tool and activity rows</option>
+        </select>
+      </label>
+      <label>Bubble colour <input type="color" id="bubble-bg"></label>
+      <label>Text colour <input type="color" id="bubble-fg"></label>
+      <label>Corner radius <input type="range" id="bubble-radius" min="0" max="28" step="1"></label>
+      <label>Width <input type="range" id="bubble-width" min="40" max="100" step="1"></label>
+      <label>Alignment
+        <select id="bubble-align">
+          <option value="left">Left</option>
+          <option value="center">Centre</option>
+          <option value="right">Right</option>
+        </select>
+      </label>
+      <label>Density
+        <select id="bubble-density">
+          <option value="compact">Compact</option>
+          <option value="cozy">Cozy</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="bubble-border"> Border</label>
+      <label class="check"><input type="checkbox" id="bubble-glow"> Glow</label>
+      <label class="check"><input type="checkbox" id="bubble-name"> Show name</label>
+      <label class="check"><input type="checkbox" id="bubble-avatar"> Show avatar</label>
+      <p id="bubble-warning" role="alert" hidden></p>
+      <div class="bubble-actions">
+        <button type="button" id="bubble-fix" hidden>Fix text contrast</button>
+        <button type="button" id="bubble-export">Export theme</button>
+        <label class="import-label">Import theme
+          <input type="file" id="bubble-import" accept="application/json,.json">
+        </label>
+        <button type="button" id="bubble-preview-width" aria-pressed="false">Narrow preview</button>
+      </div>
+    </div>
+    <div id="bubble-preview" aria-label="Bubble preview with a sample transcript"></div>
+  </div>
 </section>
 
 <main id="scroller" tabindex="0" role="region"
@@ -52,6 +112,7 @@
 
 <script src="flag.js"></script>
 <script src="windowing.js"></script>
+<script src="bubbles.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
