@@ -1424,7 +1424,7 @@ mod tests {
             ),
         );
         core.rearm_hidden_for(crate::state::WINDOW_LABEL);
-        let actions = core.dispatch(Event::Threshold);
+        let actions = core.dispatch_for(crate::state::WINDOW_LABEL, Event::Threshold);
         assert_eq!(actions, vec![Action::Destroy]);
         // The flag is already up the instant dispatch returns. A summon at this
         // point must queue instead of showing the closing window.

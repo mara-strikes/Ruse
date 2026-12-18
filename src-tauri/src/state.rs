@@ -378,16 +378,19 @@ impl AppCore {
     /// The hidden clock of one slot: outer `None` for an
     /// unregistered label, inner `None` for a window that is not
     /// hidden.
+    ///
+    /// Staged for issue #7: the threshold watch reads every live
+    /// slot's clock through `live_threshold_slots` (gate 3), so
+    /// the first production caller of the single-slot read is the
+    /// per-profile tray rows in gate 4. Until then this is
+    /// exercised by tests only.
+    #[allow(dead_code)]
     pub fn hidden_since_for(&self, label: &str) -> Option<Option<Instant>> {
         self.windows
             .lock()
             .expect("windows lock")
             .get_by_label(label)
             .map(|slot| slot.hidden_since)
-    }
-
-    pub fn hidden_since(&self) -> Option<Instant> {
-        self.hidden_since_for(&self.primary_label()).flatten()
     }
 
     pub fn set_summon_pending_for(&self, label: &str, pending: bool) -> bool {
@@ -787,11 +790,6 @@ impl AppCore {
         }
 
         actions
-    }
-
-    /// Runs one event through the primary slot's state machine.
-    pub fn dispatch(&self, event: Event) -> Vec<Action> {
-        self.dispatch_for(&self.primary_label(), event)
     }
 }
 
@@ -1289,7 +1287,7 @@ mod tests {
 
         // The primary slot saw none of it.
         assert_eq!(core.phase_now(), Phase::Visible);
-        assert_eq!(core.hidden_since(), None);
+        assert_eq!(core.hidden_since_for(WINDOW_LABEL), Some(None));
         assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         assert!(!core.take_summon_pending_for(WINDOW_LABEL));
         assert!(!core.take_rebuild_pending_for(WINDOW_LABEL));
@@ -1326,7 +1324,7 @@ mod tests {
             core.last_muse_url_for("profile-work").as_deref(),
             Some("https://muse.ai/v/work-chat")
         );
-        core.dispatch(Event::Summon);
+        core.dispatch_for(WINDOW_LABEL, Event::Summon);
         assert!(matches!(
             core.hidden_since_for("profile-work"),
             Some(Some(_))
@@ -1358,7 +1356,7 @@ mod tests {
             Some("no window is registered for that label")
         );
         assert_eq!(core.phase_now(), Phase::Visible);
-        assert_eq!(core.hidden_since(), None);
+        assert_eq!(core.hidden_since_for(WINDOW_LABEL), Some(None));
         assert_eq!(core.last_muse_url_for(WINDOW_LABEL), None);
         assert!(!core.destroy_in_flight_for(WINDOW_LABEL));
         let _ = std::fs::remove_dir_all(&root);
