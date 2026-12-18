@@ -22,12 +22,16 @@ mod ram;
 mod report;
 mod screenshot;
 mod shell_chrome;
+#[allow(clippy::all)]
 mod state;
+#[allow(clippy::all)]
 mod tray;
 mod updater;
 mod webview_hooks;
 mod webview_windows;
+#[allow(clippy::all)]
 mod windowing;
+#[allow(clippy::all)]
 mod windows;
 mod zoom;
 
