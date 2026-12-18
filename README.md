@@ -26,7 +26,7 @@ row is shipped, and the badges at the top describe the shell that exists today.
 | Piece | State |
 | --- | --- |
 | Shell v1 (WebView window, memory states, OLED black) | Merged and live on `main` |
-| Profiles and multi-account | In progress, not in a release yet |
+| Profiles | Merged on `main`: tray profile manager with restart-based switching. Live multi-account windows are not shipped |
 | Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail waits on profiles |
 | Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/` behind the `experimental_native_replay` flag (off by default), synthetic data, no live transport, not shipped. It waits on RAM measurements before any go decision |
 
@@ -121,6 +121,7 @@ Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard 
 - **Check for updates**: a manual check, which runs even when automatic checks are off. It always ends on a native dialog: a progress dialog if the answer takes over a second, the version you are on when there is nothing newer, the update offer, or a plain reason with **Retry** and **Close**.
 - **Download complete dialog**: on by default. A small native dialog names the finished file and offers **Open folder** and **Close**. It cannot be refused by Windows, so it is the report that always arrives, even when Ruse sits in the tray.
 - **Check for updates automatically**: on by default. The shell checks once shortly after startup and then at most once every 24 hours while Ruse is resident, including when the window is destroyed and only the tray is left. A failed check waits six hours before the next automatic attempt, so a broken endpoint cannot turn the ten minute tick into a retry loop.
+- **Profiles**: one entry per profile with a checkmark on the active one and its disk usage once measured. **New profile** asks for a name and seeds the new profile's settings from the current ones; it starts signed out. **Rename profile** changes the display name only. **Delete profile** permanently deletes a profile that is neither active nor the default, after a confirmation that names it. Switching profiles restarts Ruse.
 - **Zoom**: 80, 100, 110, 125, 150, 175, 200, 225 and 250 percent, with a checkmark on the one in use. Inside the window `Ctrl+=` steps up, `Ctrl+-` steps down and `Ctrl+0` returns to 100 percent. The choice is saved, so a window rebuilt after the destroy threshold, or after a restart, comes back at the same zoom.
 - **Save log for support**: zips the log files into the support folder, opens that folder and opens a prefilled GitHub issue so you can attach the zip.
 - **Open Downloads folder**.
@@ -186,6 +187,24 @@ WebViews with different browser arguments use different data directories, so the
 ```
 
 Flipping `gpu_acceleration` means signing in again in that profile. Each profile keeps its own window position, size and maximized state, saved shortly after a move or resize settles, so the geometry also survives a crash or a hard kill. The GPU on profile, `%LOCALAPPDATA%\com.samer.musewrapper\webview2`, is the main one.
+
+## Profiles
+
+Ruse can keep more than one profile, each with its own sign-in, settings, window state, and zoom. The tray **Profiles** submenu creates, renames, deletes, and switches profiles. Switching restarts Ruse so the new profile starts from a clean state; profiles do not run side by side in separate windows.
+
+The default profile is the one existing installs already have. It lives where it always has, directly in the data folder:
+
+```
+%LOCALAPPDATA%\com.samer.musewrapper\config.json
+%LOCALAPPDATA%\com.samer.musewrapper\webview2
+%LOCALAPPDATA%\com.samer.musewrapper\webview2-gpu-off
+```
+
+Upgrading moves and copies nothing, so the existing sign-in and settings carry over as they are. Other profiles live under `profiles\<id>\` in the same folder, each with its own `config.json` and both WebView2 directories, so the GPU switch stays per profile. The registry of profiles is `profiles.json` beside `config.json`. Downloads, logs, autostart registration, and update checks stay app-wide, although the `start_with_windows` and update-check settings themselves are stored in the active profile's config and follow it.
+
+Deleting a profile permanently deletes its sign-in, settings, and browsing data. The active profile and the default profile cannot be deleted. If `profiles.json` is ever corrupt, Ruse renames it aside to `profiles.json.corrupt-<timestamp>` and starts on the default profile, leaving the other profile folders untouched on disk.
+
+Downgrading to a build from before profiles is safe for the default profile: the old build reads the root `config.json` and WebView2 folders and ignores `profiles.json` and `profiles\`. If a different profile was active, the old build starts on the default profile's data instead.
 
 ## Logs
 
