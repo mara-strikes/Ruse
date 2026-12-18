@@ -63,3 +63,30 @@ RAM numbers still need the #20 Windows sitting (same machine, same
 synthetic conversation, median of three, WebView process count). No
 live transport exists here and none should be added to this folder
 without its own issue and an explicit owner call.
+
+## Experimental flag, performance, accessibility
+
+The renderer is off by default (#40). It runs only with an explicit
+opt-in: `?experimental=1` here, or `experimental_native_replay: true`
+in the shell config file, which is the decision point the shell
+consults (`Config::native_replay_enabled`). Without the opt-in the page
+shows a disabled notice and loads no fixture. A retirement signal
+overrides every opt-in; see #44. The shipped WebView surface is
+unchanged either way, and native mode has not shipped.
+
+Performance (#41): `?experimental=1&perf=1` loads the 500-turn fixture
+and scrolls it programmatically, reporting p95 frame time, maximum
+frame time, p95 render time, and DOM turn count in the status line.
+Windowing offsets are prefix sums with binary search, and the
+measured-height cache is capped at 1000 entries. Pure logic lives in
+`windowing.js` and `flag.js`, covered by `node --test
+ui/native-replay/*.test.js`.
+
+Accessibility and touch (#42): every control is at least 44px tall,
+including at narrow widths; the transcript is keyboard navigable
+(arrow keys move between turns, Home and End jump, Escape closes the
+menu and returns focus); focus is visible and never colour alone;
+`prefers-reduced-motion` disables transitions and makes streaming
+arrive in one step; forced-colours mode keeps focus and selection
+visible. Screen reader and 200 percent scaling passes still need a
+recorded Windows sitting, so #42 stays open for that evidence.

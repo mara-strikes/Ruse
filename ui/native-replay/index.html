@@ -24,7 +24,16 @@
   </span>
 </header>
 
-<main id="scroller" aria-label="Replay transcript">
+<section id="disabled" hidden aria-labelledby="disabled-title">
+  <h1 id="disabled-title">Native replay is experimental and off</h1>
+  <p>This surface renders synthetic local fixture data only. It has no
+  live transport, no sign-in, and no network access. Enable it explicitly
+  to view the replay prototype.</p>
+  <p><a id="enable-link" href="?experimental=1">Enable the experimental replay</a></p>
+</section>
+
+<main id="scroller" tabindex="0" role="region"
+  aria-label="Replay transcript. Arrow keys move between turns, Home and End jump to the first and last turn.">
   <div id="spacer-top"></div>
   <div id="turns"></div>
   <div id="spacer-bottom"></div>
@@ -41,6 +50,8 @@
   </form>
 </footer>
 
+<script src="flag.js"></script>
+<script src="windowing.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
