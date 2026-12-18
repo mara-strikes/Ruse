@@ -143,23 +143,26 @@ pub enum ShellRequest {
 /// rather than decoded, so an encoded segment can never smuggle a
 /// separator or a traversal past the parser.
 fn is_slug_id(text: &str) -> bool {
+    let slug_byte = |byte: u8| {
+        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
+    };
     !text.is_empty()
         && text.len() <= 48
         && !text.starts_with('-')
         && !text.ends_with('-')
         && !text.contains("--")
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && text.bytes().all(slug_byte)
 }
 
 /// A palette entry id: one known kind prefix and a slug after it.
 /// The kind set is closed, so a page cannot invent a new namespace
 /// for the dispatcher to misread later.
 fn is_palette_entry_id(text: &str) -> bool {
-    ["profile:", "action:", "setting:"]
-        .iter()
-        .any(|prefix| text.strip_prefix(prefix).is_some_and(is_slug_id))
+    let slug = text
+        .strip_prefix("profile:")
+        .or_else(|| text.strip_prefix("action:"))
+        .or_else(|| text.strip_prefix("setting:"));
+    slug.is_some_and(is_slug_id)
 }
 
 /// A reorder index in the only form the shell page generates: plain
@@ -256,9 +259,9 @@ pub fn validate_request(request: &ShellRequest, registry: &Registry) -> bool {
     let profile_exists = |id: &str| registry.profiles.iter().any(|profile| profile.id == id);
     match request {
         ShellRequest::Chrome(_) => true,
-        ShellRequest::PaletteActivate(entry_id) => entry_id
-            .strip_prefix("profile:")
-            .is_some_and(profile_exists),
+        ShellRequest::PaletteActivate(entry_id) => {
+            entry_id.strip_prefix("profile:").is_some_and(profile_exists)
+        }
         ShellRequest::RailSwitch(id) => profile_exists(id),
         ShellRequest::RailReorder { id, .. } => profile_exists(id),
     }
@@ -1173,10 +1176,7 @@ mod tests {
     #[test]
     fn only_fixed_action_names_parse() {
         let url: Url = "ruse-shell://action/pin-left".parse().expect("url");
-        assert_eq!(
-            parse_shell_url(&url),
-            Some(ShellRequest::Chrome(Action::PinLeft))
-        );
+        assert_eq!(parse_shell_url(&url), Some(ShellRequest::Chrome(Action::PinLeft)));
         for text in [
             "ruse-shell://action/../../config",
             "ruse-shell://action/run-anything",
@@ -1238,8 +1238,7 @@ mod tests {
 
     #[test]
     fn malformed_parameterized_forms_are_refused() {
-        let long_id = "a".repeat(49);
-        let mut cases: Vec<String> = [
+        let mut cases = vec![
             // Missing, empty and extra segments.
             "ruse-shell://action/palette-activate",
             "ruse-shell://action/palette-activate/",
@@ -1277,11 +1276,9 @@ mod tests {
             // No decoration on a parameterized form either.
             "ruse-shell://action/rail-switch/work?confirm=no",
             "ruse-shell://action/rail-switch/work#top",
-        ]
-        .iter()
-        .map(|text| text.to_string())
-        .collect();
-        cases.push(format!("ruse-shell://action/rail-switch/{long_id}"));
+        ];
+        let long_id_case = format!("ruse-shell://action/rail-switch/{}", "a".repeat(49));
+        cases.push(&long_id_case);
         for text in cases {
             let url: Url = text.parse().expect("url");
             assert_eq!(parse_shell_url(&url), None, "{text}");
