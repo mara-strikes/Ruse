@@ -58,6 +58,21 @@ exact gates that remain.
   a secondary window gets exactly the Tauri API access the
   primary window has: none. The un-suffixed names remain
   primary-slot wrappers for tray and palette callers.
+- Per-slot lifecycle (gate 3): the threshold watch iterates the
+  live slots and checks each one against its own profile's
+  `destroy_enabled` and `hidden_threshold_minutes`, its own hidden
+  clock, and its own downloads in flight
+  (`downloads_in_flight_for` for that label), dispatching the
+  threshold to that slot only. A visible window is never destroyed
+  by another slot's clock, and the download-hold log line is
+  written once per hidden period per window, with the flag in the
+  slot. Destroy, the suspend-on-first-load retry and crash rebuild
+  wait on the specific label: the rebuild thread waits for that
+  label to unregister, the retry is armed per label, the rebuild
+  target and the rebuild-without-focus choice live in the slot,
+  and a summon clears only its own window's focus flag. Destroy
+  now was already label-routed in gate 2a and gated by that
+  profile's own config.
 - Only the primary slot is created, for the active profile, and it
   keeps the historical `main` label. A secondary window will be
   labelled `profile-<id>`; non-slug ids are refused a label.
@@ -89,9 +104,6 @@ addresses one window:
   window: one active profile, restart-switch copy, one tooltip
   memory figure. Per-profile live state and the summon rule are
   gate 4.
-- The threshold watch, destroy-now, crash rebuild and suspend retry
-  operate on the primary slot. Each window needs its own hidden
-  clock check and rebuild path, keyed by label.
 - The single-instance handler summons the primary window. With
   several windows it needs a rule for which one comes forward, and
   the tray needs per-profile live state plus a total memory figure.
@@ -114,8 +126,8 @@ addresses one window:
    routing, and the `profile-*` capability pattern); see above.
    Tray and global-hotkey routing is part of gate 4, where the
    per-profile tray rows and summon rule are decided.
-3. Per-slot threshold watch, destroy, suspend retry and crash
-   rebuild.
+3. Per-slot lifecycle: threshold watch, destroy, suspend retry
+   and crash rebuild, keyed by label. Done; see above.
 4. Tray and single-instance rules: per-profile live state, total
    memory, which window a summon brings forward, and a new-window
    entry that consults the memory guard and explains a refusal.
