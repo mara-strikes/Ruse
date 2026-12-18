@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
-use crate::{ram, report, updater, windowing, zoom};
+use crate::{report, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
 /// The tooltip Ruse carries when it has nothing to say.
@@ -22,8 +22,6 @@ pub struct TrayHandles {
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
     pub download_dialog: Mutex<CheckMenuItem<Wry>>,
     pub always_on_top: Mutex<CheckMenuItem<Wry>>,
-    /// Disabled line showing the last measured memory, or no number at all.
-    pub memory: Mutex<MenuItem<Wry>>,
     /// One entry per zoom step, in menu order: the factor and its check item.
     pub zoom: Mutex<Vec<(f64, CheckMenuItem<Wry>)>>,
 }
@@ -101,9 +99,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         config.destroy_enabled,
         None::<&str>,
     )?;
-    // No number is shown before the first successful read, and a failed
-    // read clears it again, so the line never shows a stale figure.
-    let memory = MenuItem::with_id(app, "memory", "Memory: not measured yet", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Ruse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
@@ -138,7 +133,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &always_on_top,
             &send_log,
             &downloads,
-            &memory,
             &destroy_now,
             &second_separator,
             &quit,
@@ -153,25 +147,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             on_menu(app, event.id().as_ref());
         })
         .on_tray_icon_event(|tray, event| {
-            match event {
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                } => {
-                    windowing::toggle_from_tray(tray.app_handle());
-                }
-                TrayIconEvent::Click {
-                    button: MouseButton::Right,
-                    button_state: MouseButtonState::Up,
-                    ..
-                } => {
-                    // Opening the menu refreshes the memory line. The read
-                    // runs on a worker thread so the menu is not blocked,
-                    // and the fresh number lands when the read finishes.
-                    ram::refresh(tray.app_handle());
-                }
-                _ => {}
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                windowing::toggle_from_tray(tray.app_handle());
             }
         });
 
@@ -187,7 +169,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         update_checks: Mutex::new(update_checks),
         download_dialog: Mutex::new(download_dialog),
         always_on_top: Mutex::new(always_on_top),
-        memory: Mutex::new(memory),
         zoom: Mutex::new(zoom_items),
     });
     Ok(())
@@ -206,24 +187,6 @@ pub fn sync_zoom_checks(app: &AppHandle, factor: f64) {
         if let Err(error) = item.set_checked(zoom::is_current(factor, *step)) {
             log::warn!("could not move a zoom checkmark: {error}");
         }
-    }
-}
-
-/// Updates the tray memory line. `None` clears any previous number, so a
-/// failed read never leaves a stale figure in the menu.
-pub fn set_memory_line(app: &AppHandle, bytes: Option<u64>) {
-    let Some(handles) = app.try_state::<TrayHandles>() else {
-        return;
-    };
-    let Ok(item) = handles.memory.lock() else {
-        return;
-    };
-    let text = match bytes {
-        Some(bytes) => format!("Memory: {} private working set", ram::format_mib(bytes)),
-        None => "Memory: not measured yet".to_string(),
-    };
-    if let Err(error) = item.set_text(text) {
-        log::warn!("could not update the tray memory line: {error}");
     }
 }
 
