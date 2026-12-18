@@ -40,7 +40,7 @@ use tauri::{
 };
 
 use crate::config::Config;
-use crate::profiles::{ACCENT_PRESETS, Registry};
+use crate::profiles::{Registry, ACCENT_PRESETS};
 use crate::shell_chrome::{self, Action, Rect};
 use crate::state::{AppCore, Phase, WINDOW_LABEL};
 use crate::{hotkeys, profiles, tray};
@@ -152,21 +152,36 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
     entries.push(forward);
     entries.push(action("reload", "Reload", vec!["refresh", "page"]));
     entries.push(action("home", "Home", vec!["start", "muse"]));
-    entries.push(action("screenshot", "Screenshot to clipboard", vec!["capture", "copy", "image"]));
-    entries.push(action("downloads", "Downloads folder", vec!["files", "folder", "open"]));
+    entries.push(action(
+        "screenshot",
+        "Screenshot to clipboard",
+        vec!["capture", "copy", "image"],
+    ));
+    entries.push(action(
+        "downloads",
+        "Downloads folder",
+        vec!["files", "folder", "open"],
+    ));
     entries.push(action("zoom-in", "Zoom in", vec!["bigger", "text"]));
     entries.push(action("zoom-out", "Zoom out", vec!["smaller", "text"]));
     entries.push(action("zoom-reset", "Zoom reset", vec!["100", "default"]));
-    entries.push(action("add-profile", "Add profile", vec!["account", "new", "create"]));
+    entries.push(action(
+        "add-profile",
+        "Add profile",
+        vec!["account", "new", "create"],
+    ));
     // Pin rows mean nothing while compact mode is off, so they are
     // only offered while it is on.
     if config.experimental_compact_shell {
         let mut pin_left = action("pin-left", "Pin sidebar", vec!["compact", "left", "panel"]);
-        pin_left.checked = Some(
-            config.compact_left_mode == crate::config::CompactLeftMode::Expanded,
-        );
+        pin_left.checked =
+            Some(config.compact_left_mode == crate::config::CompactLeftMode::Expanded);
         entries.push(pin_left);
-        let mut pin_right = action("pin-right", "Pin inspector", vec!["compact", "right", "panel"]);
+        let mut pin_right = action(
+            "pin-right",
+            "Pin inspector",
+            vec!["compact", "right", "panel"],
+        );
         pin_right.checked = Some(config.compact_right_pinned);
         entries.push(pin_right);
     }
@@ -479,8 +494,7 @@ fn place(app: &AppHandle, main: &WebviewWindow) -> Option<WebviewWindow> {
     let position = main.inner_position().ok()?.to_logical::<f64>(scale);
     let size = main.inner_size().ok()?.to_logical::<f64>(scale);
     let rect = palette_rect(position.x, position.y, size.width, size.height);
-    if let Err(error) =
-        window.set_position(Position::Logical(LogicalPosition::new(rect.x, rect.y)))
+    if let Err(error) = window.set_position(Position::Logical(LogicalPosition::new(rect.x, rect.y)))
     {
         log::warn!("could not place the command palette: {error}");
     }
@@ -736,10 +750,16 @@ mod tests {
             find("profile:work").subtitle.as_deref(),
             Some("Switching restarts Ruse")
         );
-        assert_eq!(find("profile:work").shortcut.as_deref(), Some("Ctrl+Shift+2"));
+        assert_eq!(
+            find("profile:work").shortcut.as_deref(),
+            Some("Ctrl+Shift+2")
+        );
         // An invalid stored accent falls back to the position
         // preset; the raw registry text never reaches the page.
-        assert_eq!(find("profile:work").accent.as_deref(), Some(ACCENT_PRESETS[1]));
+        assert_eq!(
+            find("profile:work").accent.as_deref(),
+            Some(ACCENT_PRESETS[1])
+        );
         // Back with no history is a disabled row with a reason,
         // not a dead row. Forward with history is live.
         assert!(!find("action:back").enabled);
