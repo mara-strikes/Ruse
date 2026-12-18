@@ -344,6 +344,7 @@ pub fn start_watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn proc(pid: u32, parent_pid: u32, created: u64) -> ProcInfo {
         ProcInfo { pid, parent_pid, created }
     }
@@ -376,21 +377,21 @@ mod tests {
 
     #[test]
     fn cycle_does_not_loop() {
-    let mut v = tree_pids(1, &[proc(1, 2, 10), proc(2, 1, 10)]);
-    v.sort();
-    assert_eq!(v, vec![1, 2]);
-}
+        let mut v = tree_pids(1, &[proc(1, 2, 10), proc(2, 1, 10)]);
+        v.sort();
+        assert_eq!(v, vec![1, 2]);
+    }
 
-    #[test]
-    fn root_absent_returns_root_only() {
-    assert_eq!(tree_pids(7, &[]), vec![7]);
-}
+        #[test]
+        fn root_absent_returns_root_only() {
+        assert_eq!(tree_pids(7, &[]), vec![7]);
+    }
 
-    #[test]
-    fn count_private_pages_counts_only_unshared() {
-    assert_eq!(count_private_pages(&[0, 1 << 8, 0b101, (1 << 8) | 7]), 2);
-    assert_eq!(count_private_pages(&[]), 0);
-}
+        #[test]
+        fn count_private_pages_counts_only_unshared() {
+        assert_eq!(count_private_pages(&[0, 1 << 8, 0b101, (1 << 8) | 7]), 2);
+        assert_eq!(count_private_pages(&[]), 0);
+    }
 
     #[test]
     fn format_mib_rounds_to_nearest() {
