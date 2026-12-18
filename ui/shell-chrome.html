@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Colours: src-tauri/src/palette.rs, keep in step by hand.
+         This page is shell chrome only. It is never the hosted page,
+         it holds no Tauri API access, and every action is a
+         ruse-shell: navigation the Rust shell intercepts and cancels. -->
+    <title>Ruse shell chrome</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000000;
+        color: #e8edf2;
+        font-family: "Segoe UI", sans-serif;
+        font-size: 14px;
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: none;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: pan-y;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        padding: 6px 0;
+      }
+      body.left {
+        border-right: 1px solid #1c232c;
+      }
+      body.right {
+        border-left: 1px solid #1c232c;
+      }
+      .spacer {
+        flex: 1;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: #e8edf2;
+        font: inherit;
+        min-height: 44px;
+        min-width: 44px;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 12px;
+        cursor: pointer;
+        text-align: left;
+        border-radius: 8px;
+      }
+      button:hover:not(:disabled),
+      button:focus-visible {
+        background: #141a21;
+        outline: 2px solid #2b7fd4;
+        outline-offset: -2px;
+      }
+      button:disabled {
+        color: #6d7b89;
+        cursor: default;
+      }
+      button[aria-pressed="true"] {
+        background: #12202f;
+        box-shadow: inset 3px 0 0 #2b7fd4;
+      }
+      body.right button[aria-pressed="true"] {
+        box-shadow: inset -3px 0 0 #2b7fd4;
+      }
+      .icon {
+        flex: 0 0 20px;
+        width: 20px;
+        text-align: center;
+        font-size: 16px;
+        line-height: 1;
+      }
+      .label {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .value {
+        margin-left: auto;
+        color: #a9b6c4;
+        white-space: nowrap;
+      }
+      body.slim .label,
+      body.slim .value,
+      body.slim .panel-only {
+        display: none;
+      }
+      body.slim button {
+        justify-content: center;
+        padding: 0;
+      }
+      .heading {
+        padding: 10px 14px 4px;
+        color: #a9b6c4;
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .note {
+        padding: 4px 14px 10px;
+        color: #6d7b89;
+        line-height: 1.45;
+      }
+      .address {
+        margin: 4px 10px 8px;
+        padding: 10px 12px;
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        border: 1px solid #1c232c;
+        border-radius: 10px;
+        color: #a9b6c4;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: #12202f;
+        color: #7cc4ff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        flex: 0 0 28px;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #3fb96f;
+        flex: 0 0 8px;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 0 8px 6px;
+      }
+      .tabs button {
+        justify-content: center;
+        border: 1px solid #1c232c;
+      }
+      .segmented {
+        display: flex;
+        gap: 4px;
+        padding: 0 8px 6px;
+      }
+      .segmented button {
+        justify-content: center;
+        padding: 0 6px;
+        border: 1px solid #1c232c;
+        font-size: 13px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        button {
+          transition: background 120ms ease;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="chrome" aria-label="Ruse shell chrome"></main>
+    <script>
+      "use strict";
+      var state = window.__RUSE_CHROME__ || { side: "left", expanded: false };
+      var hoverTimer = null;
+      var leaveTimer = null;
+      var pressTimer = null;
+      var touchStartX = null;
+      var focusInside = false;
+
+      function act(action) {
+        window.location.href = "ruse-shell://action/" + action;
+      }
+
+      function button(action, icon, label, options) {
+        options = options || {};
+        var el = document.createElement("button");
+        el.type = "button";
+        el.dataset.action = action;
+        el.title = options.title || label;
+        el.setAttribute("aria-label", options.title || label);
+        if (options.pressed !== undefined) {
+          el.setAttribute("aria-pressed", String(Boolean(options.pressed)));
+        }
+        if (options.disabled) {
+          el.disabled = true;
+        }
+        var iconEl = document.createElement("span");
+        iconEl.className = "icon";
+        iconEl.setAttribute("aria-hidden", "true");
+        iconEl.textContent = icon;
+        el.appendChild(iconEl);
+        var labelEl = document.createElement("span");
+        labelEl.className = "label";
+        labelEl.textContent = label;
+        el.appendChild(labelEl);
+        if (options.value) {
+          var valueEl = document.createElement("span");
+          valueEl.className = "value";
+          valueEl.textContent = options.value;
+          el.appendChild(valueEl);
+        }
+        el.addEventListener("click", function () {
+          act(action);
+        });
+        return el;
+      }
+
+      function heading(text) {
+        var el = document.createElement("div");
+        el.className = "heading panel-only";
+        el.textContent = text;
+        return el;
+      }
+
+      function note(text) {
+        var el = document.createElement("div");
+        el.className = "note panel-only";
+        el.textContent = text;
+        return el;
+      }
+
+      function spacer() {
+        var el = document.createElement("div");
+        el.className = "spacer";
+        return el;
+      }
+
+      function renderLeft(root) {
+        root.appendChild(
+          button("back", "\u2190", "Back", { disabled: !state.canGoBack })
+        );
+        root.appendChild(
+          button("forward", "\u2192", "Forward", {
+            disabled: !state.canGoForward,
+          })
+        );
+        root.appendChild(button("reload", "\u21bb", "Reload"));
+        root.appendChild(button("home", "\u2302", "Home"));
+        if (state.expanded) {
+          var address = document.createElement("div");
+          address.className = "address panel-only";
+          address.title = "Current site";
+          var dot = document.createElement("span");
+          dot.className = "dot";
+          address.appendChild(dot);
+          var host = document.createElement("span");
+          host.className = "label";
+          host.textContent = state.host || "muse.ai";
+          address.appendChild(host);
+          root.appendChild(address);
+          root.appendChild(heading("Profile"));
+          var profile = button("profile-stub", "R", state.profileLabel || "Default profile", {
+            disabled: true,
+            title: "Profile switching is not available yet",
+          });
+          root.appendChild(profile);
+          root.appendChild(
+            note("Profile switching arrives with the profile manager.")
+          );
+          root.appendChild(heading("Sidebar"));
+          var modes = document.createElement("div");
+          modes.className = "segmented panel-only";
+          modes.setAttribute("role", "group");
+          modes.setAttribute("aria-label", "Sidebar mode");
+          [
+            ["mode-expanded", "Expanded", state.leftMode === "expanded"],
+            ["mode-slim", "Slim", state.leftMode === "slim"],
+            ["mode-hover", "Hover", state.leftMode === "hover"],
+          ].forEach(function (entry) {
+            var el = button(entry[0], "", entry[1], { pressed: entry[2] });
+            el.querySelector(".icon").remove();
+            modes.appendChild(el);
+          });
+          root.appendChild(modes);
+        }
+        root.appendChild(spacer());
+        root.appendChild(
+          button(
+            "toggle-left",
+            state.expanded ? "\u00ab" : "\u00bb",
+            state.expanded ? "Collapse sidebar" : "Expand sidebar",
+            { pressed: state.expanded }
+          )
+        );
+        root.appendChild(
+          button("pin-left", "\u25c8", "Pin sidebar", {
+            pressed: state.leftMode === "expanded",
+          })
+        );
+      }
+
+      function renderRight(root) {
+        var avatarButton = button(
+          "toggle-right",
+          "",
+          state.expanded ? "Collapse inspector" : "Expand inspector",
+          { pressed: state.expanded }
+        );
+        avatarButton.querySelector(".icon").remove();
+        var avatar = document.createElement("span");
+        avatar.className = "avatar";
+        avatar.textContent = "R";
+        avatarButton.insertBefore(avatar, avatarButton.firstChild);
+        if (state.expanded) {
+          var dot = document.createElement("span");
+          dot.className = "dot";
+          dot.title = "Shell running";
+          avatarButton.appendChild(dot);
+        }
+        root.appendChild(avatarButton);
+        if (!state.expanded) {
+          root.appendChild(spacer());
+          root.appendChild(
+            button("pin-right", "\u25c8", "Pin inspector", {
+              pressed: state.rightPinned,
+            })
+          );
+          return;
+        }
+        var tabs = document.createElement("div");
+        tabs.className = "tabs panel-only";
+        tabs.setAttribute("role", "tablist");
+        tabs.setAttribute("aria-label", "Inspector tabs");
+        [
+          ["tab-shell", "Shell", state.rightTab === "shell"],
+          ["tab-window", "Window", state.rightTab === "window"],
+        ].forEach(function (entry) {
+          var el = button(entry[0], "", entry[1], { pressed: entry[2] });
+          el.querySelector(".icon").remove();
+          el.setAttribute("role", "tab");
+          el.setAttribute("aria-selected", String(entry[2]));
+          tabs.appendChild(el);
+        });
+        root.appendChild(tabs);
+        if (state.rightTab === "window") {
+          root.appendChild(heading("Window"));
+          root.appendChild(
+            button("screenshot", "\u25a2", "Screenshot to clipboard")
+          );
+          root.appendChild(button("downloads", "\u2193", "Downloads folder"));
+          root.appendChild(heading("Memory"));
+          root.appendChild(
+            button("refresh-memory", "\u21bb", "Shell memory", {
+              value: state.memory || "Measure",
+            })
+          );
+        } else {
+          root.appendChild(heading("Page"));
+          root.appendChild(
+            button("zoom-out", "\u2212", "Zoom out", {
+              value: state.zoomPercent ? state.zoomPercent + "%" : "",
+            })
+          );
+          root.appendChild(button("zoom-in", "+", "Zoom in"));
+          root.appendChild(button("zoom-reset", "0", "Reset zoom"));
+          root.appendChild(heading("Compact shell"));
+          root.appendChild(
+            note(
+              "Experimental. Turning it off restores the standard shell exactly."
+            )
+          );
+          root.appendChild(
+            button("compact-off", "\u00d7", "Turn compact shell off")
+          );
+        }
+        root.appendChild(spacer());
+        root.appendChild(
+          button("pin-right", "\u25c8", "Pin inspector", {
+            pressed: state.rightPinned,
+            value: state.rightPinned ? "Pinned" : "",
+          })
+        );
+      }
+
+      function render() {
+        state = window.__RUSE_CHROME__ || state;
+        document.body.className =
+          state.side + (state.expanded ? " expanded" : " slim");
+        var root = document.getElementById("chrome");
+        root.textContent = "";
+        root.style.display = "contents";
+        if (state.side === "right") {
+          renderRight(root);
+        } else {
+          renderLeft(root);
+        }
+      }
+      window.__ruseChromeRender = render;
+
+      function autoExpand() {
+        if (state.side === "left") {
+          return state.leftMode === "hover" && !state.expanded;
+        }
+        return !state.rightPinned && !state.expanded;
+      }
+      function autoCollapse() {
+        if (state.side === "left") {
+          return state.leftMode === "hover" && state.expanded;
+        }
+        return !state.rightPinned && state.expanded;
+      }
+
+      document.addEventListener("mouseenter", function () {
+        window.clearTimeout(leaveTimer);
+        if (autoExpand()) {
+          hoverTimer = window.setTimeout(function () {
+            act(state.side === "left" ? "expand-left" : "expand-right");
+          }, 180);
+        }
+      });
+      document.addEventListener("mouseleave", function () {
+        window.clearTimeout(hoverTimer);
+        if (autoCollapse() && !focusInside) {
+          leaveTimer = window.setTimeout(function () {
+            act(state.side === "left" ? "collapse-left" : "collapse-right");
+          }, 350);
+        }
+      });
+      document.addEventListener("focusin", function () {
+        focusInside = true;
+        window.clearTimeout(leaveTimer);
+      });
+      document.addEventListener("focusout", function () {
+        focusInside = false;
+      });
+
+      document.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+        act(state.side === "left" ? "menu-left" : "menu-right");
+      });
+
+      document.addEventListener("pointerdown", function (event) {
+        if (event.pointerType === "mouse") {
+          return;
+        }
+        touchStartX = event.clientX;
+        pressTimer = window.setTimeout(function () {
+          act(state.side === "left" ? "menu-left" : "menu-right");
+        }, 550);
+      });
+      ["pointerup", "pointercancel"].forEach(function (name) {
+        document.addEventListener(name, function (event) {
+          window.clearTimeout(pressTimer);
+          if (touchStartX === null || event.clientX === undefined) {
+            return;
+          }
+          var dx = event.clientX - touchStartX;
+          touchStartX = null;
+          if (state.side === "left" && dx > 24 && autoExpand()) {
+            act("expand-left");
+          } else if (state.side === "left" && dx < -24 && autoCollapse()) {
+            act("collapse-left");
+          } else if (state.side === "right" && dx < -24 && autoExpand()) {
+            act("expand-right");
+          } else if (state.side === "right" && dx > 24 && autoCollapse()) {
+            act("collapse-right");
+          }
+        });
+      });
+      document.addEventListener("pointermove", function () {
+        window.clearTimeout(pressTimer);
+      });
+
+      document.addEventListener("keydown", function (event) {
+        var buttons = Array.prototype.slice.call(
+          document.querySelectorAll("button:not(:disabled)")
+        );
+        var index = buttons.indexOf(document.activeElement);
+        if (event.key === "Escape") {
+          event.preventDefault();
+          act(state.side === "left" ? "collapse-left" : "collapse-right");
+        } else if (
+          event.key === "ContextMenu" ||
+          (event.shiftKey && event.key === "F10")
+        ) {
+          event.preventDefault();
+          act(state.side === "left" ? "menu-left" : "menu-right");
+        } else if (event.key === "ArrowDown" && buttons.length) {
+          event.preventDefault();
+          buttons[(index + 1 + buttons.length) % buttons.length].focus();
+        } else if (event.key === "ArrowUp" && buttons.length) {
+          event.preventDefault();
+          buttons[(index - 1 + buttons.length) % buttons.length].focus();
+        }
+      });
+
+      render();
+    </script>
+  </body>
+</html>

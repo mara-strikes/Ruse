@@ -20,6 +20,7 @@ mod profiles;
 mod ram;
 mod report;
 mod screenshot;
+mod shell_chrome;
 mod state;
 mod tray;
 mod updater;
@@ -63,6 +64,12 @@ fn main() {
         })
         .on_window_event(|window, event| {
             windowing::on_window_event(window, event);
+        })
+        // Shell chrome context menu picks share the app menu handler.
+        // The chrome ids are prefixed, so tray rows pass through here
+        // untouched and are handled by the tray itself.
+        .on_menu_event(|app, event| {
+            shell_chrome::on_menu_event(app, event.id().as_ref());
         })
         .build(tauri::generate_context!())
         .expect("failed to build the Ruse application")

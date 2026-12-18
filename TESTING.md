@@ -375,6 +375,30 @@ file and restart: the page opens at about 210 percent with no menu item checked.
 Edit it to `9` and restart: it opens at 300 percent, the top of the accepted
 range.
 
+### 22. Experimental compact shell chrome
+
+With `experimental_compact_shell` absent or `false`, start Ruse: no strips
+appear and `Ctrl+Shift+B`, `Ctrl+Shift+I` and `Ctrl+Shift+C` reach the page.
+Set it to `true` in the config file and restart: a slim strip sits at each
+window edge, 44 pixels wide, overlaying the page. Hover the left strip: it
+expands after a short delay without the chat reflowing, and collapses when
+the pointer leaves. Back, forward, reload and home work, with back and
+forward greyed out when there is nowhere to go. Pin the sidebar, restart,
+and it is still expanded; switch it to slim and hover no longer expands it.
+Hover or tap the right strip: the inspector slides over the chat edge, its
+tab survives hide and show and a restart, and pinning keeps it open. Shrink
+the window to 200 by 120: both strips stay reachable and an expanded panel
+never covers the opposite strip. On touch, tap targets are finger sized,
+long-press opens the same menu as right-click, and an edge swipe opens and
+closes each panel. By keyboard, `Ctrl+Shift+B` and `Ctrl+Shift+I` toggle the
+panels, arrows move inside a strip, `Shift+F10` opens its menu and `Esc`
+collapses it and returns focus to the chat. Right-click a strip: the menu
+shows the pin states checked. Turn compact shell off from
+that menu, from the inspector, and with `Ctrl+Shift+C`: both strips close
+at once and the standard shell is back exactly, with no settings lost.
+Hide to the tray, minimize, destroy and summon with the mode on: the strips
+follow the main window and never outlive it.
+
 ## Results
 
 | # | Test | Pass or fail | Notes |
