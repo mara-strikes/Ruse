@@ -174,9 +174,14 @@ pub fn load_or_migrate(root: &Path) -> Registry {
 /// Saves the registry to `profiles.json` at `root` using atomic write
 /// (sibling `.tmp`, `sync_all`, rename) via `config::write_atomically`.
 pub fn save(root: &Path, registry: &Registry) -> io::Result<()> {
-    let registry_path = root.join("profiles.json");
+    save_to(&root.join("profiles.json"), registry)
+}
+
+/// Saves the registry to an explicit `profiles.json` path, for callers that
+/// already carry the resolved registry file location.
+pub fn save_to(registry_file: &Path, registry: &Registry) -> io::Result<()> {
     let text = serde_json::to_string_pretty(registry).map_err(io::Error::other)?;
-    config::write_atomically(&registry_path, &format!("{text}\n"))
+    config::write_atomically(registry_file, &format!("{text}\n"))
 }
 
 /// Returns the per-profile paths for `id`. For the default profile these are

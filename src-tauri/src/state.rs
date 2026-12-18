@@ -192,7 +192,7 @@ impl AppCore {
     ) -> (T, std::io::Result<()>) {
         let mut registry = self.registry.lock().expect("registry lock");
         let result = change(&mut registry);
-        let saved = crate::profiles::save(&self.paths.root, &registry);
+        let saved = crate::profiles::save_to(&self.paths.registry_file, &registry);
         (result, saved)
     }
 
