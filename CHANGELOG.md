@@ -4,6 +4,15 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Provider status strip:
+
+- The tray menu gains a disabled status line. With the config-only
+  `hud_status_endpoint` set, opening the menu reads provider
+  reachability and shows how many providers answered and how long ago
+  that was checked, labelled stale past the cache lifetime. It shows
+  reachability only, never a remaining quota figure. Unset, which is
+  the default, no request is made.
+
 Mini mode:
 
 - A tray **Mini mode** toggle collapses the window to the 200 by 120
