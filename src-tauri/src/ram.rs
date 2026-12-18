@@ -22,7 +22,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::ProcessStatus::{
-    GetProcessMemoryInfo, QueryWorkingSet, PROCESS_MEMORY_COUNTERS,
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, QueryWorkingSet,
 };
 use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows::Win32::System::Threading::{
