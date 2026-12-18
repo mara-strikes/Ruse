@@ -350,14 +350,15 @@ pub fn ask_text(title: &str, prompt: &str, initial: &str) -> Option<String> {
     use windows::Win32::Foundation::{HINSTANCE, LRESULT};
     use windows::Win32::Graphics::Gdi::{GetStockObject, DEFAULT_GUI_FONT};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
         GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, LoadCursorW,
-        PostQuitMessage, RegisterClassW, SetFocus, SetForegroundWindow, SetWindowLongPtrW,
-        ShowWindow, TranslateMessage, BS_DEFPUSHBUTTON, CREATESTRUCTW, ES_AUTOHSCROLL,
-        GWLP_USERDATA, IDC_ARROW, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_CLOSE, WM_COMMAND,
-        WM_CREATE, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
-        WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+        TranslateMessage, BS_DEFPUSHBUTTON, CREATESTRUCTW, ES_AUTOHSCROLL, GWLP_USERDATA,
+        IDC_ARROW, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CREATE,
+        WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOPMOST,
+        WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
 
     const CLASS_NAME: PCWSTR = w!("RuseAskText");
@@ -481,7 +482,7 @@ pub fn ask_text(title: &str, prompt: &str, initial: &str) -> Option<String> {
                 cw,
                 ch,
                 Some(window),
-                Some(windows::Win32::Foundation::HMENU(
+                Some(windows::Win32::UI::WindowsAndMessaging::HMENU(
                     id as *mut std::ffi::c_void,
                 )),
                 Some(instance),
@@ -520,7 +521,9 @@ pub fn ask_text(title: &str, prompt: &str, initial: &str) -> Option<String> {
     let edit = make_child(
         w!("EDIT"),
         initial,
-        WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        WS_BORDER
+            | WS_TABSTOP
+            | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         16,
         40,
         372,
@@ -530,7 +533,7 @@ pub fn ask_text(title: &str, prompt: &str, initial: &str) -> Option<String> {
     let _ = make_child(
         w!("BUTTON"),
         "OK",
-        WS_TABSTOP | BS_DEFPUSHBUTTON,
+        WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
         216,
         84,
         84,
