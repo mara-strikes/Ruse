@@ -13,6 +13,8 @@ mod notify;
 #[allow(dead_code)]
 mod palette;
 mod permissions;
+// Slice 1 of #10: profile registry module; wired into setup in slice 2.
+#[allow(dead_code)]
 mod profiles;
 mod report;
 mod screenshot;

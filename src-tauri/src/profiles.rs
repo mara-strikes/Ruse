@@ -488,8 +488,10 @@ mod tests {
     #[test]
     fn registry_round_trip_through_save_and_load_or_migrate() {
         let root = temp_root("round-trip");
-        let mut registry = Registry::default();
-        registry.active_id = "default".to_string();
+        let mut registry = Registry {
+            active_id: "default".to_string(),
+            ..Default::default()
+        };
         registry.profiles.push(Profile {
             id: "default".to_string(),
             name: "Default".to_string(),
