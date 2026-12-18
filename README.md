@@ -115,6 +115,7 @@ Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard 
 - **Screenshot to clipboard**: same as the hotkey.
 - **Enable destroy**: when on, a window hidden past the threshold is destroyed, and **Destroy now** is clickable. Off by default, which keeps the chat, the draft and any attachment alive in the suspended page while Ruse sits in the tray. Existing installs that had **Keep ready** on are migrated to off.
 - **Mini mode**: collapse the window to a 200 by 120 status strip, and expand it back to exactly the position, size and maximized state it had. Mini geometry is never saved over the normal geometry, and mini mode does not hide, suspend or destroy anything. Expand from the same menu item, or by double clicking the strip title bar.
+- **Status**: a disabled line showing how many configured providers are reachable and how long ago that was checked, labelled stale past the source cache lifetime. Reachable means the probe endpoint answered; it is not a remaining quota figure, and no such figure is shown. The line reads `Status: not configured` until `hud_status_endpoint` is set in the config file, and it refreshes only when the tray menu opens.
 - **Memory**: a disabled line showing the private working set of the shell plus its WebView2 descendants in MiB, refreshed when the menu opens and once a minute. The optional `ram_warning_threshold_mib` config threshold is off by default; when set, crossing it warns once and offers Destroy now only through the Enable destroy gate.
 - **Start with Windows**: when on, Ruse starts in the tray at sign-in without creating a WebView until you summon it. Off by default.
 - **Check for updates**: a manual check, which runs even when automatic checks are off. It always ends on a native dialog: a progress dialog if the answer takes over a second, the version you are on when there is nothing newer, the update offer, or a plain reason with **Retry** and **Close**.
@@ -154,6 +155,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `window.y` | number or null | `null` | Restored top position. Ignored if it would be off screen. |
 | `window.maximized` | boolean | `false` | Restore maximized. |
 | `window_by_profile` | object | `{}` | Window geometry per profile (`gpu-on`, `gpu-off`), same shape as `window`. Written by Ruse; `window` mirrors the active profile so older builds still restore it. |
+| `hud_status_endpoint` | string or null | `null` | Optional plain HTTP provider status endpoint for the tray status line, for example a private network status service. Unset means no request is made. |
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `false` | Hardware acceleration. Off uses a separate profile, see below. |
 | `oled_black` | boolean | `false` | Fork only: rewrite dark page backgrounds to true black (#000) for OLED screens. Config file only, no tray toggle yet. |
@@ -163,6 +165,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `first_hide_notice_shown` | boolean | `false` | Set by Ruse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
 | `experimental_native_replay` | boolean | `false` | Experimental native replay renderer. Off by default, config file only. Synthetic local data only; no live transport, no sign-in, and the shipped shell surface is unchanged either way. |
+| `native_mode_retired` | boolean | `false` | Native mode retirement switch. Setting it to `true` disables native mode everywhere and returns every profile to the WebView surface, whatever `experimental_native_replay` says. |
 | `zoom_factor` | number | `1.0` | Page zoom as a factor: `1.5` is 150 percent. The tray **Zoom** menu and the Ctrl keys write this. Clamped to 0.5 to 3.0. |
 | `experimental_compact_shell` | boolean | `false` | Experimental compact shell chrome: slim shell owned strips at both window edges with navigation, a collapsible sidebar and an auto hiding inspector, overlaying the page without resizing it. Off by default and set in the config file; while it is off the standard shell is unchanged. Turning it off from the chrome restores the standard shell exactly. |
 | `compact_left_mode` | string | `"hover"` | Left strip behaviour in compact mode: `"expanded"`, `"slim"` or `"hover"` (slim until hovered, tapped or reached by keyboard). |
