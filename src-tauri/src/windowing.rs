@@ -453,7 +453,10 @@ pub fn toggle(app: &AppHandle) {
 static MINI_RESTORE: Mutex<Option<WindowState>> = Mutex::new(None);
 
 pub fn mini_active() -> bool {
-    MINI_RESTORE.lock().map(|state| state.is_some()).unwrap_or(false)
+    MINI_RESTORE
+        .lock()
+        .map(|state| state.is_some())
+        .unwrap_or(false)
 }
 
 /// The geometry expand returns to. Pure, so the save and restore split is
@@ -496,9 +499,7 @@ fn collapse_mini(app: &AppHandle) {
         }
     }
     if let (Some(x), Some(y)) = (restore.x, restore.y) {
-        if let Err(error) =
-            window.set_position(tauri::LogicalPosition::new(x as f64, y as f64))
-        {
+        if let Err(error) = window.set_position(tauri::LogicalPosition::new(x as f64, y as f64)) {
             log::warn!("could not place the mini strip: {error}");
         }
     }
@@ -515,10 +516,7 @@ fn collapse_mini(app: &AppHandle) {
 }
 
 fn expand_mini(app: &AppHandle) {
-    let restore = MINI_RESTORE
-        .lock()
-        .ok()
-        .and_then(|mut state| state.take());
+    let restore = MINI_RESTORE.lock().ok().and_then(|mut state| state.take());
     let Some(restore) = restore else {
         return;
     };
