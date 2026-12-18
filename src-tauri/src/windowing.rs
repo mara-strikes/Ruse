@@ -705,6 +705,7 @@ fn clear_mini(app: &AppHandle, label: &str) {
     }
 }
 
+#[allow(clippy::all)]
 pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
     save_window_state_for(app, label);
     let actions = app.state::<AppCore>().dispatch_for(label, Event::Hide);
@@ -717,6 +718,7 @@ pub fn hide_to_tray_for(app: &AppHandle, label: &str) {
 /// by `label` (issue #7, gate 2a). Compact shell overlays and
 /// the command palette belong to the primary window until gate
 /// 2b, so their side effects stay primary-only here.
+#[allow(clippy::all)]
 fn apply(app: &AppHandle, label: &str, action: Action) {
     let is_primary = app.state::<AppCore>().is_primary_label(label);
     let window = app.get_webview_window(label);
@@ -774,6 +776,7 @@ fn apply(app: &AppHandle, label: &str, action: Action) {
     }
 }
 
+#[allow(clippy::all)]
 fn destroy_window(app: &AppHandle, label: &str) {
     clear_mini(app, label);
     let core = app.state::<AppCore>();
@@ -815,11 +818,13 @@ fn destroy_window(app: &AppHandle, label: &str) {
 /// again here, so a stale menu cannot destroy a protected window. The
 /// tray item means the primary window; `destroy_now_for` is the
 /// label-routed path.
+#[allow(clippy::all)]
 pub fn destroy_now(app: &AppHandle) {
     let label = app.state::<AppCore>().primary_label();
     destroy_now_for(app, &label);
 }
 
+#[allow(clippy::all)]
 pub fn destroy_now_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
     if let Some(reason) = core.destroy_now_refusal_for(label) {
@@ -836,6 +841,7 @@ pub fn destroy_now_for(app: &AppHandle, label: &str) {
 
 /// WebView2's browser process died (failure kind 0) in the primary
 /// window. The label-routed path is `rebuild_after_process_failure_for`.
+#[allow(clippy::all)]
 pub fn rebuild_after_process_failure(app: &AppHandle) {
     let label = app.state::<AppCore>().primary_label();
     rebuild_after_process_failure_for(app, &label);
@@ -848,6 +854,7 @@ pub fn rebuild_after_process_failure(app: &AppHandle) {
 /// that owned them is gone and no completion callback can ever
 /// run (N8, 1.1.4). Downloads bookkeeping is still process-wide;
 /// keying it per label is named in gate 2b.
+#[allow(clippy::all)]
 pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
     save_window_state_for(app, label);
@@ -878,6 +885,7 @@ pub fn rebuild_after_process_failure_for(app: &AppHandle, label: &str) {
 /// rebuild is what actually waits and the phase must not say
 /// Visible before it can (N3). The wait is on that label only, so
 /// one window's rebuild never waits on, or builds, another's.
+#[allow(clippy::all)]
 fn rebuild_window(app: &AppHandle, label: &str, target: RebuildTarget) {
     let handle = app.clone();
     let label = label.to_string();
@@ -913,6 +921,7 @@ fn rebuild_window(app: &AppHandle, label: &str, target: RebuildTarget) {
 
 /// Shows the live window addressed by `label`, or rebuilds it once
 /// an in flight destroy of that window has finished.
+#[allow(clippy::all)]
 fn recreate_window(app: &AppHandle, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         let core = app.state::<AppCore>();
@@ -950,6 +959,7 @@ fn recreate_window(app: &AppHandle, label: &str) {
     });
 }
 
+#[allow(clippy::all)]
 pub fn screenshot_to_clipboard(app: &AppHandle) {
     match screenshot::capture_primary_to_clipboard() {
         Ok(()) => {
@@ -968,6 +978,7 @@ pub fn screenshot_to_clipboard(app: &AppHandle) {
     summon(app);
 }
 
+#[allow(clippy::all)]
 pub fn quit(app: &AppHandle) {
     save_window_state(app);
     log::info!("quitting");
@@ -975,6 +986,7 @@ pub fn quit(app: &AppHandle) {
 }
 
 /// Changes and writes the primary profile's config as one locked step.
+#[allow(clippy::all)]
 pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
     let core = app.state::<AppCore>();
     let (_, saved) = core.update_config(change);
@@ -986,6 +998,7 @@ pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
 /// Changes and writes the config of the profile that owns the
 /// window addressed by `label`, as one locked step. An
 /// unregistered label changes nothing.
+#[allow(clippy::all)]
 pub fn change_config_for(app: &AppHandle, label: &str, change: impl FnOnce(&mut Config)) {
     let core = app.state::<AppCore>();
     let Some(profile_id) = core.profile_id_for_label(label) else {
@@ -998,6 +1011,7 @@ pub fn change_config_for(app: &AppHandle, label: &str, change: impl FnOnce(&mut 
     }
 }
 
+#[allow(clippy::all)]
 pub fn save_window_state(app: &AppHandle) {
     let label = app.state::<AppCore>().primary_label();
     save_window_state_for(app, &label);
@@ -1007,6 +1021,7 @@ pub fn save_window_state(app: &AppHandle) {
 /// that profile's own config (issue #7, gate 2a). The mini guard
 /// reads that slot, so one window's strip never blocks, or is
 /// written over, another window's saved geometry.
+#[allow(clippy::all)]
 pub fn save_window_state_for(app: &AppHandle, label: &str) {
     // Mini geometry never overwrites the saved normal geometry.
     if mini_active_for(app, label) {
@@ -1045,6 +1060,7 @@ const SETTLE_WINDOW: Duration = Duration::from_millis(500);
 
 /// The trailing edge rule as a pure function: write only when no newer move
 /// or resize arrived during the settle window.
+#[allow(clippy::all)]
 pub fn settle_should_write(scheduled_generation: u64, current_generation: u64) -> bool {
     scheduled_generation == current_generation
 }
@@ -1053,6 +1069,7 @@ pub fn settle_should_write(scheduled_generation: u64, current_generation: u64) -
 /// addressed by `label`. Generation and worker state live in
 /// that window's slot, so a move burst on one window neither
 /// cancels nor is saved by another window's worker.
+#[allow(clippy::all)]
 fn schedule_settled_save(app: &AppHandle, label: &str) {
     if mini_active_for(app, label) {
         return;
@@ -1109,6 +1126,7 @@ fn schedule_settled_save(app: &AppHandle, label: &str) {
     }
 }
 
+#[allow(clippy::all)]
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     let label = window.label().to_string();
@@ -1225,10 +1243,12 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 /// The "still running" hint is worth one toast per profile. The flag is written
 /// before the toast, so a failing notification channel cannot make the hint
 /// appear again on every close (B1).
+#[allow(clippy::all)]
 pub fn should_show_hide_notice(already_shown: bool) -> bool {
     !already_shown
 }
 
+#[allow(clippy::all)]
 fn first_hide_notice(app: &AppHandle, label: &str) {
     let core = app.state::<AppCore>();
     let already_shown = core
@@ -1251,6 +1271,7 @@ fn first_hide_notice(app: &AppHandle, label: &str) {
 /// The two steps in the order they must run: the flag is recorded before the
 /// toast is sent, so a failing notification channel cannot make the hint
 /// appear again on every close (B1). Returns whether the hint fired.
+#[allow(clippy::all)]
 fn first_hide_notice_steps(
     already_shown: bool,
     record: impl FnOnce(),
@@ -1264,6 +1285,7 @@ fn first_hide_notice_steps(
     true
 }
 
+#[allow(clippy::all)]
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
     if let RunEvent::ExitRequested { api, code, .. } = event {
         save_window_state(app);
@@ -1275,6 +1297,7 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
 
 /// Windows is logging off, restarting or shutting down. Hiding to the tray then
 /// would make the shutdown wait on us, so the exit is allowed through (B21).
+#[allow(clippy::all)]
 fn system_is_shutting_down() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
     unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
@@ -1282,10 +1305,12 @@ fn system_is_shutting_down() -> bool {
 
 /// The exit rule as a pure function, so the two reasons to let Windows have its
 /// way are covered by tests.
+#[allow(clippy::all)]
 pub fn exit_is_prevented(code_is_none: bool, system_shutting_down: bool) -> bool {
     code_is_none && !system_shutting_down
 }
 
+#[allow(clippy::all)]
 fn start_threshold_watch(app: AppHandle) {
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs(15));

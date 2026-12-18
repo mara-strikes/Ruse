@@ -27,7 +27,6 @@ mod tray;
 mod updater;
 mod webview_hooks;
 mod webview_windows;
-#[allow(clippy::all)]
 mod windowing;
 mod windows;
 mod zoom;
