@@ -61,6 +61,22 @@ pub struct Config {
     /// measured baseline has landed yet, so no default is invented. Set in
     /// the config file only.
     pub ram_warning_threshold_mib: u32,
+    /// Experimental compact shell chrome (issues 34, 25, 33, 36): shell
+    /// owned overlay strips at the left and right edges of the window.
+    /// Off by default. While it is off no chrome window is created and
+    /// the stock shell is unchanged. Set in the config file; turning it
+    /// off again from the chrome itself restores the stock shell.
+    pub experimental_compact_shell: bool,
+    /// How the left strip behaves while compact shell mode is on:
+    /// always expanded, always slim, or slim until hovered, tapped or
+    /// reached by keyboard. Persisted across restarts.
+    pub compact_left_mode: CompactLeftMode,
+    /// Whether the right inspector stays open instead of auto hiding
+    /// to its edge strip. Persisted across restarts.
+    pub compact_right_pinned: bool,
+    /// The inspector tab last shown. Hiding the panel is visual only,
+    /// so the tab survives hide and show and a restart.
+    pub compact_right_tab: CompactRightTab,
     /// Automatic update checks. On by default; the tray can turn them off.
     pub update_check_enabled: bool,
     /// UTC timestamp of the last successful check, set by the shell.
@@ -72,6 +88,36 @@ pub struct Config {
     pub dismissed_version: Option<String>,
     /// UTC timestamp of that Later answer.
     pub dismissed_at: Option<String>,
+}
+
+/// Left strip behaviour in compact shell mode (issue 25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompactLeftMode {
+    Expanded,
+    Slim,
+    Hover,
+}
+
+impl Default for CompactLeftMode {
+    fn default() -> Self {
+        Self::Hover
+    }
+}
+
+/// Inspector tabs in compact shell mode (issue 33). Both tabs show
+/// shell owned state only; page owned panels stay in the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompactRightTab {
+    Shell,
+    Window,
+}
+
+impl Default for CompactRightTab {
+    fn default() -> Self {
+        Self::Shell
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,6 +158,10 @@ impl Default for Config {
             zoom_factor: DEFAULT_ZOOM_FACTOR,
             always_on_top: false,
             ram_warning_threshold_mib: 0,
+            experimental_compact_shell: false,
+            compact_left_mode: CompactLeftMode::Hover,
+            compact_right_pinned: false,
+            compact_right_tab: CompactRightTab::Shell,
             update_check_enabled: true,
             last_update_check: None,
             last_update_failure: None,
@@ -535,6 +585,26 @@ mod tests {
         };
         save(&path, &config).expect("save config");
         assert_eq!(load(&path), config);
+    }
+
+    #[test]
+    fn compact_shell_is_off_by_default_and_round_trips() {
+        let path = temp_config_path("compact-shell");
+        assert!(!Config::default().experimental_compact_shell);
+        let config = Config {
+            experimental_compact_shell: true,
+            compact_left_mode: CompactLeftMode::Slim,
+            compact_right_pinned: true,
+            compact_right_tab: CompactRightTab::Window,
+            ..Config::default()
+        };
+        save(&path, &config).expect("save config");
+        let loaded = load(&path);
+        assert!(loaded.experimental_compact_shell);
+        assert_eq!(loaded.compact_left_mode, CompactLeftMode::Slim);
+        assert!(loaded.compact_right_pinned);
+        assert_eq!(loaded.compact_right_tab, CompactRightTab::Window);
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }
 
     #[test]
