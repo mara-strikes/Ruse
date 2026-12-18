@@ -32,33 +32,4 @@ use windows::Win32::System::Threading::{
     PROCESS_VM_READ,
 };
 
-struct OwnedHandle(HANDLE);
-
-impl OwnedHandle {
-    fn new(handle: HANDLE) -> Self {
-        Self(handle)
-    }
-}
-
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
-fn creation_ticks(handle: HANDLE) -> u64 {
-    let mut creation = FILETIME::default();
-    let mut exit = FILETIME::default();
-    let mut kernel = FILETIME::default();
-    let mut user = FILETIME::default();
-    let read = unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
-    read.map_or(0, |_| {
-        (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime)
-    })
-}
-
-fn page_size() -> u64 {
-    let mut info = SYSTEM_INFO::default();
-    unsafe { GetSystemInfo(&mut info) };
-    let size = info.dwPageSize as u64;
-    if size == 0 { 4096 } else { size }
+pub fn placeholder() {}
