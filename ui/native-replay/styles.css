@@ -170,3 +170,59 @@ p code {
   #btn-send { padding: 0 11px; }
   body { font-size: 14px; }
 }
+
+/* Per-speaker bubbles (#48). Values arrive as CSS variables per turn. */
+.turn {
+  background: var(--bubble-bg, #000);
+  color: var(--bubble-fg, var(--text));
+  border-radius: var(--bubble-radius, 6px);
+  max-width: var(--bubble-width, 100%);
+  border: 1px solid transparent;
+}
+.turn.bubble-border { border-color: var(--line); }
+.turn.bubble-glow { box-shadow: 0 0 18px var(--bubble-bg, #000); }
+.turn.bubble-compact { padding-top: 8px; padding-bottom: 9px; }
+.turn.align-right { margin-left: auto; }
+.turn.align-center { margin-left: auto; margin-right: auto; }
+.turn .avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--raised-2); color: var(--text);
+  font-size: 12px; font-weight: 700; margin-bottom: 5px;
+}
+.turn .who[hidden], .turn .avatar[hidden] { display: none; }
+
+#bubble-panel {
+  background: var(--raised); border-bottom: 1px solid var(--line);
+  padding: 12px 14px 16px; max-height: 62vh; overflow-y: auto;
+}
+#bubble-panel h2 { font-size: 15px; margin: 0 0 4px; }
+.panel-note { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+.bubble-grid { display: grid; grid-template-columns: minmax(240px, 340px) 1fr; gap: 18px; }
+.bubble-controls { display: flex; flex-direction: column; gap: 8px; }
+.bubble-controls label {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 44px; font-size: 13px;
+}
+.bubble-controls select, .bubble-controls input[type="color"] {
+  min-height: 44px; min-width: 44px; background: var(--raised-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px;
+}
+.bubble-controls input[type="range"] { min-height: 44px; flex: 1; }
+.bubble-controls .check { justify-content: flex-start; }
+.bubble-controls .check input { width: 22px; height: 22px; }
+#bubble-warning { color: #ffb4a2; font-size: 13px; margin: 4px 0; }
+.bubble-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.import-label {
+  display: inline-flex; align-items: center; min-height: 44px; cursor: pointer;
+  background: var(--raised-2); border: 1px solid var(--line); border-radius: 6px;
+  padding: 5px 11px; font-size: 13px;
+}
+.import-label input { max-width: 150px; }
+#bubble-preview {
+  background: #000; border: 1px solid var(--line); border-radius: 8px;
+  padding: 14px; max-width: 680px; width: 100%; margin: 0 auto;
+}
+#bubble-preview.narrow { max-width: 320px; }
+#bubble-preview .turn { margin-bottom: 10px; }
+@media (max-width: 700px) { .bubble-grid { grid-template-columns: 1fr; } }
