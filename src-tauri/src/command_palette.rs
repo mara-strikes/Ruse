@@ -264,12 +264,10 @@ pub fn is_palette_key(virtual_key: u32, ctrl: bool, shift: bool, alt: bool) -> b
 /// and the arrows still working.
 pub fn palette_rect(inner_x: f64, inner_y: f64, inner_width: f64, inner_height: f64) -> Rect {
     let width = (inner_width - 32.0)
-        .min(640.0)
-        .max(44.0)
+        .clamp(44.0, 640.0)
         .min(inner_width.max(1.0));
     let height = (inner_height - 32.0)
-        .min(480.0)
-        .max(88.0)
+        .clamp(88.0, 480.0)
         .min(inner_height.max(1.0));
     let x = inner_x + ((inner_width - width) / 2.0).max(0.0);
     let top = (inner_height * 0.12).max(24.0);
