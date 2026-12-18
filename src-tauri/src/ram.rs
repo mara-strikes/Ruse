@@ -1,5 +1,5 @@
 use windows::Win32::System::ProcessStatus::{
-    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, QueryWorkingSet,
+    GetProcessMemoryInfo, QueryWorkingSet, PROCESS_MEMORY_COUNTERS,
 };
 use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows::Win32::System::Threading::{
