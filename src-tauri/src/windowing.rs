@@ -190,6 +190,19 @@ pub fn apply_always_on_top(app: &AppHandle, wanted: bool) {
     }
 }
 
+/// Repaints the live window frame from the current config and active
+/// profile accent, after an accent change that needs no restart.
+pub fn repaint_window_frame(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        return;
+    };
+    let core = app.state::<AppCore>();
+    let registry = core.registry_snapshot();
+    let accent = profiles::active_profile(&registry)
+        .and_then(|profile| profiles::parse_accent(&profile.accent));
+    crate::webview_windows::paint_window_frame(&window, core.config_snapshot().oled_black, accent);
+}
+
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     create_window_in(app, RebuildTarget::Visible)
 }
@@ -245,8 +258,16 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     let url = WebviewUrl::External(start);
 
     let saved_window = config.active_window();
+    let registry = core.registry_snapshot();
+    let active_profile = profiles::active_profile(&registry);
+    // The title names the account, so the taskbar and Alt+Tab say
+    // which profile a window belongs to, not only the border colour.
+    let title = match active_profile {
+        Some(profile) => format!("Ruse - {}", profile.name),
+        None => "Ruse".to_string(),
+    };
     let mut builder = WebviewWindowBuilder::new(app, &label, url)
-        .title("Ruse")
+        .title(&title)
         .inner_size(saved_window.width as f64, saved_window.height as f64)
         .min_inner_size(
             config::MIN_WINDOW_WIDTH as f64,
@@ -315,9 +336,11 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     clear_mini(app);
     let window = builder.build()?;
     log::info!("window built in {} ms", created_at.elapsed().as_millis());
-    if config.oled_black {
-        crate::webview_windows::paint_caption_black(&window);
-    }
+    crate::webview_windows::paint_window_frame(
+        &window,
+        config.oled_black,
+        active_profile.and_then(|profile| profiles::parse_accent(&profile.accent)),
+    );
     permissions::install(&window);
     webview_hooks::install(&window, app, &downloads_dir, config.oled_black);
     // Before the first paint: a window rebuilt after a destroy comes back at the
