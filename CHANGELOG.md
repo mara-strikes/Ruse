@@ -14,6 +14,11 @@ Profiles:
   **Delete profile** permanently deletes a profile that is neither active
   nor the default, after a confirmation that names it and defaults to
   Cancel.
+- Each profile has an accent colour, chosen from presets or a custom
+  hex under **Profiles**, then **Accent colour (active profile)**. It
+  paints the window border and a square on the tray icon, and the
+  window title names the active profile. Shell surfaces only; the
+  page is never recoloured.
 - Switching profiles restarts Ruse. Profiles do not run side by side in
   separate windows. The active profile is named in words in the tray
   menu and, with the experimental compact shell on, in its context
