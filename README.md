@@ -28,7 +28,7 @@ row is shipped, and the badges at the top describe the shell that exists today.
 | Shell v1 (WebView window, memory states, OLED black) | Merged and live on `main` |
 | Profiles and multi-account | In progress, not in a release yet |
 | Compact shell mode (account rail, collapsible sides, inspector) | Experimental opt-in, designed and in progress, not shipped |
-| Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/`, synthetic data, no live transport, not shipped. It waits on RAM measurements before any go decision |
+| Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/` behind the `experimental_native_replay` flag (off by default), synthetic data, no live transport, not shipped. It waits on RAM measurements before any go decision |
 
 ## How it differs from upstream Rusty Muse
 
@@ -161,6 +161,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Ruse after the first X-to-tray notification. |
 | `download_complete_dialog` | boolean | `true` | Native dialog naming a finished download, with Open folder and Close. The tray toggle writes this. |
+| `experimental_native_replay` | boolean | `false` | Experimental native replay renderer. Off by default, config file only. Synthetic local data only; no live transport, no sign-in, and the shipped shell surface is unchanged either way. |
 | `zoom_factor` | number | `1.0` | Page zoom as a factor: `1.5` is 150 percent. The tray **Zoom** menu and the Ctrl keys write this. Clamped to 0.5 to 3.0. |
 | `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
 | `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Ruse. |

@@ -64,6 +64,14 @@ pub struct Config {
     /// Keep the window above other windows. Off by default; the tray
     /// check item turns it on and the choice persists across restarts.
     pub always_on_top: bool,
+    /// Experimental native replay renderer (#40). Off by default and
+    /// config file only. When on, the synthetic local replay surface in
+    /// `ui/native-replay/` may run; it has no live transport, no sign-in
+    /// and no network access. The shipped shell surface is unchanged
+    /// either way, and native mode has not shipped.
+    #[serde(default)]
+    #[allow(dead_code)] // read through native_replay_enabled until shell wiring lands
+    pub experimental_native_replay: bool,
     /// Memory warning threshold in MiB of private working set for the shell
     /// plus its WebView2 descendants. 0 means off. Off by default because no
     /// measured baseline has landed yet, so no default is invented. Set in
@@ -183,6 +191,7 @@ impl Default for Config {
             download_complete_dialog: true,
             zoom_factor: DEFAULT_ZOOM_FACTOR,
             always_on_top: false,
+            experimental_native_replay: false,
             ram_warning_threshold_mib: 0,
             update_check_enabled: true,
             last_update_check: None,
@@ -244,6 +253,14 @@ impl Config {
             self.window_by_profile
                 .insert(profile_key(self.gpu_acceleration).to_string(), legacy);
         }
+    }
+
+    /// Whether the experimental native replay surface may run. This is
+    /// the single decision point the shell consults; the retirement
+    /// switch (#44) will override it here rather than at call sites.
+    #[allow(dead_code)] // decision point for the shell surface switch, not yet wired
+    pub fn native_replay_enabled(&self) -> bool {
+        self.experimental_native_replay
     }
 
     /// Keeps hand edited values inside ranges the app can survive.
@@ -375,6 +392,8 @@ mod tests {
         assert!(config.download_complete_dialog);
         assert_eq!(config.zoom_factor, 1.0);
         assert!(!config.always_on_top);
+        assert!(!config.experimental_native_replay);
+        assert!(!config.native_replay_enabled());
         assert_eq!(config.window.width, 1400);
         assert_eq!(config.window.height, 900);
         assert_eq!(config.window.x, None);
@@ -656,6 +675,22 @@ mod tests {
         };
         save(&path, &config).expect("save config");
         assert_eq!(load(&path), config);
+    }
+
+    #[test]
+    fn experimental_native_replay_is_opt_in_and_round_trips() {
+        let path = temp_config_path("native-replay");
+        let _ = fs::remove_file(&path);
+        // A config written before the flag existed loads with it off.
+        fs::write(&path, "{\"zoom_factor\": 1.0}").expect("write old config");
+        assert!(!load(&path).native_replay_enabled());
+        let config = Config {
+            experimental_native_replay: true,
+            ..Config::default()
+        };
+        save(&path, &config).expect("save config");
+        assert!(load(&path).native_replay_enabled());
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
