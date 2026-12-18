@@ -133,10 +133,7 @@ pub fn decide(phase: Phase, event: Event, destroy_enabled: bool) -> (Phase, Vec<
 pub struct Paths {
     /// The app local data directory. The default profile lives directly in
     /// it; other profiles live under `root/profiles/<id>/`.
-    // Read by the profile menu in the next slice.
-    #[allow(dead_code)]
     pub root: PathBuf,
-    #[allow(dead_code)]
     pub registry_file: PathBuf,
     /// The active profile's WebView2 directories and config file. These
     /// three are what window creation consumes, whichever profile is active.
@@ -149,8 +146,6 @@ pub struct AppCore {
     pub paths: Paths,
     pub downloads_dir: PathBuf,
     pub config: Mutex<Config>,
-    // Read by the profile menu in the next slice.
-    #[allow(dead_code)]
     pub registry: Mutex<Registry>,
     pub phase: Mutex<Phase>,
     pub hidden_since: Mutex<Option<Instant>>,
@@ -185,14 +180,12 @@ impl AppCore {
         (result, saved)
     }
 
-    #[allow(dead_code)]
     pub fn registry_snapshot(&self) -> Registry {
         self.registry.lock().expect("registry lock").clone()
     }
 
     /// Reads, changes and writes the profile registry as one step under one
     /// lock, mirroring `update_config`.
-    #[allow(dead_code)]
     pub fn update_registry<T>(
         &self,
         change: impl FnOnce(&mut Registry) -> T,

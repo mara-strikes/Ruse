@@ -2,13 +2,13 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
+use tauri::menu::{CheckMenuItem, Menu, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
-use crate::{hud, ram, report, updater, windowing, zoom};
+use crate::{dialogs, hud, profiles, ram, report, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
 /// The tooltip Ruse carries when it has nothing to say.
@@ -29,9 +29,15 @@ pub struct TrayHandles {
     pub status: Mutex<MenuItem<Wry>>,
     /// One entry per zoom step, in menu order: the factor and its check item.
     pub zoom: Mutex<Vec<(f64, CheckMenuItem<Wry>)>>,
+    /// One entry per profile, in menu order: id, display name, and the check
+    /// item whose label gains the disk usage once it has been measured.
+    pub profiles: Mutex<Vec<(String, String, CheckMenuItem<Wry>)>>,
 }
 
-pub fn build(app: &AppHandle) -> tauri::Result<()> {
+/// Builds the whole tray menu and the handles that go with it. Profile
+/// changes rebuild the menu from scratch and install it on the live tray
+/// icon, because items cannot be inserted or removed in place.
+fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
     let config = app.state::<AppCore>().config_snapshot();
 
     let open = MenuItem::with_id(app, "open", "Open Ruse", true, None::<&str>)?;
@@ -152,6 +158,91 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     }
     let zoom_menu = zoom_menu.build()?;
 
+    let registry = app.state::<AppCore>().registry_snapshot();
+    let mut profile_items: Vec<(String, String, CheckMenuItem<Wry>)> = Vec::new();
+    let mut profiles_menu = SubmenuBuilder::new(app, "Profiles");
+    for profile in &registry.profiles {
+        let item = CheckMenuItem::with_id(
+            app,
+            format!("profile-switch:{}", profile.id),
+            &profile.name,
+            true,
+            profile.id == registry.active_id,
+            None::<&str>,
+        )?;
+        profiles_menu = profiles_menu.item(&item);
+        profile_items.push((profile.id.clone(), profile.name.clone(), item));
+    }
+    let profiles_separator = PredefinedMenuItem::separator(app)?;
+    let profile_new = MenuItem::with_id(
+        app,
+        "profile-new",
+        "New profile\u{2026}",
+        true,
+        None::<&str>,
+    )?;
+    let mut rename_items: Vec<MenuItem<Wry>> = Vec::new();
+    let mut rename_menu = SubmenuBuilder::new(app, "Rename profile");
+    for profile in &registry.profiles {
+        let item = MenuItem::with_id(
+            app,
+            format!("profile-rename:{}", profile.id),
+            &profile.name,
+            true,
+            None::<&str>,
+        )?;
+        rename_menu = rename_menu.item(&item);
+        rename_items.push(item);
+    }
+    let rename_menu = rename_menu.build()?;
+    let mut delete_items: Vec<MenuItem<Wry>> = Vec::new();
+    let mut delete_menu = SubmenuBuilder::new(app, "Delete profile");
+    for profile in registry
+        .profiles
+        .iter()
+        .filter(|p| p.id != registry.active_id && p.id != profiles::DEFAULT_ID)
+    {
+        let item = MenuItem::with_id(
+            app,
+            format!("profile-delete:{}", profile.id),
+            &profile.name,
+            true,
+            None::<&str>,
+        )?;
+        delete_menu = delete_menu.item(&item);
+        delete_items.push(item);
+    }
+    let _delete_none = if delete_items.is_empty() {
+        let item = MenuItem::with_id(
+            app,
+            "profile-delete-none",
+            "No profiles to delete",
+            false,
+            None::<&str>,
+        )?;
+        delete_menu = delete_menu.item(&item);
+        Some(item)
+    } else {
+        None
+    };
+    let delete_menu = delete_menu.build()?;
+    let profiles_separator_two = PredefinedMenuItem::separator(app)?;
+    let switch_note = MenuItem::with_id(
+        app,
+        "profile-switch-note",
+        "Switching profiles restarts Ruse",
+        false,
+        None::<&str>,
+    )?;
+    let profiles_menu = profiles_menu
+        .item(&profiles_separator)
+        .item(&profile_new)
+        .item(&rename_menu)
+        .item(&delete_menu)
+        .item(&profiles_separator_two)
+        .item(&switch_note)
+        .build()?;
+
     let menu = MenuBuilder::new(app)
         .items(&[
             &open,
@@ -161,6 +252,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &start_with_windows,
             &download_dialog,
             &zoom_menu,
+            &profiles_menu,
             &check_updates,
             &update_checks,
             &always_on_top,
@@ -174,6 +266,27 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &quit,
         ])
         .build()?;
+
+    Ok((
+        menu,
+        TrayHandles {
+            destroy_enabled: Mutex::new(destroy_enabled),
+            destroy_now: Mutex::new(destroy_now),
+            start_with_windows: Mutex::new(start_with_windows),
+            update_checks: Mutex::new(update_checks),
+            download_dialog: Mutex::new(download_dialog),
+            always_on_top: Mutex::new(always_on_top),
+            memory: Mutex::new(memory),
+            zoom: Mutex::new(zoom_items),
+            mini: Mutex::new(mini),
+            status: Mutex::new(status),
+            profiles: Mutex::new(profile_items),
+        },
+    ))
+}
+
+pub fn build(app: &AppHandle) -> tauri::Result<()> {
+    let (menu, handles) = build_menu(app)?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(DEFAULT_TOOLTIP)
@@ -210,20 +323,248 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
-
-    app.manage(TrayHandles {
-        destroy_enabled: Mutex::new(destroy_enabled),
-        destroy_now: Mutex::new(destroy_now),
-        start_with_windows: Mutex::new(start_with_windows),
-        update_checks: Mutex::new(update_checks),
-        download_dialog: Mutex::new(download_dialog),
-        always_on_top: Mutex::new(always_on_top),
-        mini: Mutex::new(mini),
-        memory: Mutex::new(memory),
-        status: Mutex::new(status),
-        zoom: Mutex::new(zoom_items),
-    });
+    app.manage(handles);
+    refresh_profile_sizes(app);
     Ok(())
+}
+
+/// Rebuilds the tray menu after a profile change and installs it on the
+/// existing tray icon. Runs on the main thread, where menu construction
+/// belongs; callers on dialog threads hand over through here.
+pub fn refresh_profiles_menu(app: &AppHandle) {
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        let (menu, fresh) = match build_menu(&app) {
+            Ok(pair) => pair,
+            Err(error) => {
+                log::warn!("could not rebuild the tray menu: {error}");
+                return;
+            }
+        };
+        match app.tray_by_id(TRAY_ID) {
+            Some(tray) => {
+                if let Err(error) = tray.set_menu(Some(menu)) {
+                    log::warn!("could not install the rebuilt tray menu: {error}");
+                    return;
+                }
+            }
+            None => {
+                log::warn!("no tray icon to install the rebuilt menu on");
+                return;
+            }
+        }
+        if let Some(handles) = app.try_state::<TrayHandles>() {
+            *handles.destroy_enabled.lock().expect("tray lock") =
+                fresh.destroy_enabled.into_inner().expect("tray lock");
+            *handles.destroy_now.lock().expect("tray lock") =
+                fresh.destroy_now.into_inner().expect("tray lock");
+            *handles.start_with_windows.lock().expect("tray lock") =
+                fresh.start_with_windows.into_inner().expect("tray lock");
+            *handles.update_checks.lock().expect("tray lock") =
+                fresh.update_checks.into_inner().expect("tray lock");
+            *handles.download_dialog.lock().expect("tray lock") =
+                fresh.download_dialog.into_inner().expect("tray lock");
+            *handles.always_on_top.lock().expect("tray lock") =
+                fresh.always_on_top.into_inner().expect("tray lock");
+            *handles.memory.lock().expect("tray lock") =
+                fresh.memory.into_inner().expect("tray lock");
+            *handles.zoom.lock().expect("tray lock") = fresh.zoom.into_inner().expect("tray lock");
+            *handles.mini.lock().expect("tray lock") = fresh.mini.into_inner().expect("tray lock");
+            *handles.status.lock().expect("tray lock") =
+                fresh.status.into_inner().expect("tray lock");
+            *handles.profiles.lock().expect("tray lock") =
+                fresh.profiles.into_inner().expect("tray lock");
+        }
+        // The rebuilt menu starts with no memory number and the config's
+        // view of autostart; put both back on what is actually true.
+        ram::refresh(&app);
+        hud::refresh(&app);
+        if let Ok(actual) = app.autolaunch().is_enabled() {
+            sync_start_with_windows(&app, actual);
+        }
+        refresh_profile_sizes(&app);
+    });
+}
+
+/// Measures each profile's disk usage on a worker thread and adds it to the
+/// menu labels. A recursive walk of a WebView2 tree must not block the menu;
+/// a failed walk simply leaves that label without a size.
+fn refresh_profile_sizes(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let core = app.state::<AppCore>();
+        let root = core.paths.root.clone();
+        let registry = core.registry_snapshot();
+        let sizes: Vec<(String, Option<u64>)> = registry
+            .profiles
+            .iter()
+            .map(|p| (p.id.clone(), profiles::disk_usage(&root, &p.id)))
+            .collect();
+        let Some(handles) = app.try_state::<TrayHandles>() else {
+            return;
+        };
+        let Ok(items) = handles.profiles.lock() else {
+            return;
+        };
+        for (id, name, item) in items.iter() {
+            if let Some((_, Some(bytes))) = sizes.iter().find(|(size_id, _)| size_id == id) {
+                let label = format!("{name} \u{2014} {}", profiles::human_size(*bytes));
+                if let Err(error) = item.set_text(label) {
+                    log::warn!("could not set a profile size label: {error}");
+                }
+            }
+        }
+    });
+}
+
+fn profile_name(app: &AppHandle, id: &str) -> Option<String> {
+    app.state::<AppCore>()
+        .registry_snapshot()
+        .profiles
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.name.clone())
+}
+
+/// Switches the active profile and restarts, so setup resolves the new
+/// profile's paths from a clean state. The current config is saved first and
+/// the registry change is persisted before the restart is requested.
+fn switch_profile(app: &AppHandle, id: &str) {
+    let core = app.state::<AppCore>();
+    let registry = core.registry_snapshot();
+    if registry.active_id == id {
+        return;
+    }
+    if !registry.profiles.iter().any(|p| p.id == id) {
+        log::warn!("switch to unknown profile {id} refused");
+        return;
+    }
+    if let Err(error) = crate::config::save(&core.paths.config_file, &core.config_snapshot()) {
+        log::warn!("could not save the config before switching profiles: {error}");
+    }
+    let id_owned = id.to_string();
+    let (_, saved) = core.update_registry(|registry| {
+        registry.active_id = id_owned.clone();
+        if let Some(profile) = registry.profiles.iter_mut().find(|p| p.id == id_owned) {
+            profile.last_used = profiles::now();
+        }
+    });
+    if let Err(error) = saved {
+        log::warn!("could not save the profile registry: {error}");
+        dialogs::tell(
+            "Ruse profiles",
+            &format!("The profile switch could not be saved: {error}"),
+        );
+        return;
+    }
+    log::info!("switching to profile {id}, restarting");
+    app.restart();
+}
+
+fn new_profile_flow(app: AppHandle) {
+    thread::spawn(move || {
+        let Some(entered) = dialogs::ask_text("New profile", "Profile name:", "") else {
+            return;
+        };
+        let name = entered.trim();
+        if name.is_empty() {
+            dialogs::tell("Ruse profiles", "A profile name cannot be empty.");
+            return;
+        }
+        let core = app.state::<AppCore>();
+        let seed = core.config_snapshot();
+        let created = {
+            let mut registry = core.registry.lock().expect("registry lock");
+            profiles::create(&core.paths.root, &mut registry, name, &seed)
+        };
+        match created {
+            Ok(profile) => {
+                log::info!("created profile {} ({})", profile.name, profile.id);
+                refresh_profiles_menu(&app);
+                let switch = dialogs::confirm(
+                    "Ruse profiles",
+                    &format!(
+                        "Profile \"{}\" was created. Switch to it now? Ruse will restart, and the new profile starts signed out.",
+                        profile.name
+                    ),
+                );
+                if switch {
+                    let app = app.clone();
+                    let id = profile.id.clone();
+                    let _ = app
+                        .clone()
+                        .run_on_main_thread(move || switch_profile(&app, &id));
+                }
+            }
+            Err(error) => {
+                log::warn!("could not create profile {name}: {error}");
+                dialogs::tell(
+                    "Ruse profiles",
+                    &format!("The profile could not be created: {error}"),
+                );
+            }
+        }
+    });
+}
+
+fn rename_profile_flow(app: AppHandle, id: String) {
+    thread::spawn(move || {
+        let Some(current) = profile_name(&app, &id) else {
+            return;
+        };
+        let Some(entered) = dialogs::ask_text("Rename profile", "Profile name:", &current) else {
+            return;
+        };
+        let name = entered.trim();
+        if name.is_empty() {
+            dialogs::tell("Ruse profiles", "A profile name cannot be empty.");
+            return;
+        }
+        let core = app.state::<AppCore>();
+        let (renamed, saved) =
+            core.update_registry(|registry| profiles::rename(registry, &id, name));
+        match (renamed, saved) {
+            (Ok(()), Ok(())) => refresh_profiles_menu(&app),
+            (Err(error), _) => dialogs::tell(
+                "Ruse profiles",
+                &format!("The profile could not be renamed: {error}"),
+            ),
+            (_, Err(error)) => dialogs::tell(
+                "Ruse profiles",
+                &format!("The new name could not be saved: {error}"),
+            ),
+        }
+    });
+}
+
+fn delete_profile_flow(app: AppHandle, id: String) {
+    thread::spawn(move || {
+        let Some(name) = profile_name(&app, &id) else {
+            return;
+        };
+        if !dialogs::confirm_delete_profile(&name) {
+            return;
+        }
+        let core = app.state::<AppCore>();
+        let deleted = {
+            let mut registry = core.registry.lock().expect("registry lock");
+            profiles::delete(&core.paths.root, &mut registry, &id)
+        };
+        match deleted {
+            Ok(()) => {
+                log::info!("deleted profile {name} ({id})");
+                refresh_profiles_menu(&app);
+            }
+            Err(error) => {
+                log::warn!("could not delete profile {name}: {error}");
+                dialogs::tell(
+                    "Ruse profiles",
+                    &format!("The profile could not be deleted: {error}"),
+                );
+                refresh_profiles_menu(&app);
+            }
+        }
+    });
 }
 
 /// Moves the checkmark to the factor in use, so the menu never shows two ticks
@@ -283,7 +624,20 @@ pub fn restore_tooltip_after(app: &AppHandle, delay: Duration) {
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
+    if let Some(profile_id) = id.strip_prefix("profile-switch:") {
+        switch_profile(app, profile_id);
+        return;
+    }
+    if let Some(profile_id) = id.strip_prefix("profile-rename:") {
+        rename_profile_flow(app.clone(), profile_id.to_string());
+        return;
+    }
+    if let Some(profile_id) = id.strip_prefix("profile-delete:") {
+        delete_profile_flow(app.clone(), profile_id.to_string());
+        return;
+    }
     match id {
+        "profile-new" => new_profile_flow(app.clone()),
         "open" => windowing::summon(app),
         "screenshot" => windowing::screenshot_to_clipboard(app),
         "check-updates" => updater::check_from_menu(app),

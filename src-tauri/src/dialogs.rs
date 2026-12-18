@@ -14,9 +14,9 @@ use windows::Win32::UI::Controls::{
     TDN_TIMER,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, SendMessageW, IDNO, IDOK, IDRETRY, IDYES, MB_ICONINFORMATION, MB_ICONWARNING,
-    MB_OK, MB_OKCANCEL, MB_RETRYCANCEL, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MB_YESNOCANCEL,
-    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    MessageBoxW, SendMessageW, IDNO, IDOK, IDRETRY, IDYES, MB_DEFBUTTON2, MB_ICONINFORMATION,
+    MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_RETRYCANCEL, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
 };
 
 /// The answer to the update prompt. Closing the dialog counts as Later.
@@ -316,6 +316,260 @@ fn download_complete_inner(file_name: &str, folder: &str) -> DownloadAnswer {
             }
         }
     }
+}
+
+/// A confirmation with OK and Cancel where Cancel is the default button, so
+/// pressing Enter cannot confirm a destructive action by accident.
+pub fn confirm(title: &str, body: &str) -> bool {
+    ask(title, body, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDOK
+}
+
+/// The delete confirmation. It names the profile and says plainly that the
+/// deletion is permanent; Cancel is the default button.
+pub fn confirm_delete_profile(name: &str) -> bool {
+    confirm(
+        "Ruse profiles",
+        &format!(
+            "Delete the profile \"{name}\"? Its sign-in, settings, and browsing data in Ruse will be permanently deleted. This cannot be undone."
+        ),
+    )
+}
+
+struct AskTextState {
+    edit: HWND,
+    result: Option<String>,
+}
+
+/// A small native text-entry dialog: a prompt, one edit control, and OK and
+/// Cancel buttons. Task dialogs have no text field, so this is a plain
+/// window with its own message loop on the calling thread. Returns the
+/// entered text (possibly empty; the caller decides what empty means), or
+/// `None` when the dialog was cancelled or closed.
+pub fn ask_text(title: &str, prompt: &str, initial: &str) -> Option<String> {
+    use windows::core::w;
+    use windows::Win32::Foundation::{HINSTANCE, LRESULT};
+    use windows::Win32::Graphics::Gdi::{GetStockObject, DEFAULT_GUI_FONT};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+        GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, LoadCursorW,
+        PostQuitMessage, RegisterClassW, SetFocus, SetForegroundWindow, SetWindowLongPtrW,
+        ShowWindow, TranslateMessage, BS_DEFPUSHBUTTON, CREATESTRUCTW, ES_AUTOHSCROLL,
+        GWLP_USERDATA, IDC_ARROW, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, WM_CLOSE, WM_COMMAND,
+        WM_CREATE, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    };
+
+    const CLASS_NAME: PCWSTR = w!("RuseAskText");
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        unsafe {
+            match message {
+                WM_CREATE => {
+                    let create = &*(lparam.0 as *const CREATESTRUCTW);
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
+                    LRESULT(0)
+                }
+                WM_COMMAND => {
+                    let id = (wparam.0 & 0xffff) as i32;
+                    let state = &mut *(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AskTextState);
+                    if id == IDOK.0 {
+                        let len = GetWindowTextLengthW(state.edit);
+                        let mut buffer = vec![0u16; (len.max(0) + 1) as usize];
+                        let copied = GetWindowTextW(state.edit, &mut buffer);
+                        buffer.truncate(copied.max(0) as usize);
+                        state.result = Some(String::from_utf16_lossy(&buffer));
+                        let _ = DestroyWindow(hwnd);
+                    } else if id == IDCANCEL_ID {
+                        let _ = DestroyWindow(hwnd);
+                    }
+                    LRESULT(0)
+                }
+                WM_CLOSE => {
+                    let _ = DestroyWindow(hwnd);
+                    LRESULT(0)
+                }
+                WM_DESTROY => {
+                    PostQuitMessage(0);
+                    LRESULT(0)
+                }
+                _ => DefWindowProcW(hwnd, message, wparam, lparam),
+            }
+        }
+    }
+
+    const IDCANCEL_ID: i32 = 2;
+
+    let instance: HINSTANCE = match unsafe { GetModuleHandleW(None) } {
+        Ok(module) => module.into(),
+        Err(error) => {
+            log::warn!("could not get the module handle for the text dialog: {error}");
+            return None;
+        }
+    };
+
+    REGISTER.call_once(|| {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: instance,
+            hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
+            lpszClassName: CLASS_NAME,
+            ..Default::default()
+        };
+        unsafe { RegisterClassW(&class) };
+    });
+
+    let mut state = Box::new(AskTextState {
+        edit: HWND::default(),
+        result: None,
+    });
+
+    let width = 420;
+    let height = 170;
+    let x = (unsafe { GetSystemMetrics(SM_CXSCREEN) } - width) / 2;
+    let y = (unsafe { GetSystemMetrics(SM_CYSCREEN) } - height) / 2;
+    let title_wide = HSTRING::from(title);
+    let window = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST,
+            CLASS_NAME,
+            &title_wide,
+            WS_POPUP | WS_CAPTION | WS_SYSMENU,
+            x,
+            y,
+            width,
+            height,
+            None,
+            None,
+            Some(instance),
+            Some(state.as_mut() as *mut AskTextState as *const std::ffi::c_void),
+        )
+    };
+    let window = match window {
+        Ok(window) => window,
+        Err(error) => {
+            log::warn!("could not create the text dialog: {error}");
+            return None;
+        }
+    };
+
+    let font = unsafe { GetStockObject(DEFAULT_GUI_FONT) };
+    let make_child = |class: PCWSTR,
+                      text: &str,
+                      style: windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE,
+                      cx: i32,
+                      cy: i32,
+                      cw: i32,
+                      ch: i32,
+                      id: i32|
+     -> Option<HWND> {
+        let text_wide = HSTRING::from(text);
+        let child = unsafe {
+            CreateWindowExW(
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                class,
+                &text_wide,
+                WS_CHILD | WS_VISIBLE | style,
+                cx,
+                cy,
+                cw,
+                ch,
+                Some(window),
+                Some(windows::Win32::Foundation::HMENU(
+                    id as *mut std::ffi::c_void,
+                )),
+                Some(instance),
+                None,
+            )
+        };
+        match child {
+            Ok(child) => {
+                unsafe {
+                    let _ = SendMessageW(
+                        child,
+                        WM_SETFONT,
+                        Some(WPARAM(font.0 as usize)),
+                        Some(LPARAM(1)),
+                    );
+                }
+                Some(child)
+            }
+            Err(error) => {
+                log::warn!("could not create a text dialog control: {error}");
+                None
+            }
+        }
+    };
+
+    let _ = make_child(
+        w!("STATIC"),
+        prompt,
+        Default::default(),
+        16,
+        14,
+        372,
+        20,
+        100,
+    );
+    let edit = make_child(
+        w!("EDIT"),
+        initial,
+        WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        16,
+        40,
+        372,
+        24,
+        101,
+    );
+    let _ = make_child(
+        w!("BUTTON"),
+        "OK",
+        WS_TABSTOP | BS_DEFPUSHBUTTON,
+        216,
+        84,
+        84,
+        28,
+        IDOK.0,
+    );
+    let _ = make_child(
+        w!("BUTTON"),
+        "Cancel",
+        WS_TABSTOP,
+        308,
+        84,
+        84,
+        28,
+        IDCANCEL_ID,
+    );
+
+    match edit {
+        Some(edit) => state.edit = edit,
+        None => {
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+            return None;
+        }
+    }
+
+    unsafe {
+        let _ = ShowWindow(window, SW_SHOW);
+        let _ = SetForegroundWindow(window);
+        let _ = SetFocus(Some(state.edit));
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+
+    state.result
 }
 
 #[cfg(test)]
