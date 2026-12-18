@@ -1,22 +1,20 @@
-//! The memory number in the tray menu, and the warning that can follow it.
-//!
-//! The number is the private working set of the shell process tree: the
-//! shell plus its WebView2 descendants, resident pages that are neither
-//! shared nor sharable. That is the same figure the measurement script
-//! reports as WorkingSetPrivate, counted here from QueryWorkingSet page
-//! flags instead of a performance counter query. The tree is walked by
-//! ancestry with a creation-time guard, again matching the script, so a
-//! reused PID cannot pull an unrelated process into the total.
-//!
-//! Nothing here reads the page. The warning offers Destroy now through
-//! the existing gate and never destroys on its own.
-
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
-
-use tauri::{AppHandle, Manager};
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::FILETIME;
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Diagnostics::ToolHelp::CreateToolhelp32Snapshot;
+use windows::Win32::System::Diagnostics::ToolHelp::Process32FirstW;
+use windows::Win32::System::Diagnostics::ToolHelp::Process32NextW;
+use windows::Win32::System::Diagnostics::ToolHelp::PROCESSENTRY32W;
+use windows::Win32::System::Diagnostics::ToolHelp::TH32CS_SNAPPROCESS;
+use windows::Win32::System::ProcessStatus::GetProcessMemoryInfo;
+use windows::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS;
+use windows::Win32::System::ProcessStatus::QueryWorkingSet;
+use windows::Win32::System::SystemInformation::GetSystemInfo;
+use windows::Win32::System::SystemInformation::SYSTEM_INFO;
+use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::GetProcessTimes;
+use windows::Win32::System::Threading::OpenProcess;
+use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
+use windows::Win32::System::Threading::PROCESS_VM_READ;
 
 pub fn placeholder() {}
