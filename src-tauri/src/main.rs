@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app_identity;
+mod command_palette;
 mod config;
 mod dialogs;
 mod downloads;

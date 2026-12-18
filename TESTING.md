@@ -399,6 +399,27 @@ at once and the standard shell is back exactly, with no settings lost.
 Hide to the tray, minimize, destroy and summon with the mode on: the strips
 follow the main window and never outlive it.
 
+### 23. Command palette
+
+With `command_palette_enabled` absent, press `Ctrl+K` in the chat: a
+centered palette opens over the window without the chat reflowing, in
+compact shell mode and out of it. Type part of a profile name, an action
+and a setting: results stay grouped as Profiles, Actions and Settings,
+and a search with no match says so. Arrow keys move past disabled rows
+(back with no history shows why it is disabled), Enter runs the active
+row, `Esc` closes and focus returns to the window, and Tab does not
+leave the palette. Activate another profile: the palette closes first,
+then the usual restart confirmation appears. Toggle a setting such as
+Always on top from the palette and check the tray check mark agrees.
+Click the page while the palette is open: it dismisses. Shrink the
+window to 200 by 120: the input and one row stay usable and `Esc`
+works. On touch, rows are finger sized and the close button dismisses.
+With reduced motion on, the palette appears and disappears without
+animation. With Narrator, the palette is announced as a dialog and the
+active row is named. Set `command_palette_enabled` to `false` and
+restart: `Ctrl+K` reaches the page and no palette opens. While another
+application is focused, `Ctrl+K` does nothing to Ruse.
+
 ## Results
 
 | # | Test | Pass or fail | Notes |
@@ -425,6 +446,8 @@ follow the main window and never outlive it.
 | 19 | Crash log and support zip | | |
 | 20 | Download names | | |
 | 21 | Page zoom | | |
+| 22 | Experimental compact shell chrome | | |
+| 23 | Command palette | | |
 
 Weight, filled in from Task Manager:
 
