@@ -873,7 +873,9 @@ pub fn restore_tooltip_after(app: &AppHandle, delay: Duration) {
     });
 }
 
-fn on_menu(app: &AppHandle, id: &str) {
+/// One tray menu pick. The command palette dispatches its
+/// settings rows through here too, so a toggle has one path.
+pub(crate) fn on_menu(app: &AppHandle, id: &str) {
     if let Some(profile_id) = id.strip_prefix("profile-switch:") {
         switch_profile(app, profile_id);
         return;

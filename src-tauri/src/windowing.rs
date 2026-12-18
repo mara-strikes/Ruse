@@ -13,8 +13,8 @@ use crate::state::{
     WINDOW_LABEL,
 };
 use crate::{
-    downloads, hotkeys, logging, navigation, notify, permissions, profiles, screenshot,
-    shell_chrome, tray, webview_hooks, zoom,
+    command_palette, downloads, hotkeys, logging, navigation, notify, permissions, profiles,
+    screenshot, shell_chrome, tray, webview_hooks, zoom,
 };
 
 /// The browser arguments every window is built with. Any argument string
@@ -125,6 +125,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(registered);
     tray::build(app)?;
     shell_chrome::install(app);
+    command_palette::install(app);
 
     // After the tray exists: the tick in the menu is set here from what Windows
     // really has, and before the tray is built the write is silently dropped
@@ -347,6 +348,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
     // zoom the user last chose, not at 100 percent.
     zoom::install_keys(&window, app);
     shell_chrome::install_keys(&window, app);
+    command_palette::install_keys(&window, app);
     hotkeys::install_profile_keys(&window, app);
     zoom::apply(app, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
@@ -665,6 +667,7 @@ fn apply(app: &AppHandle, action: Action) {
         }
         Action::HideWindow => {
             shell_chrome::hide_overlays(app);
+            command_palette::hide(app);
             if let Some(window) = &window {
                 if let Err(error) = window.hide() {
                     log::warn!("could not hide the window: {error}");
@@ -693,6 +696,7 @@ fn destroy_window(app: &AppHandle) {
     // has already been asked for by the Hide transition. Hiding here covers the
     // path where the process was started hidden.
     shell_chrome::hide_overlays(app);
+    command_palette::hide(app);
     let _ = window.hide();
     core.set_destroy_allowed(true);
     log::info!("destroying the window after the hidden threshold");
@@ -986,6 +990,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             // The strips overlay this window and own nothing of their
             // own, so they go with it. A rebuild recreates them.
             shell_chrome::close_overlays(app);
+            command_palette::close_window(app);
             let core = app.state::<AppCore>();
             if core.take_rebuild_pending() {
                 let target = core.take_rebuild_target().unwrap_or(RebuildTarget::Visible);
@@ -995,6 +1000,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         }
         WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
             shell_chrome::hide_overlays(app);
+            command_palette::hide(app);
             let core = app.state::<AppCore>();
             if core.phase_now() == Phase::Visible {
                 log::info!("window minimized, suspending the webview");
@@ -1009,6 +1015,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             // The strips track the window they overlay. Sync is a
             // no-op while compact mode is off.
             shell_chrome::sync(app);
+            command_palette::sync(app);
         }
         WindowEvent::Resized(_) => {
             // Double clicking the strip title bar maximises it. That is the
@@ -1031,8 +1038,12 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 }
             }
             shell_chrome::sync(app);
+            command_palette::sync(app);
         }
         WindowEvent::Focused(true) => {
+            // The main window taking focus while the palette is
+            // open means the user clicked the page: dismiss it.
+            command_palette::on_main_focused(app);
             shell_chrome::sync(app);
         }
         _ => {}

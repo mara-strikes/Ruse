@@ -494,6 +494,20 @@
       });
 
       document.addEventListener("keydown", function (event) {
+        if (
+          event.ctrlKey &&
+          !event.shiftKey &&
+          !event.altKey &&
+          event.key.toLowerCase() === "k"
+        ) {
+          // Ctrl+K from a strip opens the command palette, the
+          // same as from the main window. The Rust shell decides
+          // whether the palette is enabled and where focus
+          // returns to.
+          event.preventDefault();
+          act("palette-open");
+          return;
+        }
         var buttons = Array.prototype.slice.call(
           document.querySelectorAll("button:not(:disabled)")
         );
