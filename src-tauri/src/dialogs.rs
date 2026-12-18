@@ -96,6 +96,23 @@ pub fn ask_install_update(version: &str, notes: &str) -> Choice {
     }
 }
 
+/// The memory warning. It offers destroy through the existing gate, never
+/// destroys on its own, and never bypasses Enable destroy being off.
+pub fn ask_destroy_for_memory(mib: u64, threshold_mib: u32, destroy_enabled: bool) -> bool {
+    let body = format!(
+        "Ruse is using {mib} MiB of private working set, above the {threshold_mib} MiB warning threshold set in the config file.\n\nDestroy the window now to free it? The page reloads on next summon and an unsent draft is lost."
+    );
+    if destroy_enabled {
+        ask("Ruse memory", &body, MB_YESNO | MB_ICONWARNING) == IDYES
+    } else {
+        let body = format!(
+            "Ruse is using {mib} MiB of private working set, above the {threshold_mib} MiB warning threshold set in the config file.\n\nEnable destroy is off in the tray menu so nothing was destroyed. Ticking it there is what allows Destroy now."
+        );
+        tell("Ruse memory", &body);
+        false
+    }
+}
+
 /// One line of information with an OK button.
 pub fn tell(title: &str, body: &str) {
     let _ = ask(title, body, MB_OK | MB_ICONINFORMATION);

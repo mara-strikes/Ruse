@@ -4,6 +4,18 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Memory line and warning in the tray:
+
+- The tray menu shows the private working set of the shell plus its
+  WebView2 descendants in MiB, refreshed when the menu opens and once a
+  minute. No number is shown before the first successful read, and a
+  failed read clears it.
+- The optional `ram_warning_threshold_mib` config threshold is off by
+  default, because no measured baseline has landed yet. When set, it
+  warns once per threshold crossing.
+- The warning offers Destroy now only through the existing Enable
+  destroy gate. It never destroys on its own.
+
 The Ruse rename:
 
 - The user-visible name is now Ruse: product name, window title, tray

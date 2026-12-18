@@ -114,6 +114,7 @@ Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard 
 - **Open Ruse**: show and focus the window, recreating it if it was destroyed.
 - **Screenshot to clipboard**: same as the hotkey.
 - **Enable destroy**: when on, a window hidden past the threshold is destroyed, and **Destroy now** is clickable. Off by default, which keeps the chat, the draft and any attachment alive in the suspended page while Ruse sits in the tray. Existing installs that had **Keep ready** on are migrated to off.
+- **Memory**: a disabled line showing the private working set of the shell plus its WebView2 descendants in MiB, refreshed when the menu opens and once a minute. The optional `ram_warning_threshold_mib` config threshold is off by default; when set, crossing it warns once and offers Destroy now only through the Enable destroy gate.
 - **Start with Windows**: when on, Ruse starts in the tray at sign-in without creating a WebView until you summon it. Off by default.
 - **Check for updates**: a manual check, which runs even when automatic checks are off. It always ends on a native dialog: a progress dialog if the answer takes over a second, the version you are on when there is nothing newer, the update offer, or a plain reason with **Retry** and **Close**.
 - **Download complete dialog**: on by default. A small native dialog names the finished file and offers **Open folder** and **Close**. It cannot be refused by Windows, so it is the report that always arrives, even when Ruse sits in the tray.
