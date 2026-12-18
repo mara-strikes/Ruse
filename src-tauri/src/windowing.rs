@@ -1069,32 +1069,38 @@ fn schedule_settled_save(app: &AppHandle, label: &str) {
     let label_for_thread = label.clone();
     let spawned = thread::Builder::new()
         .name("muse-window-settle".to_string())
-        .spawn(move || loop {
-            let core = handle.state::<AppCore>();
-            let Some(seen) = core.settle_generation_for(&label) else {
-                core.release_settle_worker_for(&label);
-                break;
-            };
-            thread::sleep(SETTLE_WINDOW);
-            if !settle_should_write(seen, core.settle_generation_for(&label).unwrap_or(seen)) {
-                continue;
-            }
-            let creator = handle.clone();
-            let save_label = label.clone();
-            if let Err(error) = handle.run_on_main_thread(move || {
-                save_window_state_for(&creator, &save_label);
-            }) {
-                log::warn!("could not queue the settled window save: {error}");
-            }
-            if settle_should_write(seen, core.settle_generation_for(&label).unwrap_or(seen)) {
-                core.release_settle_worker_for(&label);
-                // A move that landed while the worker was finishing saw the
-                // worker flag up and did not spawn. Pick it up here instead
-                // of losing the final geometry.
+        .spawn(move || {
+            let label = label_for_thread;
+            loop {
+                let core = handle.state::<AppCore>();
+                let Some(seen) = core.settle_generation_for(&label) else {
+                    core.release_settle_worker_for(&label);
+                    break;
+                };
+                thread::sleep(SETTLE_WINDOW);
                 if !settle_should_write(seen, core.settle_generation_for(&label).unwrap_or(seen)) {
-                    schedule_settled_save(&handle, &label);
+                    continue;
                 }
-                break;
+                let creator = handle.clone();
+                let save_label = label.clone();
+                if let Err(error) = handle.run_on_main_thread(move || {
+                    save_window_state_for(&creator, &save_label);
+                }) {
+                    log::warn!("could not queue the settled window save: {error}");
+                }
+                if settle_should_write(seen, core.settle_generation_for(&label).unwrap_or(seen)) {
+                    core.release_settle_worker_for(&label);
+                    // A move that landed while the worker was finishing saw the
+                    // worker flag up and did not spawn. Pick it up here instead
+                    // of losing the final geometry.
+                    if !settle_should_write(
+                        seen,
+                        core.settle_generation_for(&label).unwrap_or(seen),
+                    ) {
+                        schedule_settled_save(&handle, &label);
+                    }
+                    break;
+                }
             }
         });
     if let Err(error) = spawned {
