@@ -382,13 +382,13 @@ mod tests {
         assert_eq!(v, vec![1, 2]);
     }
 
-        #[test]
-        fn root_absent_returns_root_only() {
+    #[test]
+    fn root_absent_returns_root_only() {
         assert_eq!(tree_pids(7, &[]), vec![7]);
     }
 
-        #[test]
-        fn count_private_pages_counts_only_unshared() {
+    #[test]
+    fn count_private_pages_counts_only_unshared() {
         assert_eq!(count_private_pages(&[0, 1 << 8, 0b101, (1 << 8) | 7]), 2);
         assert_eq!(count_private_pages(&[]), 0);
     }
