@@ -11,8 +11,6 @@ use crate::state::AppCore;
 use crate::{dialogs, hud, profiles, ram, report, updater, windowing, zoom};
 
 const TRAY_ID: &str = "muse-tray";
-/// The tooltip Ruse carries when it has nothing to say.
-pub const DEFAULT_TOOLTIP: &str = "Ruse";
 
 pub struct TrayHandles {
     pub destroy_enabled: Mutex<CheckMenuItem<Wry>>,
@@ -21,6 +19,10 @@ pub struct TrayHandles {
     pub start_with_windows: Mutex<CheckMenuItem<Wry>>,
     pub update_checks: Mutex<CheckMenuItem<Wry>>,
     pub download_dialog: Mutex<CheckMenuItem<Wry>>,
+    pub quiet: Mutex<CheckMenuItem<Wry>>,
+    /// Last measured memory for the tooltip, cleared on a failed read
+    /// so the tooltip never carries a stale number.
+    pub memory_bytes: Mutex<Option<u64>>,
     pub always_on_top: Mutex<CheckMenuItem<Wry>>,
     pub mini: Mutex<CheckMenuItem<Wry>>,
     /// Disabled line showing the last measured memory, or no number at all.
@@ -77,6 +79,14 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         "Download complete dialog",
         true,
         config.download_complete_dialog,
+        None::<&str>,
+    )?;
+    let quiet = CheckMenuItem::with_id(
+        app,
+        "notifications-quiet",
+        "Quiet notifications (this profile)",
+        true,
+        config.notifications_quiet,
         None::<&str>,
     )?;
     let update_checks = CheckMenuItem::with_id(
@@ -288,6 +298,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
             &destroy_enabled,
             &start_with_windows,
             &download_dialog,
+            &quiet,
             &zoom_menu,
             &profiles_menu,
             &check_updates,
@@ -312,6 +323,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
             start_with_windows: Mutex::new(start_with_windows),
             update_checks: Mutex::new(update_checks),
             download_dialog: Mutex::new(download_dialog),
+            quiet: Mutex::new(quiet),
+            memory_bytes: Mutex::new(None),
             always_on_top: Mutex::new(always_on_top),
             memory: Mutex::new(memory),
             zoom: Mutex::new(zoom_items),
@@ -326,7 +339,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let (menu, handles) = build_menu(app)?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip(DEFAULT_TOOLTIP)
+        .tooltip(profile_tooltip(app, None))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -403,6 +416,8 @@ pub fn refresh_profiles_menu(app: &AppHandle) {
                 fresh.update_checks.into_inner().expect("tray lock");
             *handles.download_dialog.lock().expect("tray lock") =
                 fresh.download_dialog.into_inner().expect("tray lock");
+            *handles.quiet.lock().expect("tray lock") =
+                fresh.quiet.into_inner().expect("tray lock");
             *handles.always_on_top.lock().expect("tray lock") =
                 fresh.always_on_top.into_inner().expect("tray lock");
             *handles.memory.lock().expect("tray lock") =
@@ -465,10 +480,45 @@ fn profile_name(app: &AppHandle, id: &str) -> Option<String> {
         .map(|p| p.name.clone())
 }
 
+/// Asks before switching when a window is live, then switches. The
+/// shell cannot see whether the page holds an unsent draft without
+/// reading the page, which it never does, so the warning is honest
+/// about the risk instead of claiming a draft exists. With no live
+/// window there is no draft to lose and no dialog.
+pub fn switch_profile(app: &AppHandle, id: &str) {
+    let core = app.state::<AppCore>();
+    let registry = core.registry_snapshot();
+    if registry.active_id == id || !registry.profiles.iter().any(|p| p.id == id) {
+        switch_profile_now(app, id);
+        return;
+    }
+    if core.phase_now() == crate::state::Phase::Destroyed {
+        switch_profile_now(app, id);
+        return;
+    }
+    let target = profile_name(app, id).unwrap_or_else(|| id.to_string());
+    let app = app.clone();
+    let id = id.to_string();
+    thread::spawn(move || {
+        let confirmed = dialogs::confirm(
+            "Ruse profiles",
+            &format!(
+                "Switch to \"{target}\"? Ruse will restart, and an unsent draft in the current profile will be lost."
+            ),
+        );
+        if confirmed {
+            let app = app.clone();
+            let _ = app
+                .clone()
+                .run_on_main_thread(move || switch_profile_now(&app, &id));
+        }
+    });
+}
+
 /// Switches the active profile and restarts, so setup resolves the new
 /// profile's paths from a clean state. The current config is saved first and
 /// the registry change is persisted before the restart is requested.
-pub fn switch_profile(app: &AppHandle, id: &str) {
+pub fn switch_profile_now(app: &AppHandle, id: &str) {
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
     if registry.active_id == id {
@@ -544,7 +594,7 @@ pub fn new_profile_flow(app: AppHandle) {
                 let switch = dialogs::confirm(
                     "Ruse profiles",
                     &format!(
-                        "Profile \"{}\" was created. Switch to it now? Ruse will restart, and the new profile starts signed out.",
+                        "Profile \"{}\" was created. Switch to it now? Ruse will restart, an unsent draft in the current profile will be lost, and the new profile starts signed out.",
                         profile.name
                     ),
                 );
@@ -553,7 +603,7 @@ pub fn new_profile_flow(app: AppHandle) {
                     let id = profile.id.clone();
                     let _ = app
                         .clone()
-                        .run_on_main_thread(move || switch_profile(&app, &id));
+                        .run_on_main_thread(move || switch_profile_now(&app, &id));
                 }
             }
             Err(error) => {
@@ -754,6 +804,36 @@ pub fn set_memory_line(app: &AppHandle, bytes: Option<u64>) {
     if let Err(error) = item.set_text(text) {
         log::warn!("could not update the tray memory line: {error}");
     }
+    drop(item);
+    if let Ok(mut stored) = handles.memory_bytes.lock() {
+        *stored = bytes;
+    }
+    // The tooltip names the active profile and, once measured, the
+    // memory. A failed read clears the number rather than leaving a
+    // stale one on the tooltip.
+    set_tooltip(app, &profile_tooltip(app, bytes));
+}
+
+/// The tray tooltip: the active profile, plus the measured memory
+/// when there is a current number. Windows truncates long tooltips,
+/// so the profile name is shortened to keep the whole line honest
+/// instead of letting the memory fall off the end.
+pub fn tooltip_text(profile_name: &str, memory: Option<u64>) -> String {
+    let suffix = match memory {
+        Some(bytes) => format!(" - {}", ram::format_mib(bytes)),
+        None => String::new(),
+    };
+    let budget = 110usize.saturating_sub("Ruse - ".len() + suffix.len());
+    let name: String = profile_name.chars().take(budget).collect();
+    format!("Ruse - {name}{suffix}")
+}
+
+fn profile_tooltip(app: &AppHandle, memory: Option<u64>) -> String {
+    let registry = app.state::<AppCore>().registry_snapshot();
+    let name = profiles::active_profile(&registry)
+        .map(|profile| profile.name.as_str())
+        .unwrap_or("Default");
+    tooltip_text(name, memory)
 }
 
 /// Sets the tray tooltip. A missing tray or a refused call is logged, never
@@ -769,12 +849,16 @@ pub fn set_tooltip(app: &AppHandle, text: &str) {
     }
 }
 
-/// Puts the plain tooltip back once a download notice has had its run.
+/// Puts the profile tooltip back once a download notice has had its
+/// run, with the last measured memory if there is one.
 pub fn restore_tooltip_after(app: &AppHandle, delay: Duration) {
     let app = app.clone();
     thread::spawn(move || {
         thread::sleep(delay);
-        set_tooltip(&app, DEFAULT_TOOLTIP);
+        let memory = app
+            .try_state::<TrayHandles>()
+            .and_then(|handles| handles.memory_bytes.lock().ok().and_then(|bytes| *bytes));
+        set_tooltip(&app, &profile_tooltip(&app, memory));
     });
 }
 
@@ -889,6 +973,17 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
             }
         }
+        "notifications-quiet" => {
+            let core = app.state::<AppCore>();
+            let wanted = !core.config_snapshot().notifications_quiet;
+            windowing::change_config(app, |config| config.notifications_quiet = wanted);
+            log::info!("quiet notifications for this profile set to {wanted}");
+            if let Some(handles) = app.try_state::<TrayHandles>() {
+                if let Ok(item) = handles.quiet.lock() {
+                    let _ = item.set_checked(wanted);
+                }
+            }
+        }
         "downloads-folder" => {
             let dir = app.state::<AppCore>().downloads_dir.clone();
             let target = dir.to_string_lossy().to_string();
@@ -979,6 +1074,19 @@ mod tests {
         assert_eq!(pixel(3, 5), &[0, 0, 0, 0]);
         assert_eq!(pixel(5, 3), &[0, 0, 0, 0]);
         assert_eq!(pixel(0, 0), &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn tooltip_names_the_profile_and_only_measured_memory() {
+        assert_eq!(tooltip_text("Work", None), "Ruse - Work");
+        assert_eq!(
+            tooltip_text("Work", Some(600 * 1_048_576)),
+            "Ruse - Work - 600 MiB"
+        );
+        let long = "x".repeat(300);
+        let text = tooltip_text(&long, Some(600 * 1_048_576));
+        assert!(text.len() <= 110, "{}", text.len());
+        assert!(text.ends_with("600 MiB"));
     }
 
     #[test]

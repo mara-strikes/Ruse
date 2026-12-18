@@ -119,6 +119,11 @@ pub struct Config {
     /// `"Ctrl+Alt+P"`. Read from the active profile's config, so each
     /// profile can carry its own choice.
     pub profile_cycle_hotkey: Option<String>,
+    /// Quiet notifications for this profile: shell toasts and the
+    /// download complete dialog are suppressed while it is on. The
+    /// config file is per profile, so muting one account never mutes
+    /// another. Off by default.
+    pub notifications_quiet: bool,
     /// Version the user answered Later on. Manual checks still show it.
     pub dismissed_version: Option<String>,
     /// UTC timestamp of that Later answer.
@@ -258,6 +263,7 @@ impl Default for Config {
             last_update_check: None,
             last_update_failure: None,
             profile_cycle_hotkey: None,
+            notifications_quiet: false,
             dismissed_version: None,
             dismissed_at: None,
         }
