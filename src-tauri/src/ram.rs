@@ -45,14 +45,14 @@ fn private_working_set(handle: HANDLE, page: u64) -> Option<u64> {
         entries = entries.max(pages + 1024);
     }
     for _ in 0..4 {
-        let mut buffer = vec![0usize; entries as usize + 1];
+        let mut buffer: Vec<usize> = vec![0; entries as usize + 1];
         let size = (buffer.len() * size_of::<usize>()) as u32;
         let pointer = buffer.as_mut_ptr() as *mut core::ffi::c_void;
         let ok = unsafe { QueryWorkingSet(handle, pointer, size) };
         if ok.as_bool() {
             let reported = buffer[0].min(buffer.len() - 1);
-            let slice = &buffer[1..1 + reported];
-            return Some(count_private_pages(slice) as u64 * page);
+            let pages = count_private_pages(&buffer[1..=reported]);
+            return Some(pages as u64 * page);
         }
         let needed = buffer[0] as u64;
         if needed <= entries {
