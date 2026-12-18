@@ -17,7 +17,8 @@
 //! handler intercepts, cancels and turns into a shell action. The
 //! bridge also accepts the parameterized palette and rail forms
 //! (`palette-activate/<entry-id>`, `rail-switch/<profile-id>`,
-//! `rail-reorder/<profile-id>/<index>`), revalidated against the
+//! `rail-menu/<profile-id>`, `rail-reorder/<profile-id>/<index>`),
+//! revalidated against the
 //! registry at dispatch; see `parse_shell_url`. State
 //! goes back the other way as a JSON assignment in the chrome window
 //! only, never in the hosted page.
@@ -134,6 +135,8 @@ pub enum ShellRequest {
     PaletteActivate(String),
     /// `rail-switch/<profile-id>`.
     RailSwitch(String),
+    /// `rail-menu/<profile-id>`: open that account's native menu.
+    RailMenu(String),
     /// `rail-reorder/<profile-id>/<index>`. The index is clamped to
     /// the registry bounds when the reorder itself lands; parsing
     /// only requires a plain non-negative integer.
@@ -219,7 +222,8 @@ fn fixed_action(name: &str) -> Option<Action> {
 /// Parses one bridge navigation. The accepted shapes are exactly
 /// `ruse-shell://action/<fixed-name>`,
 /// `ruse-shell://action/palette-activate/<entry-id>`,
-/// `ruse-shell://action/rail-switch/<profile-id>` and
+/// `ruse-shell://action/rail-switch/<profile-id>`,
+/// `ruse-shell://action/rail-menu/<profile-id>` and
 /// `ruse-shell://action/rail-reorder/<profile-id>/<index>`.
 /// Credentials, a port, a query, a fragment, empty or extra path
 /// segments and unknown names are all refused, and the navigation
@@ -243,6 +247,9 @@ pub fn parse_shell_url(url: &Url) -> Option<ShellRequest> {
         }
         ["", "rail-switch", profile_id] if is_slug_id(profile_id) => {
             Some(ShellRequest::RailSwitch((*profile_id).to_string()))
+        }
+        ["", "rail-menu", profile_id] if is_slug_id(profile_id) => {
+            Some(ShellRequest::RailMenu((*profile_id).to_string()))
         }
         ["", "rail-reorder", profile_id, index] if is_slug_id(profile_id) => parse_index(index)
             .map(|index| ShellRequest::RailReorder {
@@ -272,6 +279,7 @@ pub fn validate_request(request: &ShellRequest, registry: &Registry, config: &Co
             command_palette::catalog_contains(&entries, entry_id)
         }
         ShellRequest::RailSwitch(id) => profile_exists(id),
+        ShellRequest::RailMenu(id) => profile_exists(id),
         ShellRequest::RailReorder { id, .. } => profile_exists(id),
     }
 }
@@ -815,13 +823,43 @@ pub fn close_overlays(app: &AppHandle) {
     }
 }
 
+/// Opens one account from the rail, or switches to it. The active
+/// account never restarts: while its window is live this returns
+/// focus, and once destroyed it summons and rebuilds through the
+/// existing path. An inactive account goes through the same switch
+/// as the tray menu and the palette, restart confirmation included.
+/// The caller has already revalidated `id` against `registry`.
+fn open_or_switch_profile(app: &AppHandle, id: &str, registry: &Registry) {
+    if id == registry.active_id {
+        let phase = app.state::<AppCore>().phase_now();
+        if matches!(phase, Phase::Destroyed | Phase::Destroying)
+            || app.get_webview_window(WINDOW_LABEL).is_none()
+        {
+            windowing::summon(app);
+        } else {
+            focus_main(app);
+        }
+    } else {
+        tray::switch_profile(app, id);
+    }
+}
+
+/// Whether the active profile's window exists right now. Only the
+/// active profile can be live in the restart based model.
+fn active_window_live(app: &AppHandle) -> bool {
+    let phase = app.state::<AppCore>().phase_now();
+    !matches!(phase, Phase::Destroyed | Phase::Destroying)
+        && app.get_webview_window(WINDOW_LABEL).is_some()
+}
+
 /// Routes one bridge request. Fixed chrome actions run as before,
 /// except the palette open and close names, which work in and out
 /// of compact mode and so bypass the compact gate. Palette
 /// activation is revalidated against a fresh catalog inside
-/// `command_palette::activate`. Rail switches are revalidated
-/// against a fresh registry snapshot and gated on compact mode,
-/// because the rail lives in the left strip. Rail reorder is
+/// `command_palette::activate`. Rail switches and rail menus are
+/// revalidated against a fresh registry snapshot and gated on
+/// compact mode, because the rail lives in the left strip.
+/// Rail reorder is
 /// revalidated and then deliberately not acted on yet: it lands in
 /// its own change. Returns whether the request was handled.
 pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
@@ -853,25 +891,22 @@ pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
                 log::warn!("shell request refused: it names nothing in the registry");
                 return false;
             }
-            if id == registry.active_id {
-                // Clicking the active account never restarts. While
-                // its window is live it just returns focus; once
-                // destroyed it summons and rebuilds through the
-                // existing path.
-                let phase = app.state::<AppCore>().phase_now();
-                if matches!(phase, Phase::Destroyed | Phase::Destroying)
-                    || app.get_webview_window(WINDOW_LABEL).is_none()
-                {
-                    windowing::summon(app);
-                } else {
-                    focus_main(app);
-                }
-            } else {
-                // The same path as the tray menu and the palette,
-                // including the restart confirmation.
-                tray::switch_profile(app, &id);
-            }
+            open_or_switch_profile(app, &id, &registry);
             sync(app);
+            true
+        }
+        ShellRequest::RailMenu(id) => {
+            let config = app.state::<AppCore>().config_snapshot();
+            if !config.experimental_compact_shell {
+                log::warn!("rail menu refused while compact mode is off");
+                return false;
+            }
+            let registry = app.state::<AppCore>().registry_snapshot();
+            if !validate_request(&ShellRequest::RailMenu(id.clone()), &registry, &config) {
+                log::warn!("shell request refused: it names nothing in the registry");
+                return false;
+            }
+            show_profile_menu(app, &id);
             true
         }
         request @ ShellRequest::RailReorder { .. } => {
@@ -1219,10 +1254,366 @@ fn show_context_menu(app: &AppHandle, side: Side) {
     }
 }
 
+
+/// Menu id prefixes for one account rail row. The profile id
+/// follows the prefix, and dispatch revalidates it against the
+/// registry, so a row can only ever act on a profile that exists.
+pub const RAIL_OPEN_PREFIX: &str = "rail-open:";
+pub const RAIL_RENAME_PREFIX: &str = "rail-rename:";
+pub const RAIL_ACCENT_PREFIX: &str = "rail-accent:";
+pub const RAIL_ACCENT_CUSTOM_PREFIX: &str = "rail-accent-custom:";
+pub const RAIL_QUIET_PREFIX: &str = "rail-quiet:";
+pub const RAIL_DESTROY_PREFIX: &str = "rail-destroy:";
+pub const RAIL_DELETE_PREFIX: &str = "rail-delete:";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileMenuRowKind {
+    Item,
+    Check(bool),
+    /// The accent presets, checked against the profile's colour,
+    /// plus a custom hex row. Built as a submenu; the row id and
+    /// label here name the submenu itself.
+    AccentSubmenu,
+    Separator,
+}
+
+/// One row of an account's rail menu (issues 24 and 36).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileMenuRow {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub kind: ProfileMenuRowKind,
+}
+
+/// The menu for one rail account: contextual, at most 9 rows, and
+/// every row acts on that account. Rows the shell cannot honour
+/// are absent rather than decorative. There is no open in new
+/// window row, because live parallel windows are not safe yet,
+/// and no quiet or destroy row for an inactive profile, because
+/// only the active profile has a loaded config or a window.
+/// Delete sits alone below a separator and is disabled, with the
+/// reason in the label, for the active and default profiles,
+/// which `profiles::delete` refuses. An unknown id gets no menu.
+pub fn profile_menu(
+    registry: &Registry,
+    config: &Config,
+    profile_id: &str,
+    active_live: bool,
+) -> Vec<ProfileMenuRow> {
+    let Some(profile) = registry
+        .profiles
+        .iter()
+        .find(|profile| profile.id == profile_id)
+    else {
+        return Vec::new();
+    };
+    let active = profile.id == registry.active_id;
+    let row = |id: String, label: String, enabled: bool, kind: ProfileMenuRowKind| {
+        ProfileMenuRow {
+            id,
+            label,
+            enabled,
+            kind,
+        }
+    };
+    let mut rows = vec![
+        row(
+            format!("{RAIL_OPEN_PREFIX}{}", profile.id),
+            if active && active_live {
+                format!("Open {}", profile.name)
+            } else if active {
+                "Reopen window".to_string()
+            } else {
+                format!("Switch to {} (restarts Ruse)", profile.name)
+            },
+            true,
+            ProfileMenuRowKind::Item,
+        ),
+        row(
+            format!("{RAIL_RENAME_PREFIX}{}", profile.id),
+            "Rename profile\u{2026}".to_string(),
+            true,
+            ProfileMenuRowKind::Item,
+        ),
+        row(
+            format!("{RAIL_ACCENT_PREFIX}{}", profile.id),
+            "Accent colour".to_string(),
+            true,
+            ProfileMenuRowKind::AccentSubmenu,
+        ),
+    ];
+    if active {
+        // Quiet notifications is a per-profile setting, and only
+        // the active profile's config is loaded, so the row exists
+        // only there and toggles through the tray handler.
+        rows.push(row(
+            format!("{RAIL_QUIET_PREFIX}{}", profile.id),
+            "Quiet notifications (this profile)".to_string(),
+            true,
+            ProfileMenuRowKind::Check(config.notifications_quiet),
+        ));
+        if active_live {
+            // The same gate as the tray Destroy now row: greyed
+            // out while destroy is disabled, with the reason said.
+            // `windowing::destroy_now` checks again at dispatch.
+            rows.push(row(
+                format!("{RAIL_DESTROY_PREFIX}{}", profile.id),
+                if config.destroy_enabled {
+                    "Destroy window now".to_string()
+                } else {
+                    "Destroy window now (enable destroy first)".to_string()
+                },
+                config.destroy_enabled,
+                ProfileMenuRowKind::Item,
+            ));
+        }
+    }
+    rows.push(row(
+        String::new(),
+        String::new(),
+        false,
+        ProfileMenuRowKind::Separator,
+    ));
+    let delete_refusal = if profile.id == profiles::DEFAULT_ID {
+        Some("default profile")
+    } else if active {
+        Some("active profile")
+    } else {
+        None
+    };
+    rows.push(row(
+        format!("{RAIL_DELETE_PREFIX}{}", profile.id),
+        match delete_refusal {
+            Some(reason) => format!("Delete profile ({reason})"),
+            None => "Delete profile\u{2026}".to_string(),
+        },
+        delete_refusal.is_none(),
+        ProfileMenuRowKind::Item,
+    ));
+    rows
+}
+
+/// Right-click, long-press and Shift+F10 on a rail button land
+/// here. The menu is built fresh from the registry and config so
+/// its check marks and refusals are current, kept alive in state
+/// while shown, and dispatched by id through the app menu
+/// handler in main.rs, like the strip context menu.
+fn show_profile_menu(app: &AppHandle, profile_id: &str) {
+    let Some(window) = app.get_webview_window(LEFT_LABEL) else {
+        return;
+    };
+    let config = app.state::<AppCore>().config_snapshot();
+    let registry = app.state::<AppCore>().registry_snapshot();
+    let rows = profile_menu(&registry, &config, profile_id, active_window_live(app));
+    if rows.is_empty() {
+        return;
+    }
+    let current_accent = registry
+        .profiles
+        .iter()
+        .find(|profile| profile.id == profile_id)
+        .and_then(|profile| profiles::normalize_accent(&profile.accent));
+    let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
+    for spec in &rows {
+        let built: tauri::Result<Box<dyn IsMenuItem<Wry>>> = match &spec.kind {
+            ProfileMenuRowKind::Item => {
+                MenuItem::with_id(app, &spec.id, &spec.label, spec.enabled, None::<&str>)
+                    .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>)
+            }
+            ProfileMenuRowKind::Check(checked) => CheckMenuItem::with_id(
+                app,
+                &spec.id,
+                &spec.label,
+                spec.enabled,
+                *checked,
+                None::<&str>,
+            )
+            .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>),
+            ProfileMenuRowKind::Separator => PredefinedMenuItem::separator(app)
+                .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>),
+            ProfileMenuRowKind::AccentSubmenu => {
+                let mut submenu = SubmenuBuilder::new(app, &spec.label);
+                let mut accent_items: Vec<CheckMenuItem<Wry>> = Vec::new();
+                let mut failed = false;
+                for (index, (preset, name)) in profiles::ACCENT_PRESETS
+                    .iter()
+                    .zip(profiles::ACCENT_PRESET_NAMES.iter())
+                    .enumerate()
+                {
+                    match CheckMenuItem::with_id(
+                        app,
+                        format!("{RAIL_ACCENT_PREFIX}{profile_id}:{index}"),
+                        format!("{name} {preset}"),
+                        true,
+                        current_accent.as_deref() == Some(*preset),
+                        None::<&str>,
+                    ) {
+                        Ok(item) => {
+                            submenu = submenu.item(&item);
+                            accent_items.push(item);
+                        }
+                        Err(error) => {
+                            log::warn!("could not build an accent row: {error}");
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+                if failed {
+                    return;
+                }
+                let separator = match PredefinedMenuItem::separator(app) {
+                    Ok(separator) => separator,
+                    Err(error) => {
+                        log::warn!("could not build the accent separator: {error}");
+                        return;
+                    }
+                };
+                let custom = match MenuItem::with_id(
+                    app,
+                    format!("{RAIL_ACCENT_CUSTOM_PREFIX}{profile_id}"),
+                    "Custom hex\u{2026}",
+                    true,
+                    None::<&str>,
+                ) {
+                    Ok(item) => item,
+                    Err(error) => {
+                        log::warn!("could not build the custom accent row: {error}");
+                        return;
+                    }
+                };
+                submenu
+                    .item(&separator)
+                    .item(&custom)
+                    .build()
+                    .map(|item| Box::new(item) as Box<dyn IsMenuItem<Wry>>)
+            }
+        };
+        match built {
+            Ok(item) => items.push(item),
+            Err(error) => {
+                log::warn!("could not build profile menu row {}: {error}", spec.id);
+                return;
+            }
+        }
+    }
+    let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|item| item.as_ref()).collect();
+    let menu = match MenuBuilder::new(app).items(&refs).build() {
+        Ok(menu) => menu,
+        Err(error) => {
+            log::warn!("could not build the profile menu: {error}");
+            return;
+        }
+    };
+    if let Some(chrome) = app.try_state::<ShellChrome>() {
+        if let Ok(mut held) = chrome.menu.lock() {
+            *held = Some(menu.clone());
+        }
+    }
+    if let Err(error) = window.popup_menu(&menu) {
+        log::warn!("could not show the profile menu: {error}");
+    }
+}
+
+/// One parsed profile menu pick: the action name, the profile id
+/// it names, and the accent preset index where one applies.
+/// Anything else returns `None`; profile ids are slugs and never
+/// contain a colon, so the split is unambiguous.
+fn parse_profile_menu_id(id: &str) -> Option<(&'static str, &str, Option<usize>)> {
+    for (prefix, action) in [
+        (RAIL_OPEN_PREFIX, "open"),
+        (RAIL_RENAME_PREFIX, "rename"),
+        (RAIL_ACCENT_CUSTOM_PREFIX, "accent-custom"),
+        (RAIL_QUIET_PREFIX, "quiet"),
+        (RAIL_DESTROY_PREFIX, "destroy"),
+        (RAIL_DELETE_PREFIX, "delete"),
+    ] {
+        if let Some(profile_id) = id.strip_prefix(prefix) {
+            return is_slug_id(profile_id).then_some((action, profile_id, None));
+        }
+    }
+    let rest = id.strip_prefix(RAIL_ACCENT_PREFIX)?;
+    let (profile_id, index) = rest.rsplit_once(':')?;
+    if !is_slug_id(profile_id) {
+        return None;
+    }
+    let index = parse_index(index)?;
+    (index < profiles::ACCENT_PRESETS.len()).then_some(("accent", profile_id, Some(index)))
+}
+
+/// Dispatches one profile menu pick. The id is revalidated
+/// against a fresh registry snapshot and the compact gate, and
+/// each action rechecks its own protection, so a stale menu
+/// cannot rename, recolour, quiet, destroy or delete a profile
+/// the menu would no longer offer that row for. The flows
+/// themselves are the tray flows, shared rather than copied.
+fn on_profile_menu_event(app: &AppHandle, id: &str) {
+    let Some((action, profile_id, accent_index)) = parse_profile_menu_id(id) else {
+        log::warn!("profile menu id refused: {id}");
+        return;
+    };
+    let config = app.state::<AppCore>().config_snapshot();
+    if !config.experimental_compact_shell {
+        log::warn!("profile menu pick refused while compact mode is off");
+        return;
+    }
+    let registry = app.state::<AppCore>().registry_snapshot();
+    if !registry
+        .profiles
+        .iter()
+        .any(|profile| profile.id == profile_id)
+    {
+        log::warn!("profile menu pick refused: it names nothing in the registry");
+        return;
+    }
+    let active = profile_id == registry.active_id;
+    match action {
+        "open" => {
+            open_or_switch_profile(app, profile_id, &registry);
+            sync(app);
+        }
+        "rename" => tray::rename_profile_flow(app.clone(), profile_id.to_string()),
+        "accent" => {
+            if let Some(preset) = accent_index.and_then(|index| profiles::ACCENT_PRESETS.get(index)) {
+                tray::set_profile_accent(app, profile_id, preset);
+            }
+        }
+        "accent-custom" => tray::custom_accent_flow(app.clone(), profile_id.to_string()),
+        "quiet" => {
+            // Only the active profile's config is loaded. The
+            // toggle itself is the tray handler, so the tray
+            // check mark and the config cannot drift from here.
+            if active {
+                tray::on_menu(app, "notifications-quiet");
+            }
+        }
+        "destroy" => {
+            if active && active_window_live(app) {
+                windowing::destroy_now(app);
+                sync(app);
+            }
+        }
+        "delete" => {
+            // The same protections as the tray menu and
+            // `profiles::delete`, checked again here; the flow
+            // confirms in plain language before anything goes.
+            if !active && profile_id != profiles::DEFAULT_ID {
+                tray::delete_profile_flow(app.clone(), profile_id.to_string());
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Context menu picks arrive through the app level menu handler.
 /// Ids are prefixed so tray rows, which share that handler, are
 /// never mistaken for chrome actions.
 pub fn on_menu_event(app: &AppHandle, id: &str) {
+    if id.starts_with("rail-") {
+        on_profile_menu_event(app, id);
+        return;
+    }
     if let Some(profile_id) = id.strip_prefix(SWITCH_PROFILE_PREFIX) {
         tray::switch_profile(app, profile_id);
         return;
@@ -1355,6 +1746,10 @@ mod tests {
                 ShellRequest::RailSwitch("default".to_string()),
             ),
             (
+                "ruse-shell://action/rail-menu/work-2",
+                ShellRequest::RailMenu("work-2".to_string()),
+            ),
+            (
                 "ruse-shell://action/rail-reorder/work/0",
                 ShellRequest::RailReorder {
                     id: "work".to_string(),
@@ -1384,6 +1779,11 @@ mod tests {
             "ruse-shell://action/rail-switch",
             "ruse-shell://action/rail-switch/",
             "ruse-shell://action/rail-switch/work/extra",
+            "ruse-shell://action/rail-menu",
+            "ruse-shell://action/rail-menu/",
+            "ruse-shell://action/rail-menu/work/extra",
+            "ruse-shell://action/rail-menu/%64efault",
+            "ruse-shell://action/rail-menu/Work",
             "ruse-shell://action/rail-reorder/work",
             "ruse-shell://action/rail-reorder/work/1/extra",
             // Traversal and percent-encoding are refused, not decoded.
@@ -1457,6 +1857,16 @@ mod tests {
         ));
         assert!(!validate_request(
             &ShellRequest::RailSwitch("gone".to_string()),
+            &registry,
+            &config
+        ));
+        assert!(validate_request(
+            &ShellRequest::RailMenu("work".to_string()),
+            &registry,
+            &config
+        ));
+        assert!(!validate_request(
+            &ShellRequest::RailMenu("gone".to_string()),
             &registry,
             &config
         ));
@@ -1639,6 +2049,121 @@ mod tests {
         assert!(menu.iter().any(|spec| spec.id == "shell-add-account"));
         // The mode switch sits last, apart from navigation rows.
         assert_eq!(menu.last().map(|spec| spec.id), Some("shell-compact-off"));
+    }
+
+
+    #[test]
+    fn profile_menu_rows_match_the_account_state() {
+        let registry = rail_registry();
+        let config = Config {
+            destroy_enabled: true,
+            notifications_quiet: true,
+            ..Config::default()
+        };
+        let labels =
+            |rows: &[ProfileMenuRow]| rows.iter().map(|row| row.label.clone()).collect::<Vec<_>>();
+        // Inactive: switch states the restart, no quiet or destroy
+        // row exists for a profile with no loaded config or
+        // window, and delete is enabled below its separator.
+        let rows = profile_menu(&registry, &config, "work", true);
+        assert!(rows.len() <= 9, "issue 36 caps the menu at 9 rows");
+        assert_eq!(
+            labels(&rows),
+            [
+                "Switch to Work Account (restarts Ruse)",
+                "Rename profile\u{2026}",
+                "Accent colour",
+                "",
+                "Delete profile\u{2026}",
+            ]
+        );
+        assert_eq!(rows[3].kind, ProfileMenuRowKind::Separator);
+        assert!(rows[4].enabled);
+        // Active and live: open, the quiet check carries the
+        // config state, destroy is offered while enabled, and
+        // delete is disabled with its reason.
+        let rows = profile_menu(&registry, &config, "default", true);
+        assert!(rows.len() <= 9);
+        assert_eq!(rows[0].label, "Open Default");
+        let quiet = rows
+            .iter()
+            .find(|row| row.id == "rail-quiet:default")
+            .expect("quiet row for the active profile");
+        assert_eq!(quiet.kind, ProfileMenuRowKind::Check(true));
+        let destroy = rows
+            .iter()
+            .find(|row| row.id == "rail-destroy:default")
+            .expect("destroy row while live and enabled");
+        assert!(destroy.enabled);
+        let delete = rows.last().expect("delete row");
+        assert_eq!(delete.label, "Delete profile (default profile)");
+        assert!(!delete.enabled);
+        // Destroy disabled in config: the row stays, greyed, and
+        // says why, like the tray row.
+        let protected = Config {
+            destroy_enabled: false,
+            ..config.clone()
+        };
+        let rows = profile_menu(&registry, &protected, "default", true);
+        let destroy = rows
+            .iter()
+            .find(|row| row.id == "rail-destroy:default")
+            .expect("destroy row while live");
+        assert!(!destroy.enabled);
+        assert_eq!(destroy.label, "Destroy window now (enable destroy first)");
+        // Active and destroyed: reopen, and no destroy row for a
+        // window that does not exist.
+        let rows = profile_menu(&registry, &config, "default", false);
+        assert_eq!(rows[0].label, "Reopen window");
+        assert!(!rows.iter().any(|row| row.id.starts_with("rail-destroy:")));
+        // An unknown id gets no menu at all.
+        assert!(profile_menu(&registry, &config, "gone", true).is_empty());
+    }
+
+    #[test]
+    fn profile_menu_delete_refuses_the_active_profile() {
+        // The default profile is deletable from neither state;
+        // a non-default active profile is refused as active.
+        let mut registry = rail_registry();
+        registry.active_id = "work".to_string();
+        let rows = profile_menu(&registry, &Config::default(), "work", true);
+        let delete = rows.last().expect("delete row");
+        assert_eq!(delete.label, "Delete profile (active profile)");
+        assert!(!delete.enabled);
+        let rows = profile_menu(&registry, &Config::default(), "default", true);
+        let delete = rows.last().expect("delete row");
+        assert_eq!(delete.label, "Delete profile (default profile)");
+        assert!(!delete.enabled);
+    }
+
+    #[test]
+    fn profile_menu_ids_parse_only_as_built() {
+        assert_eq!(
+            parse_profile_menu_id("rail-open:work"),
+            Some(("open", "work", None))
+        );
+        assert_eq!(
+            parse_profile_menu_id("rail-accent:work-2:3"),
+            Some(("accent", "work-2", Some(3)))
+        );
+        assert_eq!(
+            parse_profile_menu_id("rail-accent-custom:work"),
+            Some(("accent-custom", "work", None))
+        );
+        for id in [
+            "rail-open:",
+            "rail-open:Work",
+            "rail-open:work:extra",
+            "rail-accent:work",
+            "rail-accent:work:6",
+            "rail-accent:work:-1",
+            "rail-accent:work:01",
+            "rail-delete:../config",
+            "rail-unknown:work",
+            "profile-delete:work",
+        ] {
+            assert_eq!(parse_profile_menu_id(id), None, "{id}");
+        }
     }
 
     #[test]

@@ -624,7 +624,7 @@ pub fn new_profile_flow(app: AppHandle) {
     });
 }
 
-fn rename_profile_flow(app: AppHandle, id: String) {
+pub(crate) fn rename_profile_flow(app: AppHandle, id: String) {
     thread::spawn(move || {
         let Some(current) = profile_name(&app, &id) else {
             return;
@@ -654,7 +654,7 @@ fn rename_profile_flow(app: AppHandle, id: String) {
     });
 }
 
-fn delete_profile_flow(app: AppHandle, id: String) {
+pub(crate) fn delete_profile_flow(app: AppHandle, id: String) {
     thread::spawn(move || {
         let Some(name) = profile_name(&app, &id) else {
             return;
@@ -684,19 +684,24 @@ fn delete_profile_flow(app: AppHandle, id: String) {
     });
 }
 
-/// Applies an accent colour to the active profile, persists it, and
-/// repaints the window border and tray icon in place. No restart: the
-/// accent is shell paint, not profile data.
-fn set_active_accent(app: &AppHandle, accent: &str) {
+/// Applies an accent colour to one profile, persists it, and
+/// refreshes the tray menu and the account rail. The window border
+/// and tray icon are repainted in place only when the profile is the
+/// active one, since they paint the active profile. No restart: the
+/// accent is shell paint, not profile data. The tray menu edits the
+/// active profile through here; the rail menu names its own profile.
+pub(crate) fn set_profile_accent(app: &AppHandle, id: &str, accent: &str) {
     let core = app.state::<AppCore>();
-    let active_id = core.registry_snapshot().active_id;
+    let is_active = core.registry_snapshot().active_id == id;
     let (result, saved) =
-        core.update_registry(|registry| profiles::set_accent(registry, &active_id, accent));
+        core.update_registry(|registry| profiles::set_accent(registry, id, accent));
     match (result, saved) {
         (Ok(()), Ok(())) => {
-            log::info!("accent colour for profile {active_id} set to {accent}");
-            windowing::repaint_window_frame(app);
-            refresh_accent_icon(app);
+            log::info!("accent colour for profile {id} set to {accent}");
+            if is_active {
+                windowing::repaint_window_frame(app);
+                refresh_accent_icon(app);
+            }
             refresh_profiles_menu(app);
         }
         (Err(error), _) => dialogs::tell(
@@ -710,23 +715,21 @@ fn set_active_accent(app: &AppHandle, accent: &str) {
     }
 }
 
-fn custom_accent_flow(app: AppHandle) {
+pub(crate) fn custom_accent_flow(app: AppHandle, id: String) {
     thread::spawn(move || {
         let registry = app.state::<AppCore>().registry_snapshot();
-        let current = profiles::active_profile(&registry)
-            .map(|profile| profile.accent.clone())
-            .unwrap_or_default();
-        let Some(entered) = dialogs::ask_text(
-            "Accent colour",
-            "Hex colour for the active profile, for example #4cc2ff:",
-            &current,
-        ) else {
+        let Some(profile) = registry.profiles.iter().find(|profile| profile.id == id) else {
+            return;
+        };
+        let current = profile.accent.clone();
+        let prompt = format!("Hex colour for \"{}\", for example #4cc2ff:", profile.name);
+        let Some(entered) = dialogs::ask_text("Accent colour", &prompt, &current) else {
             return;
         };
         let app = app.clone();
         let _ = app
             .clone()
-            .run_on_main_thread(move || set_active_accent(&app, entered.trim()));
+            .run_on_main_thread(move || set_profile_accent(&app, &id, entered.trim()));
     });
 }
 
@@ -894,12 +897,16 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         return;
     }
     if let Some(accent) = id.strip_prefix("profile-accent:") {
-        set_active_accent(app, accent);
+        let active_id = app.state::<AppCore>().registry_snapshot().active_id;
+        set_profile_accent(app, &active_id, accent);
         return;
     }
     match id {
         "profile-new" => new_profile_flow(app.clone()),
-        "profile-accent-custom" => custom_accent_flow(app.clone()),
+        "profile-accent-custom" => {
+            let active_id = app.state::<AppCore>().registry_snapshot().active_id;
+            custom_accent_flow(app.clone(), active_id);
+        }
         "open" => windowing::summon(app),
         "screenshot" => windowing::screenshot_to_clipboard(app),
         "check-updates" => updater::check_from_menu(app),
