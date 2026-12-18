@@ -221,7 +221,10 @@ mod tests {
             if id == "main" {
                 // A slug, but its label is still namespaced, so it can
                 // never collide with the primary window.
-                assert_eq!(label_for_profile(id, false).as_deref(), Some("profile-main"));
+                assert_eq!(
+                    label_for_profile(id, false).as_deref(),
+                    Some("profile-main")
+                );
             } else {
                 assert_eq!(label_for_profile(id, false), None, "{id:?} must be refused");
             }
@@ -257,7 +260,11 @@ mod tests {
         registry.get_mut("work").expect("work slot").phase = Phase::Destroyed;
         assert_eq!(registry.primary().phase, Phase::Visible);
         assert_eq!(
-            registry.get("work").expect("work slot").paths.webview_gpu_on,
+            registry
+                .get("work")
+                .expect("work slot")
+                .paths
+                .webview_gpu_on,
             PathBuf::from("/data/profiles/work/webview2")
         );
         // The destroyed slot holds no WebView, so the memory guard

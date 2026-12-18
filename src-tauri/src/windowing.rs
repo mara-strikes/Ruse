@@ -964,9 +964,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             shell_chrome::close_overlays(app);
             let core = app.state::<AppCore>();
             if core.take_rebuild_pending() {
-                let target = core
-                    .take_rebuild_target()
-                    .unwrap_or(RebuildTarget::Visible);
+                let target = core.take_rebuild_target().unwrap_or(RebuildTarget::Visible);
                 log::info!("the window is gone, rebuilding it as {target:?}");
                 rebuild_window(app, target);
             }
