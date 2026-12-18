@@ -9,16 +9,17 @@
 //! Only the primary slot is created today, for the active profile, and
 //! it keeps the historical `main` label so every existing lookup keeps
 //! working. No second window is built yet. The remaining work before a
-//! second window may open is listed in `docs/multi-window.md`: the tray,
-//! hotkeys, compact shell chrome, zoom and downloads still address the
-//! primary window only. Each slot owns its profile's config (gate 1 of
-//! `docs/multi-window.md`), loaded from and saved to that profile's own
-//! config file, so a second window can never write its settings into
-//! the primary profile's file. Since gate 2a the state accessors and
-//! the windowing actions are label-keyed and mini mode geometry lives
-//! in the slot; gate 2b routes the remaining primary-addressed
-//! handlers (tray, hotkeys, zoom, shell chrome, downloads,
-//! permissions, webview hooks).
+//! second window may open is listed in `docs/multi-window.md`. Each
+//! slot owns its profile's config (gate 1 of `docs/multi-window.md`),
+//! loaded from and saved to that profile's own config file, so a
+//! second window can never write its settings into the primary
+//! profile's file. Since gate 2a the state accessors and the
+//! windowing actions are label-keyed and mini mode geometry lives in
+//! the slot; since gate 2b the per-window handlers (zoom, downloads,
+//! permissions, webview hooks, profile keys, shell chrome host
+//! routing) act on the window they were invoked for. The tray and
+//! the single-instance summon rule remain primary-addressed until
+//! gate 4.
 
 use std::time::Instant;
 
@@ -32,8 +33,9 @@ pub const MAX_RECORDED_URLS: usize = 20;
 
 /// The Tauri window label for a profile's window.
 ///
-/// The primary window keeps `main` whichever profile is active, because
-/// the tray, hotkeys and shell chrome address it by that label today.
+/// The primary window keeps `main` whichever profile is active, so
+/// existing lookups, the tray and the capability file keep matching
+/// it.
 /// A secondary window gets `profile-<id>`. Profile ids are slugs, but a
 /// hand-edited registry can hold anything, so an id outside the slug
 /// alphabet is refused instead of being turned into a label that could
@@ -322,5 +324,33 @@ mod tests {
         // The destroyed slot holds no WebView, so the memory guard
         // only prices the primary window.
         assert_eq!(registry.live_count(), 1);
+    }
+
+    #[test]
+    fn the_capability_file_covers_secondary_windows_and_grants_nothing() {
+        // The Tauri capability schema takes glob patterns in the
+        // windows list (for example `admin-*`), so `profile-*`
+        // matches every secondary label `label_for_profile` can
+        // produce. The permission set stays empty: a secondary
+        // window gets exactly the Tauri API access the primary
+        // window has, which is none (issue #7, gate 2b).
+        let text = include_str!("../capabilities/default.json");
+        let value: serde_json::Value =
+            serde_json::from_str(text).expect("the capability file is valid JSON");
+        assert_eq!(
+            value["windows"],
+            serde_json::json!(["main", "profile-*"]),
+            "primary and secondary windows share one capability"
+        );
+        assert_eq!(
+            value["permissions"],
+            serde_json::json!([]),
+            "the capability grants nothing"
+        );
+        let secondary = label_for_profile("work", false).expect("slug id");
+        assert!(
+            secondary.starts_with("profile-"),
+            "secondary labels fall under the profile-* pattern"
+        );
     }
 }
