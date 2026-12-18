@@ -8,6 +8,7 @@ mod downloads;
 mod hotkeys;
 mod hud;
 mod logging;
+mod native_replay;
 mod navigation;
 mod notify;
 // Palette constants also serve the HTML pages, which repeat the

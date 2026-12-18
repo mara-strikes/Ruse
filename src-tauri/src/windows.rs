@@ -469,14 +469,17 @@ mod tests {
         // matches every secondary label `label_for_profile` can
         // produce. The permission set stays empty: a secondary
         // window gets exactly the Tauri API access the primary
-        // window has, which is none (issue #7, gate 2b).
+        // window has, which is none (issue #7, gate 2b). The
+        // native-replay window (issue #40) is listed explicitly
+        // under the same empty permission set, so the local
+        // replay page gets no Tauri API access either.
         let text = include_str!("../capabilities/default.json");
         let value: serde_json::Value =
             serde_json::from_str(text).expect("the capability file is valid JSON");
         assert_eq!(
             value["windows"],
-            serde_json::json!(["main", "profile-*"]),
-            "primary and secondary windows share one capability"
+            serde_json::json!(["main", "profile-*", "native-replay"]),
+            "every window shares one capability that grants nothing"
         );
         assert_eq!(
             value["permissions"],
