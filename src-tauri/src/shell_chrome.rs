@@ -134,7 +134,10 @@ pub enum ShellRequest {
     /// `rail-reorder/<profile-id>/<index>`. The index is clamped to
     /// the registry bounds when the reorder itself lands; parsing
     /// only requires a plain non-negative integer.
-    RailReorder { id: String, index: usize },
+    RailReorder {
+        id: String,
+        index: usize,
+    },
 }
 
 /// The slug charset `profiles::allocate_id` hands out: lowercase
@@ -143,9 +146,7 @@ pub enum ShellRequest {
 /// rather than decoded, so an encoded segment can never smuggle a
 /// separator or a traversal past the parser.
 fn is_slug_id(text: &str) -> bool {
-    let slug_byte = |byte: u8| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
-    };
+    let slug_byte = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
     !text.is_empty()
         && text.len() <= 48
         && !text.starts_with('-')
@@ -237,12 +238,11 @@ pub fn parse_shell_url(url: &Url) -> Option<ShellRequest> {
         ["", "rail-switch", profile_id] if is_slug_id(profile_id) => {
             Some(ShellRequest::RailSwitch((*profile_id).to_string()))
         }
-        ["", "rail-reorder", profile_id, index] if is_slug_id(profile_id) => {
-            parse_index(index).map(|index| ShellRequest::RailReorder {
+        ["", "rail-reorder", profile_id, index] if is_slug_id(profile_id) => parse_index(index)
+            .map(|index| ShellRequest::RailReorder {
                 id: (*profile_id).to_string(),
                 index,
-            })
-        }
+            }),
         _ => None,
     }
 }
@@ -259,9 +259,9 @@ pub fn validate_request(request: &ShellRequest, registry: &Registry) -> bool {
     let profile_exists = |id: &str| registry.profiles.iter().any(|profile| profile.id == id);
     match request {
         ShellRequest::Chrome(_) => true,
-        ShellRequest::PaletteActivate(entry_id) => {
-            entry_id.strip_prefix("profile:").is_some_and(profile_exists)
-        }
+        ShellRequest::PaletteActivate(entry_id) => entry_id
+            .strip_prefix("profile:")
+            .is_some_and(profile_exists),
         ShellRequest::RailSwitch(id) => profile_exists(id),
         ShellRequest::RailReorder { id, .. } => profile_exists(id),
     }
@@ -1176,7 +1176,10 @@ mod tests {
     #[test]
     fn only_fixed_action_names_parse() {
         let url: Url = "ruse-shell://action/pin-left".parse().expect("url");
-        assert_eq!(parse_shell_url(&url), Some(ShellRequest::Chrome(Action::PinLeft)));
+        assert_eq!(
+            parse_shell_url(&url),
+            Some(ShellRequest::Chrome(Action::PinLeft))
+        );
         for text in [
             "ruse-shell://action/../../config",
             "ruse-shell://action/run-anything",
@@ -1303,11 +1306,20 @@ mod tests {
             ],
         };
         // Fixed actions need no registry entry.
-        assert!(validate_request(&ShellRequest::Chrome(Action::Back), &registry));
+        assert!(validate_request(
+            &ShellRequest::Chrome(Action::Back),
+            &registry
+        ));
         // Ids that exist right now pass; ids that do not, however
         // well shaped, are refused at dispatch.
-        assert!(validate_request(&ShellRequest::RailSwitch("work".to_string()), &registry));
-        assert!(!validate_request(&ShellRequest::RailSwitch("gone".to_string()), &registry));
+        assert!(validate_request(
+            &ShellRequest::RailSwitch("work".to_string()),
+            &registry
+        ));
+        assert!(!validate_request(
+            &ShellRequest::RailSwitch("gone".to_string()),
+            &registry
+        ));
         assert!(validate_request(
             &ShellRequest::RailReorder {
                 id: "default".to_string(),
