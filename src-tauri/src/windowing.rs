@@ -7,7 +7,7 @@ use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, WindowState};
 use crate::state::{
     rebuild_target, Action, AppCore, Event, Paths, Phase, RebuildTarget, AUTOSTART_ARG, START_URL,
     WINDOW_LABEL,
@@ -280,6 +280,7 @@ pub fn create_window_in(app: &AppHandle, target: RebuildTarget) -> tauri::Result
         builder = builder.maximized(true);
     }
 
+    clear_mini(app);
     let window = builder.build()?;
     log::info!("window built in {} ms", created_at.elapsed().as_millis());
     if config.oled_black {
@@ -444,6 +445,121 @@ pub fn toggle(app: &AppHandle) {
     summon(app);
 }
 
+/// Mini mode: the window collapsed to the 200 by 120 minimum as a status
+/// strip. The pre-collapse geometry lives here, in memory only, and mini
+/// geometry is never written to the config, so the saved normal geometry
+/// cannot be overwritten by the strip. Mini mode does not hide, suspend, or
+/// start any destroy clock: the page keeps running exactly as it was.
+static MINI_RESTORE: Mutex<Option<WindowState>> = Mutex::new(None);
+
+pub fn mini_active() -> bool {
+    MINI_RESTORE
+        .lock()
+        .map(|state| state.is_some())
+        .unwrap_or(false)
+}
+
+/// The geometry expand returns to. Pure, so the save and restore split is
+/// tested without a window: collapse stores the normal geometry, expand
+/// hands back exactly that geometry, maximized included.
+pub fn mini_expand_geometry(restore: &WindowState) -> WindowState {
+    restore.clone()
+}
+
+pub fn toggle_mini(app: &AppHandle) {
+    if mini_active() {
+        expand_mini(app);
+    } else {
+        collapse_mini(app);
+    }
+}
+
+fn collapse_mini(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        // No live window to collapse. Summoning is the honest action; the
+        // next toggle collapses the window that appears.
+        log::info!("mini mode asked for with no window, summoning instead");
+        summon(app);
+        return;
+    };
+    if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false) {
+        summon(app);
+    }
+    // Save first, while the normal geometry is still on screen. From here the
+    // mini guard in save_window_state keeps the strip geometry out of the
+    // config.
+    save_window_state(app);
+    let restore = app.state::<AppCore>().config_snapshot().active_window();
+    if let Ok(mut state) = MINI_RESTORE.lock() {
+        *state = Some(restore.clone());
+    }
+    if window.is_maximized().unwrap_or(false) {
+        if let Err(error) = window.unmaximize() {
+            log::warn!("could not unmaximize for mini mode: {error}");
+        }
+    }
+    if let (Some(x), Some(y)) = (restore.x, restore.y) {
+        if let Err(error) = window.set_position(tauri::LogicalPosition::new(x as f64, y as f64)) {
+            log::warn!("could not place the mini strip: {error}");
+        }
+    }
+    if let Err(error) = window.set_size(tauri::LogicalSize::new(
+        config::MIN_WINDOW_WIDTH as f64,
+        config::MIN_WINDOW_HEIGHT as f64,
+    )) {
+        log::warn!("could not collapse to mini mode: {error}");
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    crate::tray::sync_mini(app, true);
+    log::info!("mini mode on");
+}
+
+fn expand_mini(app: &AppHandle) {
+    let restore = MINI_RESTORE.lock().ok().and_then(|mut state| state.take());
+    let Some(restore) = restore else {
+        return;
+    };
+    let geometry = mini_expand_geometry(&restore);
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
+            if position_is_on_screen(x, y, app) {
+                if let Err(error) =
+                    window.set_position(tauri::LogicalPosition::new(x as f64, y as f64))
+                {
+                    log::warn!("could not restore the window position: {error}");
+                }
+            }
+        }
+        if let Err(error) = window.set_size(tauri::LogicalSize::new(
+            geometry.width as f64,
+            geometry.height as f64,
+        )) {
+            log::warn!("could not restore the window size: {error}");
+        }
+        if geometry.maximized {
+            if let Err(error) = window.maximize() {
+                log::warn!("could not restore the maximized window: {error}");
+            }
+        }
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    crate::tray::sync_mini(app, false);
+    log::info!("mini mode off");
+}
+
+/// A destroyed or rebuilt window comes back at normal geometry, so any mini
+/// state from the lost window is dropped rather than applied to the new one.
+fn clear_mini(app: &AppHandle) {
+    if mini_active() {
+        if let Ok(mut state) = MINI_RESTORE.lock() {
+            *state = None;
+        }
+        crate::tray::sync_mini(app, false);
+    }
+}
+
 pub fn hide_to_tray(app: &AppHandle) {
     save_window_state(app);
     let actions = app.state::<AppCore>().dispatch(Event::Hide);
@@ -502,6 +618,7 @@ fn apply(app: &AppHandle, action: Action) {
 }
 
 fn destroy_window(app: &AppHandle) {
+    clear_mini(app);
     let core = app.state::<AppCore>();
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
         // Nothing to close, so the phase can move straight on.
@@ -681,6 +798,10 @@ pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
 }
 
 pub fn save_window_state(app: &AppHandle) {
+    // Mini geometry never overwrites the saved normal geometry.
+    if mini_active() {
+        return;
+    }
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
         return;
     };
@@ -721,6 +842,9 @@ pub fn settle_should_write(scheduled_generation: u64, current_generation: u64) -
 }
 
 fn schedule_settled_save(app: &AppHandle) {
+    if mini_active() {
+        return;
+    }
     SETTLE_GENERATION.fetch_add(1, Ordering::SeqCst);
     if SETTLE_WORKER.swap(true, Ordering::SeqCst) {
         return;
@@ -817,6 +941,14 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             schedule_settled_save(app);
         }
         WindowEvent::Resized(_) => {
+            // Double clicking the strip title bar maximises it. That is the
+            // shell-only expand gesture: a click on the page itself cannot
+            // be seen without injecting a script, which this project does
+            // not do for window management.
+            if mini_active() && window.is_maximized().unwrap_or(false) {
+                expand_mini(app);
+                return;
+            }
             schedule_settled_save(app);
             // Restored from the taskbar without a summon: the webview was
             // suspended on the way down and needs to come back (B8).
@@ -1096,5 +1228,34 @@ mod tests {
         assert!(!settle_should_write(1, 3));
         assert!(!settle_should_write(2, 3));
         assert!(settle_should_write(3, 3));
+    }
+    #[test]
+    fn mini_expand_returns_the_exact_pre_collapse_geometry() {
+        for restore in [
+            WindowState {
+                width: 1400,
+                height: 900,
+                x: Some(120),
+                y: Some(80),
+                maximized: false,
+            },
+            // Collapse while maximized: the restore geometry under the flag
+            // is what expand hands back, flag included.
+            WindowState {
+                width: 1000,
+                height: 700,
+                x: Some(30),
+                y: Some(40),
+                maximized: true,
+            },
+        ] {
+            assert_eq!(mini_expand_geometry(&restore), restore);
+        }
+    }
+
+    #[test]
+    fn mini_geometry_is_the_configured_minimum() {
+        assert_eq!(config::MIN_WINDOW_WIDTH, 200);
+        assert_eq!(config::MIN_WINDOW_HEIGHT, 120);
     }
 }
