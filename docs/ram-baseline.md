@@ -39,8 +39,9 @@ baseline table for #20.
   path itself never leaves memory.
 - The WebView2 process count column doubles as the native-mode proof:
   native-only mode must read zero, and the script prints a clear warning
-  if it does not. Replay numbers stay labelled replay and are never averaged with live
-  numbers.
+  if it does not. The current native-replay renderer uses WebView2, so its
+  count is expected to be nonzero. Replay numbers stay labelled replay and
+  are never averaged with live numbers.
 - First run on the Windows machine is a smoke test. One labelled sample
   is written to the CSV and the total is checked against Task Manager's private
   working set for the shell plus its WebView2 children before any baseline
@@ -59,16 +60,16 @@ WebView2 runtime: [from CSV]  GPU acceleration: [on/off]  Date: [date]
 | Destroyed (tray resident only) | webview | | | | | | | destroy is opt-in, enabled for this row only |
 | Restored after destroy, settled | webview | | | | | | | plus restore time below |
 | After 10x open/close, settled | webview | | | | | | | retained growth compared with the first settled row |
-| Settled empty chat | native or native-replay | | | | | | 0 | replay labelled, never mixed with live |
-| 500 turns with code, settled | native or native-replay | | | | | | 0 | |
-| Streaming or replay playback | native or native-replay | | | | | | 0 | |
+| Settled empty chat | native or native-replay | | | | | | | zero required only for native-only mode; replay labelled separately |
+| 500 turns with code, settled | native or native-replay | | | | | | | |
+| Streaming or replay playback | native or native-replay | | | | | | | |
 
 Restore time, destroy to interactive composer: [ ] s, median of 3, stopwatch.
 Draft check: type a draft, hide, restore, draft intact [yes/no]. Destroy
 with a draft present: behaviour noted, not assumed [what happened].
 Scroll check on the 500-turn chat: [describe smoothness and any stutter].
 
-Active RAM delta, native vs WebView2 at 500 turns: [ ] MiB private WS.
+Active RAM delta, native-only vs WebView2 at 500 turns (when available): [ ] MiB private WS.
 Assessment of the result: [one paragraph, including if the saving is small]
 
 ## The Windows measurement session
@@ -112,8 +113,8 @@ The numbers cannot be produced anywhere else. One session, in outline:
     throwaway draft, and write down what actually happened.
 12. Native rows wait for the native transcript to exist. When it does,
     repeat steps 4 to 6 with `-Mode native`, or `-Mode native-replay` if it
-    is local replay, and confirm the WebView2 count reads zero in every
-    row.
+    is local replay, and record the actual WebView2 count in every row. Require zero only
+    for a genuinely native-only renderer, not the current WebView2 replay.
 13. Fill the table from the median rows only, paste the CSV (or attach it)
     on #20 with the build id, and write the one-paragraph read, including
     if the saving is disappointing.
