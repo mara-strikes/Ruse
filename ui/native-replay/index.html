@@ -95,12 +95,12 @@
 <main id="scroller" tabindex="0" role="region"
   aria-label="Replay transcript. Arrow keys move between turns, Home and End jump to the first and last turn.">
   <div id="spacer-top"></div>
-  <div id="turns"></div>
+  <div id="turns" role="list" aria-label="Conversation transcript"></div>
   <div id="spacer-bottom"></div>
 </main>
 
 <p id="status" role="status"></p>
-<p id="live" aria-live="polite" class="sr-only"></p>
+<p id="live" aria-live="polite" aria-atomic="true" class="sr-only"></p>
 
 <footer class="composer-wrap">
   <form id="composer" autocomplete="off">
