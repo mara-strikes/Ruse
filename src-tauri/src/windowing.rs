@@ -269,11 +269,11 @@ pub fn create_temporary_chat_window(app: &AppHandle) {
         log::info!("temporary chat already exists ({label}), focusing it");
         if live {
             summon_for(app, &label);
-        } else {
-            let _ = core.dispatch_for(&label, Event::Summon);
-            recreate_window(app, &label);
+            return;
         }
-        return;
+        // A destroyed temporary slot carries stale paths whose folder
+        // was already cleared. Drop it and build a fresh one below.
+        core.unregister_destroyed_temporary();
     }
     let root = core.paths.root.clone();
     let paths = create_temporary_storage(&root);
@@ -328,7 +328,14 @@ pub fn convert_temporary_chat(app: &AppHandle) -> bool {
     core.clear_unsaved_input();
     core.set_temporary_chat(false);
     if let Some(window) = app.get_webview_window(&label) {
-        let _ = window.set_title("Ruse");
+        let registry = core.registry_snapshot();
+        let name = registry
+            .profiles
+            .iter()
+            .find(|profile| profile.id == registry.active_id)
+            .map(|profile| profile.name.as_str())
+            .unwrap_or("Ruse");
+        let _ = window.set_title(&format!("Ruse - {name}"));
     }
     log::info!("temporary chat converted to a saved chat ({label})");
     true
