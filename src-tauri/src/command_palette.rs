@@ -170,6 +170,16 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
         "Add profile",
         vec!["account", "new", "create"],
     ));
+    entries.push(action(
+        "new-temporary-chat",
+        "New temporary chat",
+        vec!["temporary", "private", "disposable", "unsaved", "new"],
+    ));
+    entries.push(action(
+        "convert-temporary-chat",
+        "Convert temporary chat to saved",
+        vec!["temporary", "save", "keep", "convert"],
+    ));
     // Pin rows mean nothing while compact mode is off, so they are
     // only offered while it is on.
     if config.experimental_compact_shell {
@@ -673,6 +683,10 @@ pub fn activate(app: &AppHandle, entry_id: &str) -> bool {
         "action:zoom-out" => shell_chrome::run_action(app, Action::ZoomOut),
         "action:zoom-reset" => shell_chrome::run_action(app, Action::ZoomReset),
         "action:add-profile" => tray::new_profile_flow(app.clone()),
+        "action:new-temporary-chat" => crate::windowing::create_temporary_chat_window(app),
+        "action:convert-temporary-chat" => {
+            crate::windowing::convert_temporary_chat(app);
+        }
         "action:pin-left" => shell_chrome::run_action(app, Action::PinLeft),
         "action:pin-right" => shell_chrome::run_action(app, Action::PinRight),
         "setting:compact-shell" => {
@@ -799,10 +813,11 @@ mod tests {
         assert_eq!(find("setting:always-on-top").checked, Some(false));
         assert_eq!(find("setting:update-checks").checked, Some(true));
         assert_eq!(find("setting:compact-shell").checked, Some(false));
-        // No chat, side chat or temporary chat rows are faked.
+        // No chat rows are faked; temporary chat rows are now wired.
         assert!(!entries.iter().any(|entry| entry.kind == "chat"));
         assert!(!catalog_contains(&entries, "action:new-side-chat"));
-        assert!(!catalog_contains(&entries, "action:new-temporary-chat"));
+        assert!(catalog_contains(&entries, "action:new-temporary-chat"));
+        assert!(catalog_contains(&entries, "action:convert-temporary-chat"));
     }
 
     #[test]

@@ -212,6 +212,128 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     create_window_for(app, &label)
 }
 
+/// The fresh per-profile paths one temporary chat uses (issue #77):
+/// its own config file and WebView2 directories under a unique
+/// `temporary-chat-<n>/` folder, never a saved profile's folder and
+/// never another temporary chat's folder. A converted chat keeps its
+/// folder, so the next temporary chat can never wipe it.
+pub fn temporary_paths_for(root: &std::path::Path, id: &str) -> crate::profiles::ProfilePaths {
+    let dir = root.join(id);
+    crate::profiles::ProfilePaths {
+        config_file: dir.join("config.json"),
+        webview_gpu_on: dir.join("webview2"),
+        webview_gpu_off: dir.join("webview2-gpu-off"),
+    }
+}
+
+/// Allocates a fresh directory name for a new temporary chat. The
+/// name is unique per process run: a counter plus a timestamp suffix,
+/// so a converted chat's folder and a new temporary chat never
+/// collide. The caller creates the folder.
+pub fn allocate_temporary_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let count = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    format!("temporary-chat-{now}-{count}")
+}
+
+/// Creates the fresh data directory for a new temporary chat and
+/// returns its paths. Each temporary chat gets an empty folder, so it
+/// starts signed out and with no chat history from an earlier one.
+/// Failures are logged and the build proceeds.
+pub fn create_temporary_storage(root: &std::path::Path) -> crate::profiles::ProfilePaths {
+    let id = allocate_temporary_id();
+    let paths = temporary_paths_for(root, &id);
+    if let Some(parent) = paths.config_file.parent() {
+        if let Err(error) = std::fs::create_dir_all(parent) {
+            log::warn!("could not create the temporary chat folder: {error}");
+        }
+    }
+    paths
+}
+
+/// Opens the disposable temporary chat (issue #77): a second WebView2
+/// window on muse.ai with its own fresh profile data, titled with the
+/// temporary chat suffix. Only one temporary chat exists at a time, so
+/// a second request focuses the existing window instead of building a
+/// second disposable one. The page is never read or injected into.
+pub fn create_temporary_chat_window(app: &AppHandle) {
+    let core = app.state::<AppCore>();
+    // One temporary chat at a time: focus the live one.
+    if let Some(label) = core.temporary_label() {
+        let live = core.temporary_chat();
+        log::info!("temporary chat already exists ({label}), focusing it");
+        if live {
+            summon_for(app, &label);
+        } else {
+            let _ = core.dispatch_for(&label, Event::Summon);
+            recreate_window(app, &label);
+        }
+        return;
+    }
+    let root = core.paths.root.clone();
+    let paths = create_temporary_storage(&root);
+    let mut config = crate::config::load(&paths.config_file);
+    // The temporary chat does not persist its window geometry into a
+    // saved profile; start at the primary window's geometry so it lands
+    // somewhere sensible.
+    let primary_geometry = core.config_snapshot().active_window();
+    config.record_active_window(primary_geometry);
+    let _ = crate::config::save(&paths.config_file, &config);
+    let label = match core.register_temporary_slot(paths, config) {
+        Ok(label) => label,
+        Err(error) => {
+            log::warn!("could not register the temporary chat window: {error}");
+            return;
+        }
+    };
+    match create_window_in_for(app, &label, RebuildTarget::Visible) {
+        Ok(()) => {
+            log::info!("temporary chat window opened ({label})");
+            core.mark_unsaved_input();
+        }
+        Err(error) => {
+            log::warn!("could not create the temporary chat window: {error}");
+            core.set_phase_for(&label, Phase::Destroyed);
+            core.unregister_destroyed_temporary();
+        }
+    }
+}
+
+/// Converts the temporary chat into a saved chat by clearing its
+/// disposable flag once the user confirms. The page is not touched or
+/// read; conversion only changes how the shell treats the window, so
+/// closing it afterwards no longer warns about discarding a temporary
+/// chat. Returns whether a conversion happened.
+pub fn convert_temporary_chat(app: &AppHandle) -> bool {
+    let core = app.state::<AppCore>();
+    let Some(label) = core.temporary_label() else {
+        log::info!("convert temporary chat refused: no temporary chat is open");
+        return false;
+    };
+    if !core.temporary_chat_for(&label) {
+        log::info!("convert temporary chat refused: the temporary chat is not live");
+        return false;
+    }
+    let body = "Keep this chat as a saved conversation? The window keeps its current content and stops being disposable. Use the muse.ai page to save the conversation itself.";
+    let confirmed = crate::dialogs::confirm("Ruse temporary chat", body);
+    if !confirmed {
+        log::info!("temporary chat conversion was cancelled");
+        return false;
+    }
+    core.clear_unsaved_input();
+    core.set_temporary_chat(false);
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.set_title("Ruse");
+    }
+    log::info!("temporary chat converted to a saved chat ({label})");
+    true
+}
+
 /// Builds the window addressed by `label` in the state the caller
 /// asks for (issue #7, gate 2a). The slot owns the label, paths,
 /// config, recorded pages, phase and mini state this window is
@@ -283,15 +405,23 @@ pub fn create_window_in_for(
     // The profile this slot belongs to, not whichever profile is
     // active: with two windows live those differ, and the title
     // and frame must name this window's account.
+    let is_temporary = core.temporary_chat_for(&label);
     let slot_profile_id = core.profile_id_for_label(&label);
     let active_profile = slot_profile_id
         .as_deref()
         .and_then(|id| registry.profiles.iter().find(|profile| profile.id == id));
     // The title names the account, so the taskbar and Alt+Tab say
     // which profile a window belongs to, not only the border colour.
+    // The temporary chat carries a clear suffix so it can never be
+    // mistaken for a saved conversation.
     let title = match active_profile {
         Some(profile) => format!("Ruse - {}", profile.name),
         None => "Ruse".to_string(),
+    };
+    let title = if is_temporary {
+        format!("{title}{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
+    } else {
+        title
     };
     let mut builder = WebviewWindowBuilder::new(app, &label, url)
         .title(&title)
@@ -380,6 +510,11 @@ pub fn create_window_in_for(
     shell_chrome::install_keys(&window, app);
     command_palette::install_keys(&window, app);
     hotkeys::install_profile_keys(&window, app);
+    // Ctrl+Shift+N: linked to the primary window only, so the shortcut
+    // fires while the main window has focus (issue #77).
+    if core.is_primary_label(&label) {
+        hotkeys::install_temporary_chat_key(&window, app);
+    }
     zoom::apply_for(app, &label, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
     // the window that is really there: a window built during a rebuild is
@@ -1140,6 +1275,30 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                     core.set_rebuild_pending_for(&label, true);
                     core.set_phase_for(&label, Phase::Destroying);
                 }
+                if core.temporary_chat_for(&label) {
+                    core.unregister_destroyed_temporary();
+                }
+                return;
+            }
+            // Issue #77: closing a temporary chat with unsaved input
+            // asks before discarding. The shell never reads the page,
+            // so the flag is set when the temporary chat is created and
+            // cleared only when it is converted to a saved chat.
+            if core.temporary_chat_for(&label) {
+                if core.has_unsaved_input_for(&label) {
+                    let body = "Close this temporary chat? Its conversation will be discarded and is not saved.";
+                    if !crate::dialogs::confirm("Ruse temporary chat", body) {
+                        log::info!("temporary chat close cancelled, window kept");
+                        api.prevent_close();
+                        return;
+                    }
+                }
+                log::info!("temporary chat discarded");
+                // A temporary chat is disposable: let the close land
+                // outright instead of hiding to the tray. No
+                // prevent_close here; the Destroyed event drops the
+                // slot and its fresh data directory.
+                core.set_phase_for(&label, Phase::Destroyed);
                 return;
             }
             api.prevent_close();
@@ -1147,6 +1306,25 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             hide_to_tray_for(app, &label);
         }
         WindowEvent::Destroyed => {
+            if core.is_temporary_profile_label(&label) {
+                log::info!("temporary chat window is gone, dropping its slot");
+                let paths = core.paths_for_label(&label);
+                core.set_phase_for(&label, Phase::Destroyed);
+                crate::downloads::window_destroyed(&label);
+                core.unregister_destroyed_temporary();
+                // Remove the disposable data folder so a discarded
+                // temporary chat leaves no chat history or sign-in
+                // behind, and a converted chat does not strand it.
+                if let Some(paths) = paths {
+                    if let Some(dir) = paths.config_file.parent() {
+                        if let Err(error) = std::fs::remove_dir_all(dir) {
+                            if error.kind() != std::io::ErrorKind::NotFound {
+                                log::warn!("could not clear the temporary chat folder: {error}");
+                            }
+                        }
+                    }
+                }
+            }
             if is_primary {
                 // The strips overlay this window and own nothing of their
                 // own, so they go with it. A rebuild recreates them.
@@ -1735,5 +1913,38 @@ mod tests {
     fn mini_geometry_is_the_configured_minimum() {
         assert_eq!(config::MIN_WINDOW_WIDTH, 200);
         assert_eq!(config::MIN_WINDOW_HEIGHT, 120);
+    }
+
+    #[test]
+    fn temporary_chat_title_is_marked() {
+        assert!(crate::windows::TEMPORARY_TITLE_SUFFIX.contains("Temporary chat"));
+        // ASCII-only suffix: the project bans em dashes.
+        assert!(crate::windows::TEMPORARY_TITLE_SUFFIX.is_ascii());
+    }
+
+    #[test]
+    fn each_temporary_chat_gets_a_distinct_fresh_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "ruse-temp-chat-dir-{}",
+            std::process::id()
+        ));
+        let first = create_temporary_storage(&root);
+        let second = create_temporary_storage(&root);
+        assert_ne!(
+            first.config_file, second.config_file,
+            "two temporary chats must never share one data folder"
+        );
+        let dir = first.config_file.parent().expect("parent");
+        assert!(dir.exists(), "the fresh folder is created");
+        assert!(dir.starts_with(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn temporary_chat_paths_are_isolated_from_saved_profiles() {
+        let root = std::path::Path::new("/data");
+        let paths = temporary_paths_for(root, "temporary-chat-1");
+        assert!(paths.config_file.starts_with(root.join("temporary-chat-1")));
+        assert!(paths.webview_gpu_on.starts_with(root.join("temporary-chat-1")));
     }
 }

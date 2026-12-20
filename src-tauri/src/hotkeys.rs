@@ -214,6 +214,43 @@ pub fn profile_position_key(
     }
 }
 
+const VK_N: u32 = 0x4E;
+
+/// Whether a key press is the new temporary chat shortcut: Ctrl+Shift+N,
+/// with no Alt (AltGr arrives as Ctrl plus Alt on many layouts and is
+/// never ours). This is an in-window accelerator, never a global
+/// shortcut, so it only fires while a Ruse window has focus and cannot
+/// steal the combination from other applications.
+pub fn temporary_chat_key(
+    virtual_key: u32,
+    ctrl_down: bool,
+    shift_down: bool,
+    alt_down: bool,
+) -> bool {
+    virtual_key == VK_N && ctrl_down && shift_down && !alt_down
+}
+
+/// Installs Ctrl+Shift+N on the window controller: a new temporary
+/// chat (issue #77). The shortcut is in-window only, like the palette
+/// key. The page is never read or injected into.
+pub fn install_temporary_chat_key(window: &WebviewWindow, app: &AppHandle) {
+    let handle = app.clone();
+    crate::webview_windows::install_key_handler(window, "temporary chat", move |press| {
+        if !temporary_chat_key(press.virtual_key, press.ctrl, press.shift, press.alt) {
+            return false;
+        }
+        if !press.repeat {
+            let app = handle.clone();
+            if let Err(error) = handle.run_on_main_thread(move || {
+                windowing::create_temporary_chat_window(&app);
+            }) {
+                log::warn!("could not queue the temporary chat shortcut: {error}");
+            }
+        }
+        true
+    });
+}
+
 /// Installs the Ctrl+Shift+digit profile keys on the page
 /// controller, beside the zoom keys. No script runs in the page.
 /// Installed per window from `create_window_in_for` (issue #7, gate
@@ -321,5 +358,15 @@ mod tests {
     fn no_candidate_leaves_the_hotkey_unregistered() {
         assert_eq!(pick(SHOW_HIDE_CANDIDATES, |_| true), None);
         assert_eq!(pick(&[], |_| false), None);
+    }
+
+    #[test]
+    fn temporary_chat_shortcut_is_ctrl_shift_n_exactly() {
+        assert!(temporary_chat_key(VK_N, true, true, false));
+        assert!(!temporary_chat_key(VK_N, false, true, false));
+        assert!(!temporary_chat_key(VK_N, true, false, false));
+        // AltGr arrives as Ctrl plus Alt and is never ours.
+        assert!(!temporary_chat_key(VK_N, true, true, true));
+        assert!(!temporary_chat_key(0x4D, true, true, false));
     }
 }

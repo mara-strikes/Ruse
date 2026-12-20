@@ -260,6 +260,26 @@ impl WindowRegistry {
         self.slots.iter_mut().find(|slot| slot.label == label)
     }
 
+    /// Whether any registered slot already uses `label`.
+    pub fn has_label(&self, label: &str) -> bool {
+        self.slots.iter().any(|slot| slot.label == label)
+    }
+
+    /// The disposable temporary chat slot (issue #77), if one is
+    /// registered, whether live or destroyed.
+    pub fn temporary(&self) -> Option<&WindowSlot> {
+        self.slots.iter().find(|slot| slot.temporary)
+    }
+
+    pub fn temporary_mut(&mut self) -> Option<&mut WindowSlot> {
+        self.slots.iter_mut().find(|slot| slot.temporary)
+    }
+
+    /// The label of the temporary chat slot, if one is registered.
+    pub fn temporary_label(&self) -> Option<String> {
+        self.temporary().map(|slot| slot.label.clone())
+    }
+
     /// Registers a secondary window slot. Refuses a profile that
     /// already has a slot and a label that is already taken, so two
     /// windows can never share a data directory or an address.
@@ -338,6 +358,23 @@ impl WindowRegistry {
         self.slots.remove(index);
         true
     }
+
+    /// Removes the temporary chat slot once it is destroyed (issue
+    /// #77), so the next temporary chat gets a fresh slot and data
+    /// directory. A live temporary window is never removed. A
+    /// converted temporary chat that was closed also lands here, by
+    /// its temporary profile id prefix, so its dead slot is dropped
+    /// too.
+    pub fn remove_destroyed_temporary(&mut self) -> bool {
+        let Some(index) = self.slots.iter().position(|slot| {
+            slot.phase == Phase::Destroyed
+                && (slot.temporary || slot.profile_id.starts_with(TEMPORARY_PROFILE_ID))
+        }) else {
+            return false;
+        };
+        self.slots.remove(index);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -366,7 +403,14 @@ mod tests {
     }
 
     #[test]
-    fn the_primary_window_keeps_the_main_label_for_any_profile() {
+    fn a_slot_is_not_temporary_by_default() {
+        let slot = slot("default", true);
+        assert!(!slot.temporary);
+        assert!(!slot.has_unsaved_input);
+    }
+
+    #[test]
+    fn a_primary_window_keeps_the_main_label_for_any_profile() {
         assert_eq!(label_for_profile("default", true).as_deref(), Some("main"));
         assert_eq!(label_for_profile("work", true).as_deref(), Some("main"));
     }
