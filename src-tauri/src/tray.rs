@@ -680,7 +680,7 @@ pub fn switch_profile(app: &AppHandle, id: &str) {
             let confirmed = dialogs::confirm(
                 "Ruse temporary chat",
                 &format!(
-                    "Switch to \"{target}\"? An open temporary chat with unsaved input will be discarded."
+                    "Switch to \"{target}\"? The temporary window will close and unsent work may be lost. Muse may retain server-side data."
                 ),
             );
             if confirmed {

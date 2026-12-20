@@ -323,7 +323,7 @@ pub fn convert_temporary_chat(app: &AppHandle) -> bool {
         log::info!("convert temporary chat refused: the temporary chat is not live");
         return false;
     }
-    let body = "Keep this chat as a saved conversation? The window keeps its current content and stops being disposable. Use the muse.ai page to save the conversation itself.";
+    let body = "Keep this temporary window? Ruse will retain its local browser data instead of treating it as disposable. This does not save a conversation on Muse or guarantee that it can be restored.";
     let confirmed = crate::dialogs::confirm("Ruse temporary chat", body);
     if !confirmed {
         log::info!("temporary chat conversion was cancelled");
@@ -341,7 +341,7 @@ pub fn convert_temporary_chat(app: &AppHandle) -> bool {
             .unwrap_or("Ruse");
         let _ = window.set_title(&format!("Ruse - {name}"));
     }
-    log::info!("temporary chat converted to a saved chat ({label})");
+    log::info!("temporary window marked for local retention ({label})");
     true
 }
 
@@ -1293,7 +1293,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             // cleared only when it is converted to a saved chat.
             if core.temporary_chat_for(&label) {
                 if core.has_unsaved_input_for(&label) {
-                    let body = "Close this temporary chat? Its conversation will be discarded and is not saved.";
+                    let body = "Close this temporary window? Local browser data will be cleared when possible. Unsent work may be lost. Muse may retain conversations or other server-side data.";
                     if !crate::dialogs::confirm("Ruse temporary chat", body) {
                         log::info!("temporary chat close cancelled, window kept");
                         api.prevent_close();

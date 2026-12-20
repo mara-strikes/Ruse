@@ -173,11 +173,11 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
     entries.push(action(
         "new-temporary-chat",
         "New temporary chat",
-        vec!["temporary", "private", "disposable", "unsaved", "new"],
+        vec!["temporary", "disposable", "window", "new"],
     ));
     entries.push(action(
         "convert-temporary-chat",
-        "Convert temporary chat to saved",
+        "Keep temporary window data",
         vec!["temporary", "save", "keep", "convert"],
     ));
     // Pin rows mean nothing while compact mode is off, so they are
