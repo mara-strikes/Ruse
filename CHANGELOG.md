@@ -6,6 +6,9 @@ All user facing changes to Ruse. Versions match the installer version.
 
 Identity:
 
+- Ruse uses its own Windows app identity and fresh local profile. Previous
+  Ruse previews and Rusty Muse retain their existing files untouched. Sign in
+  again after installing this build; no WebView2 data is imported.
 - New folded-ribbon Ruse identity across the README, social preview, Windows
   installer, taskbar and tray. The neutral icon stays readable at small sizes,
   with the existing active-profile colour badge preserved in the tray.

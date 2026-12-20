@@ -137,15 +137,17 @@ pub fn log_directory() -> Option<PathBuf> {
         .and_then(|logger| logger.sink.lock().ok().map(|sink| sink.dir.clone()))
 }
 
+pub(crate) const EARLY_LOG_IDENTIFIER: &str = "quest.mara.ruse";
+
 /// A log directory usable before Tauri's paths are up. It is the same per-user
 /// folder setup uses, computed from `LOCALAPPDATA` and the bundle identifier, so
 /// lines written before setup and lines written after it land in one file.
 pub fn default_log_dir() -> PathBuf {
     match std::env::var_os("LOCALAPPDATA") {
         Some(base) => PathBuf::from(base)
-            .join("com.samer.musewrapper")
+            .join(EARLY_LOG_IDENTIFIER)
             .join("logs"),
-        None => std::env::temp_dir().join("muse-logs"),
+        None => std::env::temp_dir().join("ruse-logs"),
     }
 }
 

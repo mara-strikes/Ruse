@@ -30,6 +30,8 @@ row is shipped, and the badges at the top describe the shell that exists today.
 | Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail waits on profiles |
 | Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/` behind the `experimental_native_replay` flag (off by default), synthetic data, no live transport, not shipped. With the flag on, a tray entry opens it in a local window labelled as experimental synthetic replay; that window is still a WebView, so no zero-WebView2 claim is made. It waits on RAM measurements before any go decision |
 
+**First launch after the fork identity change:** Ruse starts with an empty local profile under `%LOCALAPPDATA%\quest.mara.ruse`. Earlier Ruse previews and Rusty Muse used the same local folder. This release does not copy, move or delete it. Sign in again and re-create the profiles you want; keep the old folder if you need to roll back. Do not copy WebView2 session data between apps.
+
 ## How it differs from upstream Rusty Muse
 
 | Aspect | Upstream Rusty Muse (Samer Askar) | This fork (Ruse) |
@@ -61,7 +63,7 @@ Uninstalling keeps your sign-in profile: the uninstaller asks about deleting app
 Configuration file (hand editable):
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\config.json
+%LOCALAPPDATA%\quest.mara.ruse\config.json
 ```
 
 Delete it to return to defaults. If it is missing or corrupt, Ruse starts with defaults instead of failing.
@@ -152,7 +154,7 @@ The installer signature is verified against a public key compiled into the app (
 One hand editable file:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\config.json
+%LOCALAPPDATA%\quest.mara.ruse\config.json
 ```
 
 Delete it to return to defaults. If it is missing or corrupt, Ruse starts with defaults instead of failing.
@@ -197,10 +199,10 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 WebViews with different browser arguments use different data directories, so the GPU off mode has its own profile folder:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\webview2-gpu-off
+%LOCALAPPDATA%\quest.mara.ruse\webview2-gpu-off
 ```
 
-Flipping `gpu_acceleration` means signing in again in that profile. Each profile keeps its own window position, size and maximized state, saved shortly after a move or resize settles, so the geometry also survives a crash or a hard kill. The GPU on profile, `%LOCALAPPDATA%\com.samer.musewrapper\webview2`, is the main one.
+Flipping `gpu_acceleration` means signing in again in that profile. Each profile keeps its own window position, size and maximized state, saved shortly after a move or resize settles, so the geometry also survives a crash or a hard kill. The GPU on profile, `%LOCALAPPDATA%\quest.mara.ruse\webview2`, is the main one.
 
 ## Profiles
 
@@ -209,9 +211,9 @@ Ruse can keep more than one profile, each with its own sign-in, settings, window
 The default profile is the one existing installs already have. It lives where it always has, directly in the data folder:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\config.json
-%LOCALAPPDATA%\com.samer.musewrapper\webview2
-%LOCALAPPDATA%\com.samer.musewrapper\webview2-gpu-off
+%LOCALAPPDATA%\quest.mara.ruse\config.json
+%LOCALAPPDATA%\quest.mara.ruse\webview2
+%LOCALAPPDATA%\quest.mara.ruse\webview2-gpu-off
 ```
 
 Upgrading moves and copies nothing, so the existing sign-in and settings carry over as they are. Other profiles live under `profiles\<id>\` in the same folder, each with its own `config.json` and both WebView2 directories, so the GPU switch stays per profile. The registry of profiles is `profiles.json` beside `config.json`. Downloads, logs, autostart registration, and update checks stay app-wide, although the `start_with_windows` and update-check settings themselves are stored in the active profile's config and follow it.
@@ -223,7 +225,7 @@ Downgrading to a build from before profiles is safe for the default profile: the
 ## Logs
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log
+%LOCALAPPDATA%\quest.mara.ruse\logs\muse.log
 ```
 
 Plain text, 1 MB per file, at most five files (`muse.log` plus `muse.1.log` to `muse.4.log`). Lifecycle events only: start, show, hide, suspend result, destroy, recreate, hotkey registration, blocked navigation origins, navigation failures, download completion, zoom changes. Never page content, never full URLs, never anything you typed. Timestamps are UTC.
@@ -233,7 +235,7 @@ Plain text, 1 MB per file, at most five files (`muse.log` plus `muse.1.log` to `
 Open an issue at https://github.com/mara-strikes/Ruse/issues and use the bug report template. It asks for the app version, your Windows version, what you clicked, what happened and the log tail from
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log
+%LOCALAPPDATA%\quest.mara.ruse\logs\muse.log
 ```
 
 Read the tail before you post it and remove anything personal. The log records origins and hosts only, never page text, but it does record local paths and file names.
@@ -245,10 +247,10 @@ For a security issue, see `SECURITY.md`.
 Delete the WebView2 profile folder while Ruse is not running:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\webview2
+%LOCALAPPDATA%\quest.mara.ruse\webview2
 ```
 
-The next launch shows muse.ai signed out. Deleting the whole `%LOCALAPPDATA%\com.samer.musewrapper` folder clears the sign-in profile, the config and the logs together.
+The next launch shows muse.ai signed out. Deleting the whole `%LOCALAPPDATA%\quest.mara.ruse` folder clears the sign-in profile, the config and the logs together.
 
 ## External links
 

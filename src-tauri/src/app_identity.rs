@@ -84,11 +84,9 @@ fn report_shortcut() {
         );
     } else {
         log::warn!(
-            "app identity: no Start Menu shortcut at {}, {}, {} or {}; Windows may drop every toast, the download dialog still reports",
+            "app identity: no Start Menu shortcut at {} or {}; Windows may drop every toast, the download dialog still reports",
             candidates[0].display(),
-            candidates[1].display(),
-            candidates[2].display(),
-            candidates[3].display()
+            candidates[1].display()
         );
     }
 }
@@ -97,16 +95,12 @@ pub fn identity_key(app_id: &str) -> String {
     format!(r"Software\Classes\AppUserModelId\{app_id}")
 }
 
-/// Every layout the bundled installer has used for the Start Menu shortcut:
-/// the Ruse name first, then the Muse layouts an upgraded install may still
-/// carry.
-pub fn candidate_paths(app_data: &Path) -> [PathBuf; 4] {
+/// The two fork-specific Start Menu layouts, not upstream Muse shortcuts.
+pub fn candidate_paths(app_data: &Path) -> [PathBuf; 2] {
     let programs = app_data.join(r"Microsoft\Windows\Start Menu\Programs");
     [
         programs.join("Ruse").join("Ruse.lnk"),
         programs.join("Ruse.lnk"),
-        programs.join("Muse").join("Muse.lnk"),
-        programs.join("Muse.lnk"),
     ]
 }
 
@@ -117,15 +111,15 @@ mod tests {
     #[test]
     fn the_identity_key_names_the_app() {
         assert_eq!(
-            identity_key("com.samer.musewrapper"),
-            r"Software\Classes\AppUserModelId\com.samer.musewrapper"
+            identity_key("quest.mara.ruse"),
+            r"Software\Classes\AppUserModelId\quest.mara.ruse"
         );
     }
 
     #[test]
     fn the_shortcut_is_looked_for_in_every_installer_layout() {
         let root = Path::new(r"C:\Users\sam\AppData\Roaming");
-        let [nested, flat, legacy_nested, legacy_flat] = candidate_paths(root);
+        let [nested, flat] = candidate_paths(root);
         assert_eq!(
             nested,
             root.join(r"Microsoft\Windows\Start Menu\Programs\Ruse\Ruse.lnk")
@@ -134,14 +128,6 @@ mod tests {
             flat,
             root.join(r"Microsoft\Windows\Start Menu\Programs\Ruse.lnk")
         );
-        assert_eq!(
-            legacy_nested,
-            root.join(r"Microsoft\Windows\Start Menu\Programs\Muse\Muse.lnk")
-        );
-        assert_eq!(
-            legacy_flat,
-            root.join(r"Microsoft\Windows\Start Menu\Programs\Muse.lnk")
-        );
     }
 
     #[test]
@@ -149,6 +135,8 @@ mod tests {
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
             .expect("tauri.conf.json parses");
         let identifier = config["identifier"].as_str().expect("an identifier");
+        assert_eq!(identifier, crate::logging::EARLY_LOG_IDENTIFIER);
+        assert_ne!(identifier, "com.samer.musewrapper");
         assert_eq!(
             identity_key(identifier),
             format!(r"Software\Classes\AppUserModelId\{identifier}")

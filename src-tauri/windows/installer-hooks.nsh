@@ -4,7 +4,7 @@
 ; The bundled template writes System.AppUserModel.ID when it creates the
 ; shortcut, but it skips that step on an update or a silent install and never
 ; repairs a shortcut an older version left behind. Windows then has no app
-; identity for com.samer.musewrapper, refuses every toast and reports nothing.
+; identity for quest.mara.ruse, refuses every toast and reports nothing.
 ; The hook runs after install with $INSTDIR and $SMPROGRAMS in scope, and the
 ; template's own SetLnkAppUserModelId macro is already included.
 
