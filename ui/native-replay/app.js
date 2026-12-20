@@ -24,9 +24,9 @@ const statusEl = document.getElementById("status");
 const draftEl = document.getElementById("draft");
 
 /* Per-speaker bubble styles (#48), saved per profile on this device.
-   The profile name comes from ?profile= until the profile system (#10)
-   supplies a real one; it is sanitised before it touches storage. */
-const profileName = (new URLSearchParams(location.search).get("profile") || "default")
+   The shell supplies the stable primary profile ID at initialization.
+   The query parameter remains available for standalone fixture tests. */
+const profileName = (window.__ruseReplayProfileId || new URLSearchParams(location.search).get("profile") || "default")
   .replace(/[^a-z0-9_-]/gi, "").slice(0, 40) || "default";
 const bubbleStorageKey = "ruse.bubbleTheme." + profileName;
 let bubbleStyles = bubbles.defaultBubbleStyles();
