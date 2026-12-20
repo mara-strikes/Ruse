@@ -794,7 +794,13 @@ fn create_overlay(app: &AppHandle, host: &WebviewWindow, side: Side) -> tauri::R
 /// The chrome page itself, served from the app assets. The initial
 /// load and nothing else may proceed.
 fn is_chrome_page(url: &Url) -> bool {
-    url.scheme() == "tauri" && url.path().ends_with("shell-chrome.html")
+    matches!(
+        (url.scheme(), url.host_str()),
+        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+    ) && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/shell-chrome.html"
 }
 
 fn place_overlays(app: &AppHandle, host_label: &str) {
@@ -2316,5 +2322,28 @@ mod tests {
         assert_eq!(HOVER_EXPAND_MS, 180);
         assert_eq!(HOVER_COLLAPSE_MS, 350);
         assert_eq!(LONG_PRESS_MS, 550);
+    }
+}
+
+#[cfg(test)]
+mod bundled_navigation_tests {
+    use super::*;
+
+    #[test]
+    fn only_exact_bundled_page_is_allowed() {
+        for url in [
+            "tauri://localhost/shell-chrome.html",
+            "http://tauri.localhost/shell-chrome.html",
+        ] {
+            assert!(is_chrome_page(&Url::parse(url).unwrap()));
+        }
+        for url in [
+            "tauri://other/shell-chrome.html",
+            "tauri://localhost/other/shell-chrome.html",
+            "http://localhost:8080/shell-chrome.html",
+            "http://tauri.localhost:8080/shell-chrome.html",
+        ] {
+            assert!(!is_chrome_page(&Url::parse(url).unwrap()));
+        }
     }
 }

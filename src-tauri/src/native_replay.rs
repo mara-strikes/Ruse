@@ -60,11 +60,15 @@ fn opt_in_script(profile_id: &str) -> String {
 /// other destination is refused, so the window cannot become a
 /// browser and the surface keeps its no-network property.
 fn navigation_allowed(url: &Url) -> bool {
-    matches!(url.scheme(), "tauri" | "http" | "https")
-        && url.path().ends_with(PAGE_PATH)
-        && url
-            .host_str()
-            .is_none_or(|host| host == "tauri.localhost" || host == "localhost")
+    let bundled_origin = matches!(
+        (url.scheme(), url.host_str()),
+        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+    );
+    bundled_origin
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == format!("/{PAGE_PATH}")
 }
 
 /// Opens the replay window, or brings the existing one forward.
@@ -172,5 +176,14 @@ mod tests {
         assert!(!navigation_allowed(&lookalike));
         let other_page = Url::parse("tauri://localhost/shell-chrome.html").unwrap();
         assert!(!navigation_allowed(&other_page));
+        for destination in [
+            "http://localhost:8080/native-replay/index.html",
+            "http://tauri.localhost:8080/native-replay/index.html",
+            "http://tauri.localhost/other/native-replay/index.html",
+            "http://user@tauri.localhost/native-replay/index.html",
+            "tauri://other/native-replay/index.html",
+        ] {
+            assert!(!navigation_allowed(&Url::parse(destination).unwrap()));
+        }
     }
 }
