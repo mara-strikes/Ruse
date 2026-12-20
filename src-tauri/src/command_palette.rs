@@ -520,7 +520,13 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
 /// The palette page itself, served from the app assets. The
 /// initial load and nothing else may proceed.
 fn is_palette_page(url: &Url) -> bool {
-    url.scheme() == "tauri" && url.path().ends_with("command-palette.html")
+    matches!(
+        (url.scheme(), url.host_str()),
+        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+    ) && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/command-palette.html"
 }
 
 fn place(app: &AppHandle, main: &WebviewWindow) -> Option<WebviewWindow> {
@@ -852,5 +858,28 @@ mod tests {
             .find(|entry| entry.id == "setting:compact-shell")
             .expect("compact shell row");
         assert_eq!(compact.checked, Some(true));
+    }
+}
+
+#[cfg(test)]
+mod bundled_navigation_tests {
+    use super::*;
+
+    #[test]
+    fn only_exact_bundled_page_is_allowed() {
+        for url in [
+            "tauri://localhost/command-palette.html",
+            "http://tauri.localhost/command-palette.html",
+        ] {
+            assert!(is_palette_page(&Url::parse(url).unwrap()));
+        }
+        for url in [
+            "tauri://other/command-palette.html",
+            "tauri://localhost/other/command-palette.html",
+            "http://localhost:8080/command-palette.html",
+            "http://tauri.localhost:8080/command-palette.html",
+        ] {
+            assert!(!is_palette_page(&Url::parse(url).unwrap()));
+        }
     }
 }
