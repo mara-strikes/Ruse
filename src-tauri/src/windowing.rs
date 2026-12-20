@@ -975,6 +975,17 @@ pub fn destroy_now_for(app: &AppHandle, label: &str) {
         log::info!("destroy now ignored: {reason}");
         return;
     }
+    if !crate::dialogs::confirm(
+        "Ruse: destroy window",
+        "Destroy this window to reclaim memory? Unsent drafts or active replies may be lost. Ruse cannot verify whether the page has unfinished work.",
+    ) {
+        return;
+    }
+    // The confirmation can outlive the original lifecycle state.
+    if let Some(reason) = core.destroy_now_refusal_for(label) {
+        log::info!("destroy now ignored after confirmation: {reason}");
+        return;
+    }
     save_window_state_for(app, label);
     if let Some(window) = app.get_webview_window(label) {
         crate::webview_windows::suspend(&window);
