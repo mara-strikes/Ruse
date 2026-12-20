@@ -399,7 +399,15 @@ pub fn load(path: &Path) -> Config {
                 Config::default()
             }
         },
-        Err(_) => Config::default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(error) => {
+            log::warn!(
+                "could not read config file {} ({}), using defaults",
+                path.display(),
+                error
+            );
+            Config::default()
+        }
     };
     config.migrate_retired_switch();
     if parsed {
