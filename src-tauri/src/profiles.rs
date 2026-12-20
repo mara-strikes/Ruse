@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_ID: &str = "default";
-pub const ACCENT_PRESETS: [&str; 6] = [
+pub const ACCENT_PRESETS: [&str; 7] = [
+    "#c6a4ca", // orchid
     "#4cc2ff", // blue
     "#ff6b6b", // red
     "#6bff6b", // green
@@ -16,7 +17,9 @@ pub const ACCENT_PRESETS: [&str; 6] = [
 ];
 
 /// Display names for `ACCENT_PRESETS`, in the same order.
-pub const ACCENT_PRESET_NAMES: [&str; 6] = ["Blue", "Red", "Green", "Yellow", "Purple", "Orange"];
+pub const ACCENT_PRESET_NAMES: [&str; 7] = [
+    "Orchid", "Blue", "Red", "Green", "Yellow", "Purple", "Orange",
+];
 
 /// Parses a `#rrggbb` accent colour. Anything else is refused, so a
 /// hand edited registry can never paint the window an invented colour.
@@ -75,7 +78,7 @@ pub fn accent_or_preset(accent: &str, position: usize) -> String {
 /// surfaces paint behind it.
 pub fn accent_text_color(accent: &str) -> &'static str {
     let Some((red, green, blue)) = parse_accent(accent) else {
-        return "#e8edf2";
+        return crate::palette::TEXT_CSS;
     };
     let linear = |channel: u8| {
         let value = f64::from(channel) / 255.0;
@@ -90,7 +93,7 @@ pub fn accent_text_color(accent: &str) -> &'static str {
     if luminance > 0.18 {
         "#000000"
     } else {
-        "#e8edf2"
+        crate::palette::TEXT_CSS
     }
 }
 
@@ -1165,7 +1168,7 @@ mod tests {
             });
         }
 
-        // After 8 profiles (1 default + 7 added), 8 % 6 = 2
+        // Two profiles past the end of the preset cycle.
         assert_eq!(next_accent(&registry), ACCENT_PRESETS[2]);
     }
 
@@ -1183,18 +1186,21 @@ mod tests {
     fn accent_fallback_and_text_colour_stay_honest() {
         assert_eq!(accent_or_preset("#FF6B6B", 1), "#ff6b6b");
         // A stored colour that does not validate falls back to the
-        // preset for the position, wrapping past the sixth profile.
+        // preset for the position, wrapping past the last preset.
         assert_eq!(accent_or_preset("red", 2), ACCENT_PRESETS[1]);
-        assert_eq!(accent_or_preset("", 8), ACCENT_PRESETS[1]);
+        assert_eq!(
+            accent_or_preset("", ACCENT_PRESETS.len() + 2),
+            ACCENT_PRESETS[1]
+        );
         assert_eq!(accent_or_preset("not a colour", 0), ACCENT_PRESETS[0]);
         // Every pastel preset takes dark text; a dark custom colour
         // and an unparseable one take light text.
         for preset in ACCENT_PRESETS {
             assert_eq!(accent_text_color(preset), "#000000", "{preset}");
         }
-        assert_eq!(accent_text_color("#12202f"), "#e8edf2");
-        assert_eq!(accent_text_color("#000000"), "#e8edf2");
-        assert_eq!(accent_text_color("junk"), "#e8edf2");
+        assert_eq!(accent_text_color("#12202f"), "#f4eee9");
+        assert_eq!(accent_text_color("#000000"), "#f4eee9");
+        assert_eq!(accent_text_color("junk"), "#f4eee9");
     }
 
     #[test]

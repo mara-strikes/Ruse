@@ -393,7 +393,7 @@ scroller.addEventListener("keydown", (e) => {
   else if (e.key === "End") { e.preventDefault(); selectTurn(turns.length - 1, true); }
 });
 
-/* Selection: click a turn to select it, blue edge marks it. Text
+/* Selection: click a turn to select it, orchid edge marks it. Text
    selection inside turns is native and untouched. */
 turnsEl.addEventListener("click", (e) => {
   const el = e.target.closest(".turn");

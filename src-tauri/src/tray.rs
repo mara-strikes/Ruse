@@ -1066,7 +1066,7 @@ pub(crate) fn custom_accent_flow(app: AppHandle, id: String) {
             return;
         };
         let current = profile.accent.clone();
-        let prompt = format!("Hex colour for \"{}\", for example #4cc2ff:", profile.name);
+        let prompt = format!("Hex colour for \"{}\", for example #c6a4ca:", profile.name);
         let Some(entered) = dialogs::ask_text("Accent colour", &prompt, &current) else {
             return;
         };
