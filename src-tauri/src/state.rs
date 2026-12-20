@@ -611,6 +611,7 @@ impl AppCore {
             paths,
             config,
             Phase::Destroyed,
+            false,
         );
         self.windows
             .lock()
@@ -1033,6 +1034,7 @@ mod tests {
                 },
                 Config::default(),
                 Phase::Visible,
+                false,
             ),
         )
     }
@@ -1210,6 +1212,7 @@ mod tests {
                 paths_for("default"),
                 primary_config,
                 Phase::Visible,
+                false,
             ),
         );
         core.windows
@@ -1221,6 +1224,7 @@ mod tests {
                 paths_for("work"),
                 work_config,
                 Phase::Visible,
+                false,
             ))
             .expect("secondary slot registers");
         (core, root)

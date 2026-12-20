@@ -111,6 +111,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 Phase::Visible
             },
+            false,
         ),
     );
     app.manage(core);
@@ -1442,6 +1443,7 @@ mod tests {
                     ..Config::default()
                 },
                 Phase::HiddenSuspended,
+                false,
             ),
         );
         core.rearm_hidden_for(crate::state::WINDOW_LABEL);
@@ -1564,6 +1566,7 @@ mod tests {
                     ..Config::default()
                 },
                 Phase::Visible,
+                false,
             ),
         );
         core.windows
@@ -1579,6 +1582,7 @@ mod tests {
                     ..Config::default()
                 },
                 Phase::HiddenSuspended,
+                false,
             ))
             .expect("secondary slot registers");
         let hidden_since = Instant::now();

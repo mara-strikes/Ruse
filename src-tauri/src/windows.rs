@@ -38,6 +38,18 @@ use crate::state::{Phase, RebuildTarget, WINDOW_LABEL};
 /// The last entry is the rebuild target.
 pub const MAX_RECORDED_URLS: usize = 20;
 
+/// The window label for the one disposable temporary chat window.
+pub const TEMPORARY_LABEL: &str = "temporary-chat";
+
+/// The slot id the temporary chat registers under. It is not a
+/// profile slug, so it can never collide with a user-created profile.
+pub const TEMPORARY_PROFILE_ID: &str = "__temporary__";
+
+/// Suffix the temporary chat window appends to its title so the
+/// taskbar and Alt+Tab clearly mark it as temporary. ASCII only: the
+/// project bans em dashes.
+pub const TEMPORARY_TITLE_SUFFIX: &str = " - Temporary chat";
+
 /// The Tauri window label for a profile's window.
 ///
 /// The primary window keeps `main` whichever profile is active, so
@@ -123,6 +135,13 @@ pub struct WindowSlot {
     /// is handed out by the registry, so two slots never share a
     /// value once both have been used.
     pub last_used_seq: u64,
+    /// Whether this slot is the disposable temporary chat window
+    /// (issue #77). A temporary chat never persists to a saved
+    /// profile and is discarded on close.
+    pub temporary: bool,
+    /// Whether the temporary chat has unsaved input, so closing it
+    /// asks for confirmation before discarding.
+    pub has_unsaved_input: bool,
 }
 
 impl WindowSlot {
@@ -132,6 +151,7 @@ impl WindowSlot {
         paths: ProfilePaths,
         config: Config,
         phase: Phase,
+        temporary: bool,
     ) -> Self {
         Self {
             profile_id,
@@ -151,6 +171,8 @@ impl WindowSlot {
             threshold_hold_logged: false,
             rebuild_without_focus: false,
             last_used_seq: 0,
+            temporary,
+            has_unsaved_input: false,
         }
     }
 
@@ -339,6 +361,7 @@ mod tests {
             paths(id),
             Config::default(),
             Phase::Visible,
+            false,
         )
     }
 
