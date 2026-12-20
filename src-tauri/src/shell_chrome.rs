@@ -2278,12 +2278,20 @@ mod tests {
             parse_profile_menu_id("rail-accent-custom:work"),
             Some(("accent-custom", "work", None))
         );
+        for index in 0..profiles::ACCENT_PRESETS.len() {
+            let id = format!("rail-accent:work:{index}");
+            assert_eq!(
+                parse_profile_menu_id(&id),
+                Some(("accent", "work", Some(index)))
+            );
+        }
+        let past_last = format!("rail-accent:work:{}", profiles::ACCENT_PRESETS.len());
+        assert_eq!(parse_profile_menu_id(&past_last), None);
         for id in [
             "rail-open:",
             "rail-open:Work",
             "rail-open:work:extra",
             "rail-accent:work",
-            "rail-accent:work:6",
             "rail-accent:work:-1",
             "rail-accent:work:01",
             "rail-delete:../config",
