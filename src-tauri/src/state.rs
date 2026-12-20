@@ -631,6 +631,165 @@ impl AppCore {
             .remove_destroyed(profile_id)
     }
 
+    // Temporary chat accessors (issue #77). The disposable temporary
+    // chat has one slot of its own, addressed by its label like every
+    // other window-facing accessor.
+
+    /// Whether the window addressed by `label` is the temporary chat.
+    /// An unregistered label reports `false`.
+    pub fn temporary_chat(&self) -> bool {
+        let windows = self.windows.lock().expect("windows lock");
+        windows
+            .temporary()
+            .map(|slot| slot.is_live())
+            .unwrap_or(false)
+    }
+
+    pub fn temporary_chat_for(&self, label: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.temporary)
+            .unwrap_or(false)
+    }
+
+    /// Marks the temporary chat slot as temporary or saved. Used
+    /// when a temporary chat is converted into a saved chat: the slot
+    /// stops being disposable and its discard warning no longer applies.
+    pub fn set_temporary_chat(&self, temporary: bool) -> bool {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.temporary_mut() else {
+            return false;
+        };
+        slot.temporary = temporary;
+        true
+    }
+
+    /// Records that the addressed temp window has unsaved input, so a
+    /// close asks before discarding it.
+    pub fn mark_unsaved_input(&self) -> bool {
+        self.mark_unsaved_input_for_label(&self.temporary_label_or_default())
+    }
+
+    pub fn mark_unsaved_input_for_label(&self, label: &str) -> bool {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.has_unsaved_input = true;
+        true
+    }
+
+    /// Clears the unsaved-input flag for the temporary chat, for a
+    /// window that was sent or emptied.
+    pub fn clear_unsaved_input(&self) -> bool {
+        self.clear_unsaved_input_for_label(&self.temporary_label_or_default())
+    }
+
+    pub fn clear_unsaved_input_for_label(&self, label: &str) -> bool {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let Some(slot) = windows.get_by_label_mut(label) else {
+            return false;
+        };
+        slot.has_unsaved_input = false;
+        true
+    }
+
+    /// Whether the temporary chat has unsaved input that a close
+    /// would discard. `false` when no temporary chat exists.
+    pub fn has_unsaved_input(&self) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .temporary()
+            .map(|slot| slot.has_unsaved_input)
+            .unwrap_or(false)
+    }
+
+    pub fn has_unsaved_input_for(&self, label: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| slot.has_unsaved_input)
+            .unwrap_or(false)
+    }
+
+    /// Whether the slot addressed by `label` is a disposable temporary
+    /// chat slot, or a temporary chat slot that was converted to a
+    /// saved chat. Both keep the temporary profile id prefix so their
+    /// destroyed slot and data folder can be cleaned up.
+    pub fn is_temporary_profile_label(&self, label: &str) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .get_by_label(label)
+            .map(|slot| {
+                slot.profile_id
+                    .starts_with(crate::windows::TEMPORARY_PROFILE_ID)
+            })
+            .unwrap_or(false)
+    }
+
+    /// The temporary chat window's label, if one is registered.
+    pub fn temporary_label(&self) -> Option<String> {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .temporary_label()
+    }
+
+    fn temporary_label_or_default(&self) -> String {
+        self.temporary_label()
+            .unwrap_or_else(|| crate::windows::TEMPORARY_LABEL.to_string())
+    }
+
+    /// Registers the temporary chat slot with its own fresh per-profile
+    /// data directory (issue #77). Refuses if a temporary chat is
+    /// already registered, so Ctrl+Shift+N focuses the existing one
+    /// instead of building a second disposable window.
+    pub fn register_temporary_slot(
+        &self,
+        paths: ProfilePaths,
+        config: Config,
+    ) -> Result<String, String> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        if windows.temporary().is_some() {
+            return Err("a temporary chat is already open".to_string());
+        }
+        let mut label = crate::windows::TEMPORARY_LABEL.to_string();
+        let mut profile_id = crate::windows::TEMPORARY_PROFILE_ID.to_string();
+        let mut suffix = 2u32;
+        while windows.has_label(&label) || windows.get(&profile_id).is_some() {
+            label = format!("{}-{suffix}", crate::windows::TEMPORARY_LABEL);
+            profile_id = format!("{}-{suffix}", crate::windows::TEMPORARY_PROFILE_ID);
+            suffix += 1;
+        }
+        let slot = WindowSlot::new(
+            profile_id,
+            label.clone(),
+            paths,
+            config,
+            Phase::Destroyed,
+            true,
+        );
+        windows
+            .register(slot)
+            .map(|()| label)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Removes a destroyed temporary chat slot once its window is gone,
+    /// so the next Ctrl+Shift+N builds a fresh one with a fresh data
+    /// directory. A live temporary slot is never removed.
+    pub fn unregister_destroyed_temporary(&self) -> bool {
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .remove_destroyed_temporary()
+    }
+
     /// Puts one slot's hidden clock back to now. A failed destroy
     /// uses this so the next attempt waits another full threshold
     /// instead of firing on the next tick (B11).
@@ -1625,5 +1784,85 @@ mod tests {
         assert_eq!(core.phase_for_profile("work"), None);
         assert!(!core.unregister_destroyed_slot("default"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_temporary_chat_tracks_its_unsaved_input_and_conversion() {
+        let core = core_for_urls();
+        let paths = ProfilePaths {
+            config_file: PathBuf::from("/tmp/temp-chat/config.json"),
+            webview_gpu_on: PathBuf::from("/tmp/temp-chat/webview2"),
+            webview_gpu_off: PathBuf::from("/tmp/temp-chat/webview2-gpu-off"),
+        };
+        assert!(!core.temporary_chat(), "no temporary chat yet");
+        let label = core
+            .register_temporary_slot(paths, Config::default())
+            .expect("temporary slot registers");
+        assert_eq!(label, crate::windows::TEMPORARY_LABEL);
+        assert!(core.temporary_chat_for(&label));
+        assert!(!core.temporary_chat(), "destroyed until built");
+        // A second temporary chat refuses while one is registered, so
+        // Ctrl+Shift+N focuses the existing window instead.
+        assert!(core
+            .register_temporary_slot(
+                ProfilePaths {
+                    config_file: PathBuf::new(),
+                    webview_gpu_on: PathBuf::new(),
+                    webview_gpu_off: PathBuf::new(),
+                },
+                Config::default(),
+            )
+            .is_err());
+        core.set_phase_for(&label, Phase::Visible);
+        assert!(core.temporary_chat());
+        assert!(!core.has_unsaved_input());
+        assert!(core.mark_unsaved_input());
+        assert!(core.has_unsaved_input());
+        assert!(core.has_unsaved_input_for(&label));
+        assert!(core.clear_unsaved_input());
+        assert!(!core.has_unsaved_input());
+        // Converting stops the window being disposable.
+        assert!(core.set_temporary_chat(false));
+        assert!(!core.temporary_chat_for(&label));
+        // The primary slot is unaffected by every temporary accessor.
+        assert!(!core.temporary_chat_for(WINDOW_LABEL));
+        assert!(!core.has_unsaved_input_for(WINDOW_LABEL));
+        assert!(!core.set_temporary_chat(true));
+        assert!(!core.mark_unsaved_input_for_label("missing"));
+        assert!(!core.clear_unsaved_input_for_label("missing"));
+        // An unregistered temporary chat reports no unsaved input.
+        assert!(!core.has_unsaved_input());
+    }
+
+    #[test]
+    fn a_destroyed_temporary_slot_is_removed_but_a_live_one_stays() {
+        let core = core_for_urls();
+        let label = core
+            .register_temporary_slot(
+                ProfilePaths {
+                    config_file: PathBuf::from("/tmp/temp-chat-2/config.json"),
+                    webview_gpu_on: PathBuf::from("/tmp/temp-chat-2/webview2"),
+                    webview_gpu_off: PathBuf::from("/tmp/temp-chat-2/webview2-gpu-off"),
+                },
+                Config::default(),
+            )
+            .expect("temporary slot registers");
+        // It starts destroyed, so the first removal takes it.
+        assert!(core.unregister_destroyed_temporary());
+        assert!(core.temporary_label().is_none());
+        // Recreate it and mark it live: removal must refuse.
+        let label = core
+            .register_temporary_slot(
+                ProfilePaths {
+                    config_file: PathBuf::from("/tmp/temp-chat-3/config.json"),
+                    webview_gpu_on: PathBuf::from("/tmp/temp-chat-3/webview2"),
+                    webview_gpu_off: PathBuf::from("/tmp/temp-chat-3/webview2-gpu-off"),
+                },
+                Config::default(),
+            )
+            .expect("temporary slot registers");
+        core.set_phase_for(&label, Phase::Visible);
+        assert!(!core.unregister_destroyed_temporary());
+        assert_eq!(core.temporary_label().as_deref(), Some(label.as_str()));
     }
 }

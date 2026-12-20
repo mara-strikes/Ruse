@@ -662,12 +662,34 @@ fn profile_name(app: &AppHandle, id: &str) -> Option<String> {
 /// shell cannot see whether the page holds an unsent draft without
 /// reading the page, which it never does, so the warning is honest
 /// about the risk instead of claiming a draft exists. With no live
-/// window there is no draft to lose and no dialog.
+/// window there is no draft to lose and no dialog. An open
+/// temporary chat with unsaved input carries its own warning (issue
+/// #77) before the profile switch discards it.
 pub fn switch_profile(app: &AppHandle, id: &str) {
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
     if registry.active_id == id || !registry.profiles.iter().any(|p| p.id == id) {
         switch_profile_now(app, id);
+        return;
+    }
+    if core.temporary_chat() && core.has_unsaved_input() {
+        let target = profile_name(app, id).unwrap_or_else(|| id.to_string());
+        let app = app.clone();
+        let id = id.to_string();
+        thread::spawn(move || {
+            let confirmed = dialogs::confirm(
+                "Ruse temporary chat",
+                &format!(
+                    "Switch to \"{target}\"? An open temporary chat with unsaved input will be discarded."
+                ),
+            );
+            if confirmed {
+                let app = app.clone();
+                let _ = app
+                    .clone()
+                    .run_on_main_thread(move || switch_profile_now(&app, &id));
+            }
+        });
         return;
     }
     if core.phase_now() == crate::state::Phase::Destroyed {
