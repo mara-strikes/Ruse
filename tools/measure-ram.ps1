@@ -279,7 +279,7 @@ $runtimeVersion = Get-WebViewRuntimeVersion -Root $root
 
 Write-Host "Measuring PID $root, label '$Label', mode $Mode, $Runs sample(s)."
 if ($runtimeVersion) { Write-Host "WebView2 runtime version in tree: $runtimeVersion" }
-else { Write-Host "No WebView2 process in tree (expected in native mode, a red flag in webview mode)." }
+else { Write-Host "No WebView2 runtime version detected; check the sampled process counts." }
 if ($SettleSeconds -gt 0) {
     Write-Host "Settling for $SettleSeconds second(s) before the first sample..."
     Start-Sleep -Seconds $SettleSeconds
@@ -298,10 +298,10 @@ for ($run = 1; $run -le $Runs; $run++) {
     if ($sample.TotalPwsMiB -le 0) {
         Write-Warning "Sample $run read a total private working set of zero, which means the performance counters did not populate. Do not use this row; check that the app is running and try again."
     }
-    if ($Mode -eq 'webview' -and $sample.WebViewCount -eq 0) {
-        Write-Warning "Sample $run found no WebView2 process in webview mode. The window may be destroyed; if that is the scenario, label it that way."
+    if ($Mode -ne 'native' -and $sample.WebViewCount -eq 0) {
+        Write-Warning "Sample $run found no WebView2 process in $Mode mode. The window may be destroyed; if that is the scenario, label it that way."
     }
-    if ($Mode -ne 'webview' -and $sample.WebViewCount -gt 0) {
+    if ($Mode -eq 'native' -and $sample.WebViewCount -gt 0) {
         Write-Warning "Sample $run found $($sample.WebViewCount) WebView2 process(es) in $Mode mode. Native-only mode must start no WebView; this row proves otherwise, keep it and report it."
     }
 }
