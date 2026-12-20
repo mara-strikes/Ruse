@@ -43,6 +43,12 @@ row is shipped, and the badges at the top describe the shell that exists today.
 
 Upstream: https://github.com/sameraskar/rusty-muse (MIT licensed)
 
+### Maintaining the fork
+
+Keep Ruse a thin downstream of Rusty Muse. Check upstream `main` regularly and before releases; merge new upstream commits through a short-lived PR, retaining their ancestry and license notices. Keep Ruse-specific changes additive or isolated, and avoid unrelated refactors and repository-wide formatting. Review conflicts around profile isolation, memory limits, defaults, branding and the fork-only updater; run the existing Windows checks and test with a throwaway profile before releasing. Never silently replace Ruse with an upstream installer.
+
+Prefer upstream fixes for shared foundations when useful and welcome. Check the maintainer’s contribution and AI policies before offering any changes; do not submit upstream PRs without the fork owner's approval. No new sync service or unattended merges are required.
+
 ## Install
 
 1. Download `Ruse_<version>_x64-setup.exe` from the [releases page](https://github.com/mara-strikes/Ruse/releases). Until the first fork release is published there, use the installer artifact from the latest green [Actions run](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml) instead.
