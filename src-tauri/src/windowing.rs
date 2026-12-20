@@ -1282,9 +1282,6 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                     core.set_rebuild_pending_for(&label, true);
                     core.set_phase_for(&label, Phase::Destroying);
                 }
-                if core.temporary_chat_for(&label) {
-                    core.unregister_destroyed_temporary();
-                }
                 return;
             }
             // Issue #77: closing a temporary chat with unsaved input
@@ -1315,18 +1312,22 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             if core.is_temporary_profile_label(&label) {
                 log::info!("temporary chat window is gone, dropping its slot");
+                // A converted chat keeps its data folder; only a still
+                // disposable temporary chat is cleared on the way out.
+                let disposable = core.temporary_chat_for(&label);
                 let paths = core.paths_for_label(&label);
                 core.set_phase_for(&label, Phase::Destroyed);
                 crate::downloads::window_destroyed(&label);
                 core.unregister_destroyed_temporary();
-                // Remove the disposable data folder so a discarded
-                // temporary chat leaves no chat history or sign-in
-                // behind, and a converted chat does not strand it.
-                if let Some(paths) = paths {
-                    if let Some(dir) = paths.config_file.parent() {
-                        if let Err(error) = std::fs::remove_dir_all(dir) {
-                            if error.kind() != std::io::ErrorKind::NotFound {
-                                log::warn!("could not clear the temporary chat folder: {error}");
+                if disposable {
+                    if let Some(paths) = paths {
+                        if let Some(dir) = paths.config_file.parent() {
+                            if let Err(error) = std::fs::remove_dir_all(dir) {
+                                if error.kind() != std::io::ErrorKind::NotFound {
+                                    log::warn!(
+                                        "could not clear the temporary chat folder: {error}"
+                                    );
+                                }
                             }
                         }
                     }
