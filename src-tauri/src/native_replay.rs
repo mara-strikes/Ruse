@@ -47,8 +47,11 @@ pub fn tray_entry_visible(config: &Config) -> bool {
 /// from the shell. It is only ever set after the config gate has
 /// allowed the surface, and it carries no retirement override:
 /// retirement is decided in the shell before any window exists.
-fn opt_in_script() -> &'static str {
-    "window.__ruseNativeReplayOptIn = { experimental: true };"
+fn opt_in_script(profile_id: &str) -> String {
+    let id = serde_json::to_string(profile_id).expect("profile id serializes");
+    format!(
+        "window.__ruseNativeReplayOptIn = {{ experimental: true }}; window.__ruseReplayProfileId = {id};"
+    )
 }
 
 /// Whether a navigation inside the replay window may proceed.
@@ -68,9 +71,13 @@ fn navigation_allowed(url: &Url) -> bool {
 /// Re-checks the gate at open time: with the flag off or the
 /// retirement switch on, nothing opens and the stock shell is
 /// untouched. Closing the window likewise leaves the stock shell
-/// exactly as it was; no profile state is read or written.
+/// exactly as it was; only the primary slot's stable id is read.
 pub fn open(app: &AppHandle) {
-    let config = app.state::<AppCore>().config_snapshot();
+    let core = app.state::<AppCore>();
+    let config = core.config_snapshot();
+    // The primary slot is fixed for the lifetime of this process, just
+    // like the singleton replay window. Profile switches restart it.
+    let profile_id = core.primary_profile_id();
     if !config.native_replay_enabled() {
         log::info!("native replay open refused: experimental flag off or native mode retired");
         return;
@@ -96,7 +103,7 @@ pub fn open(app: &AppHandle) {
         .min_inner_size(320.0, 240.0)
         .data_directory(data_directory)
         .disable_drag_drop_handler()
-        .initialization_script(opt_in_script())
+        .initialization_script(opt_in_script(&profile_id))
         .on_navigation(|url| {
             let allowed = navigation_allowed(url);
             if !allowed {
@@ -140,6 +147,16 @@ mod tests {
         assert!(WINDOW_TITLE.contains("synthetic"));
         assert!(TRAY_LABEL.contains("experimental"));
         assert!(TRAY_LABEL.contains("synthetic"));
+    }
+
+    #[test]
+    fn replay_script_binds_distinct_primary_profiles() {
+        let a = opt_in_script("profile-a");
+        let b = opt_in_script("profile-b");
+        assert!(a.contains(r#"window.__ruseReplayProfileId = "profile-a";"#));
+        assert!(b.contains(r#"window.__ruseReplayProfileId = "profile-b";"#));
+        assert_ne!(a, b);
+        assert!(a.contains("experimental: true"));
     }
 
     #[test]
