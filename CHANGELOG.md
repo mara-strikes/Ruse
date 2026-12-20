@@ -97,9 +97,24 @@ Command palette:
   switch, on by default. While it is off no palette window is
   created and `Ctrl+K` reaches the page untouched. `Ctrl+K` is an
   in-window key only, never a global shortcut.
-- Chat search, new side chat and temporary chat are not in the
-  palette yet. They need the native renderer and the chat
-  navigation work; no placeholder rows are shown for them.
+- Chat search and new side chat are not in the palette yet. They
+  need the native renderer and the chat navigation work; no
+  placeholder rows are shown for them. The temporary chat rows
+  (new and convert to saved) are shell owned and wired.
+
+Temporary chat:
+
+- A temporary chat is a disposable, unsaved window on muse.ai with
+  its own fresh profile data and a `Temporary chat` title suffix, so
+  it is clearly marked and never mistaken for a saved conversation.
+  `Ctrl+Shift+N` opens it (or focuses the one already open), and the
+  command palette offers **New temporary chat** and **Convert
+  temporary chat to saved**. Converting asks first, then the window
+  stops being disposable and its data is kept. Closing a temporary
+  chat with unsaved input asks before discarding it, and switching
+  profiles warns while one is open with unsaved input. Only one
+  temporary chat exists at a time, its data is profile scoped, and
+  the page is never read or injected into.
 
 Experimental compact shell chrome:
 
