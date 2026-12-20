@@ -63,7 +63,7 @@
       button:hover:not(:disabled),
       button:focus-visible {
         background: #171419;
-        outline: 2px solid #c6a4ca;
+        outline: 2px solid var(--shell-accent, #c6a4ca);
         outline-offset: -2px;
       }
       button:disabled {
@@ -71,11 +71,11 @@
         cursor: default;
       }
       button[aria-pressed="true"] {
-        background: #241c26;
-        box-shadow: inset 3px 0 0 #c6a4ca;
+        background: var(--shell-accent-tint, #241c26);
+        box-shadow: inset 3px 0 0 var(--shell-accent, #c6a4ca);
       }
       body.right button[aria-pressed="true"] {
-        box-shadow: inset -3px 0 0 #c6a4ca;
+        box-shadow: inset -3px 0 0 var(--shell-accent, #c6a4ca);
       }
       .icon {
         flex: 0 0 20px;
@@ -133,8 +133,8 @@
         width: 28px;
         height: 28px;
         border-radius: 50%;
-        background: #241c26;
-        color: #e0c9e0;
+        background: var(--shell-accent-tint, #241c26);
+        color: var(--shell-accent, #e0c9e0);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -199,8 +199,8 @@
       .rail-btn.dragging .rail-avatar {
         box-shadow:
           0 0 0 2px #000000,
-          0 0 0 4px var(--rail-accent, #c6a4ca),
-          0 0 12px var(--rail-accent, #c6a4ca);
+          0 0 0 4px var(--rail-accent, var(--shell-accent, #c6a4ca)),
+          0 0 12px var(--rail-accent, var(--shell-accent, #c6a4ca));
       }
       .rail-btn.dragging {
         z-index: 3;
@@ -234,7 +234,7 @@
       .rail-btn[aria-current="true"] .rail-avatar {
         box-shadow:
           0 0 0 2px #000000,
-          0 0 0 4px var(--rail-accent, #c6a4ca);
+          0 0 0 4px var(--rail-accent, var(--shell-accent, #c6a4ca));
       }
       .rail-meta {
         display: flex;
@@ -339,8 +339,8 @@
         .rail-btn:focus-visible .rail-avatar {
           box-shadow:
             0 0 0 2px #000000,
-            0 0 0 4px var(--rail-accent, #c6a4ca),
-            0 0 12px var(--rail-accent, #c6a4ca);
+            0 0 0 4px var(--rail-accent, var(--shell-accent, #c6a4ca)),
+            0 0 12px var(--rail-accent, var(--shell-accent, #c6a4ca));
         }
         body.slim .rail-btn:hover .rail-avatar,
         body.slim .rail-btn:focus-visible .rail-avatar {
@@ -748,6 +748,21 @@
 
       function render() {
         state = window.__RUSE_CHROME__ || state;
+        var accent = validAccent(state.accent, "#c6a4ca");
+        // Keep focus and text visible even for near-black custom accents.
+        var channels = [1, 3, 5].map(function (offset) {
+          return parseInt(accent.slice(offset, offset + 2), 16);
+        });
+        var luminance = channels.map(function (channel) {
+          var v = channel / 255;
+          return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        }).reduce(function (sum, v, index) {
+          return sum + v * [0.2126, 0.7152, 0.0722][index];
+        }, 0);
+        document.documentElement.style.setProperty("--shell-accent", luminance >= 0.25 ? accent : "#c6a4ca");
+        document.documentElement.style.setProperty("--shell-accent-tint", "rgb(" + channels.map(function (v) {
+          return Math.round(v * 0.18);
+        }).join(",") + ")");
         document.body.className =
           state.side + (state.expanded ? " expanded" : " slim");
         var root = document.getElementById("chrome");
