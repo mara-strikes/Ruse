@@ -683,7 +683,9 @@ pub fn activate(app: &AppHandle, entry_id: &str) -> bool {
         "action:zoom-out" => shell_chrome::run_action(app, Action::ZoomOut),
         "action:zoom-reset" => shell_chrome::run_action(app, Action::ZoomReset),
         "action:add-profile" => tray::new_profile_flow(app.clone()),
-        "action:new-temporary-chat" => crate::windowing::create_temporary_chat_window(app),
+        "action:new-temporary-chat" => {
+            let _ = crate::windowing::create_temporary_chat_window(app);
+        }
         "action:convert-temporary-chat" => {
             crate::windowing::convert_temporary_chat(app);
         }

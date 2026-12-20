@@ -2,7 +2,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::{
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 use crate::config::{self, Config, WindowState};
@@ -261,7 +262,8 @@ pub fn create_temporary_storage(root: &std::path::Path) -> crate::profiles::Prof
 /// temporary chat suffix. Only one temporary chat exists at a time, so
 /// a second request focuses the existing window instead of building a
 /// second disposable one. The page is never read or injected into.
-pub fn create_temporary_chat_window(app: &AppHandle) {
+/// Returns the temporary chat window that is open.
+pub fn create_temporary_chat_window(app: &AppHandle) -> Option<WebviewWindow> {
     let core = app.state::<AppCore>();
     // One temporary chat at a time: focus the live one.
     if let Some(label) = core.temporary_label() {
@@ -269,7 +271,7 @@ pub fn create_temporary_chat_window(app: &AppHandle) {
         log::info!("temporary chat already exists ({label}), focusing it");
         if live {
             summon_for(app, &label);
-            return;
+            return app.get_webview_window(&label);
         }
         // A destroyed temporary slot carries stale paths whose folder
         // was already cleared. Drop it and build a fresh one below.
@@ -288,18 +290,20 @@ pub fn create_temporary_chat_window(app: &AppHandle) {
         Ok(label) => label,
         Err(error) => {
             log::warn!("could not register the temporary chat window: {error}");
-            return;
+            return None;
         }
     };
     match create_window_in_for(app, &label, RebuildTarget::Visible) {
         Ok(()) => {
             log::info!("temporary chat window opened ({label})");
             core.mark_unsaved_input();
+            app.get_webview_window(&label)
         }
         Err(error) => {
             log::warn!("could not create the temporary chat window: {error}");
             core.set_phase_for(&label, Phase::Destroyed);
             core.unregister_destroyed_temporary();
+            None
         }
     }
 }
@@ -517,11 +521,10 @@ pub fn create_window_in_for(
     shell_chrome::install_keys(&window, app);
     command_palette::install_keys(&window, app);
     hotkeys::install_profile_keys(&window, app);
-    // Ctrl+Shift+N: linked to the primary window only, so the shortcut
-    // fires while the main window has focus (issue #77).
-    if core.is_primary_label(&label) {
-        hotkeys::install_temporary_chat_key(&window, app);
-    }
+    // Ctrl+Shift+N: an in-window shortcut on every shell window, so it
+    // opens or focuses the temporary chat from whichever window has
+    // focus (issue #77).
+    hotkeys::install_temporary_chat_key(&window, app);
     zoom::apply_for(app, &label, config.zoom_factor, "window created");
     // The core exists by the time a window is built, and the phase has to match
     // the window that is really there: a window built during a rebuild is
