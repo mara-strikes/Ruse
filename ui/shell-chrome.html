@@ -19,7 +19,7 @@
         margin: 0;
         height: 100%;
         background: #000000;
-        color: #e8edf2;
+        color: #f4eee9;
         font-family: "Segoe UI", sans-serif;
         font-size: 14px;
         overflow-x: hidden;
@@ -35,10 +35,10 @@
         padding: 6px 0;
       }
       body.left {
-        border-right: 1px solid #1c232c;
+        border-right: 1px solid #302933;
       }
       body.right {
-        border-left: 1px solid #1c232c;
+        border-left: 1px solid #302933;
       }
       .spacer {
         flex: 1;
@@ -47,7 +47,7 @@
         appearance: none;
         border: 0;
         background: transparent;
-        color: #e8edf2;
+        color: #f4eee9;
         font: inherit;
         min-height: 44px;
         min-width: 44px;
@@ -62,20 +62,20 @@
       }
       button:hover:not(:disabled),
       button:focus-visible {
-        background: #141a21;
-        outline: 2px solid #2b7fd4;
+        background: #171419;
+        outline: 2px solid #c6a4ca;
         outline-offset: -2px;
       }
       button:disabled {
-        color: #6d7b89;
+        color: #948b96;
         cursor: default;
       }
       button[aria-pressed="true"] {
-        background: #12202f;
-        box-shadow: inset 3px 0 0 #2b7fd4;
+        background: #241c26;
+        box-shadow: inset 3px 0 0 #c6a4ca;
       }
       body.right button[aria-pressed="true"] {
-        box-shadow: inset -3px 0 0 #2b7fd4;
+        box-shadow: inset -3px 0 0 #c6a4ca;
       }
       .icon {
         flex: 0 0 20px;
@@ -91,7 +91,7 @@
       }
       .value {
         margin-left: auto;
-        color: #a9b6c4;
+        color: #b7aeb8;
         white-space: nowrap;
       }
       body.slim .label,
@@ -105,7 +105,7 @@
       }
       .heading {
         padding: 10px 14px 4px;
-        color: #a9b6c4;
+        color: #b7aeb8;
         font-size: 12px;
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -113,7 +113,7 @@
       }
       .note {
         padding: 4px 14px 10px;
-        color: #6d7b89;
+        color: #948b96;
         line-height: 1.45;
       }
       .address {
@@ -123,9 +123,9 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        border: 1px solid #1c232c;
+        border: 1px solid #302933;
         border-radius: 10px;
-        color: #a9b6c4;
+        color: #b7aeb8;
         white-space: nowrap;
         overflow: hidden;
       }
@@ -133,8 +133,8 @@
         width: 28px;
         height: 28px;
         border-radius: 50%;
-        background: #12202f;
-        color: #7cc4ff;
+        background: #241c26;
+        color: #e0c9e0;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -155,7 +155,7 @@
       }
       .tabs button {
         justify-content: center;
-        border: 1px solid #1c232c;
+        border: 1px solid #302933;
       }
       .segmented {
         display: flex;
@@ -165,7 +165,7 @@
       .segmented button {
         justify-content: center;
         padding: 0 6px;
-        border: 1px solid #1c232c;
+        border: 1px solid #302933;
         font-size: 13px;
       }
       /* Account rail (issue 24): one 44px button per profile in a
@@ -199,14 +199,14 @@
       .rail-btn.dragging .rail-avatar {
         box-shadow:
           0 0 0 2px #000000,
-          0 0 0 4px var(--rail-accent, #2b7fd4),
-          0 0 12px var(--rail-accent, #2b7fd4);
+          0 0 0 4px var(--rail-accent, #c6a4ca),
+          0 0 12px var(--rail-accent, #c6a4ca);
       }
       .rail-btn.dragging {
         z-index: 3;
         opacity: 0.92;
         cursor: grabbing;
-        background: #10161d;
+        background: #141116;
       }
       .rail-live {
         position: absolute;
@@ -234,7 +234,7 @@
       .rail-btn[aria-current="true"] .rail-avatar {
         box-shadow:
           0 0 0 2px #000000,
-          0 0 0 4px var(--rail-accent, #2b7fd4);
+          0 0 0 4px var(--rail-accent, #c6a4ca);
       }
       .rail-meta {
         display: flex;
@@ -248,7 +248,7 @@
         text-overflow: ellipsis;
       }
       .rail-state {
-        color: #a9b6c4;
+        color: #b7aeb8;
         font-size: 12px;
         white-space: nowrap;
         overflow: hidden;
@@ -278,7 +278,7 @@
         background: var(--rail-accent, #3fb96f);
       }
       .rail-dot.destroyed {
-        border-color: #6d7b89;
+        border-color: #948b96;
         background: #000000;
       }
       /* The in-strip label. A 44px slim window cannot float a
@@ -299,10 +299,10 @@
         overflow: hidden;
         z-index: 2;
         padding: 8px 4px;
-        border: 1px solid #1c232c;
+        border: 1px solid #302933;
         border-radius: 8px;
         background: #000000;
-        color: #e8edf2;
+        color: #f4eee9;
         font-size: 12px;
         line-height: 1.4;
         text-align: center;
@@ -339,8 +339,8 @@
         .rail-btn:focus-visible .rail-avatar {
           box-shadow:
             0 0 0 2px #000000,
-            0 0 0 4px var(--rail-accent, #2b7fd4),
-            0 0 12px var(--rail-accent, #2b7fd4);
+            0 0 0 4px var(--rail-accent, #c6a4ca),
+            0 0 12px var(--rail-accent, #c6a4ca);
         }
         body.slim .rail-btn:hover .rail-avatar,
         body.slim .rail-btn:focus-visible .rail-avatar {
@@ -513,7 +513,7 @@
         if (profile.active) {
           el.setAttribute("aria-current", "true");
         }
-        var accent = validAccent(profile.accent, "#2b7fd4");
+        var accent = validAccent(profile.accent, "#c6a4ca");
         el.style.setProperty("--rail-accent", accent);
         var avatar = document.createElement("span");
         avatar.className = "rail-avatar";

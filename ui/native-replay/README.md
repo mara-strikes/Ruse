@@ -2,7 +2,7 @@
 
 A static prototype of a native transcript surface for Ruse: pure black
 transcript, turns separated by spacing and weight, composer and menus
-slightly raised, blue only for focus and selection, no spellcheck
+slightly raised, orchid only for focus and selection, no spellcheck
 squiggle, no glow, no animated background, no branding.
 
 It renders synthetic turns from a local fixture. It does not talk to
@@ -35,7 +35,7 @@ the end of the fixture, `?stream=1` starts the fixture stream on load.
   last turn grows; the composer keeps its draft.
 - **500 turns** generates a seeded 500-turn history in the browser and
   reports generation and first-render time in the status line.
-- Click a turn to select it (blue edge), then Menu, Copy selected turn.
+- Click a turn to select it (orchid edge), then Menu, Copy selected turn.
   Selecting text inside turns is native browser selection.
 - Type in the composer and press Enter: your turn is appended and a
   canned synthetic reply streams back. Nothing is sent anywhere.

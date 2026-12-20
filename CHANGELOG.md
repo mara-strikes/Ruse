@@ -4,6 +4,15 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Identity:
+
+- New folded-ribbon Ruse identity across the README, social preview, Windows
+  installer, taskbar and tray. The neutral icon stays readable at small sizes,
+  with the existing active-profile colour badge preserved in the tray.
+- Ruse-owned surfaces use warm ivory and dusty orchid on true black. New
+  profiles offer orchid as the first preset; existing saved accents stay intact.
+  The hosted page, sign-in, settings and memory behaviour are unchanged.
+
 Native replay (experimental):
 
 - Copy selected turn, Back to top, and Jump to end in the native

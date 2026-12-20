@@ -1,20 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Ruse">
-  <title>Ruse, small size variant</title>
-  <defs>
-    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="46" x2="0" y2="205">
-      <stop offset="0" stop-color="#5ff2ff"/>
-      <stop offset="0.3" stop-color="#00d5ff"/>
-      <stop offset="0.58" stop-color="#008cff"/>
-      <stop offset="0.82" stop-color="#1d4eff"/>
-      <stop offset="1" stop-color="#243be8"/>
-    </linearGradient>
-    <filter id="halo" x="-25%" y="-25%" width="150%" height="150%">
-      <feGaussianBlur stdDeviation="6"/>
-    </filter>
-  </defs>
-  <rect width="256" height="256" fill="#000"/>
-  <g fill="none" stroke-linecap="round">
-    <path d="M30 152 C48 104 66 66 94 62 C118 59 116 104 126 142 C134 174 148 192 166 178 C186 162 192 116 214 102 C224 96 232 104 230 120" stroke="#0096ff" stroke-width="40" opacity="0.31" filter="url(#halo)"/>
-    <path d="M30 152 C48 104 66 66 94 62 C118 59 116 104 126 142 C134 174 148 192 166 178 C186 162 192 116 214 102 C224 96 232 104 230 120" stroke="url(#g)" stroke-width="22"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Ruse small icon">
+  <title>Ruse small icon</title>
+  <rect x="5" y="5" width="246" height="246" rx="57" fill="#171419" stroke="#4a414c" stroke-width="5"/><path fill="#f4eee9" d="M50 207V108C50 70 78 44 118 44C154 44 182 58 205 84L173 116C159 98 145 89 123 89C107 89 95 101 95 119V181L50 207Z"/><path fill="#c5bbbf" d="M118 44C154 44 182 58 205 84L173 116C159 98 145 89 123 89C119 89 116 90 112 91L140 46C132 45 125 44 118 44Z"/><path fill="#c5bbbf" d="M50 207V162L95 136V181L50 207Z"/>
 </svg>
