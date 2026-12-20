@@ -1932,10 +1932,7 @@ mod tests {
 
     #[test]
     fn each_temporary_chat_gets_a_distinct_fresh_directory() {
-        let root = std::env::temp_dir().join(format!(
-            "ruse-temp-chat-dir-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("ruse-temp-chat-dir-{}", std::process::id()));
         let first = create_temporary_storage(&root);
         let second = create_temporary_storage(&root);
         assert_ne!(
@@ -1953,6 +1950,8 @@ mod tests {
         let root = std::path::Path::new("/data");
         let paths = temporary_paths_for(root, "temporary-chat-1");
         assert!(paths.config_file.starts_with(root.join("temporary-chat-1")));
-        assert!(paths.webview_gpu_on.starts_with(root.join("temporary-chat-1")));
+        assert!(paths
+            .webview_gpu_on
+            .starts_with(root.join("temporary-chat-1")));
     }
 }

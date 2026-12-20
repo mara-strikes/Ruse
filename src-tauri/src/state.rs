@@ -733,10 +733,7 @@ impl AppCore {
 
     /// The temporary chat window's label, if one is registered.
     pub fn temporary_label(&self) -> Option<String> {
-        self.windows
-            .lock()
-            .expect("windows lock")
-            .temporary_label()
+        self.windows.lock().expect("windows lock").temporary_label()
     }
 
     fn temporary_label_or_default(&self) -> String {
