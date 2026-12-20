@@ -1,7 +1,7 @@
 //! The one shell palette, anchored on OLED true black.
 //!
 //! Every surface the shell itself draws takes its colours from here, so
-//! a future accent change is one edit. The two HTML pages under `ui/`
+//! a future accent change is one edit. The shell HTML pages under `ui/`
 //! cannot import Rust constants, so they repeat these hex values and
 //! point back at this file in a comment; keep them in step by hand.
 //!
@@ -25,15 +25,15 @@ pub const BLACK: (u8, u8, u8) = (0, 0, 0);
 pub const BLACK_HEX: &str = "#000";
 /// True black as a full CSS hex value.
 pub const BLACK_CSS: &str = "#000000";
-/// Primary text on black, carried over from the offline page.
-pub const TEXT_CSS: &str = "#e8edf2";
+/// Warm ivory primary text on black.
+pub const TEXT_CSS: &str = "#f4eee9";
 /// Secondary text on black.
-pub const MUTED_CSS: &str = "#a9b6c4";
+pub const MUTED_CSS: &str = "#b7aeb8";
 /// Faint text on black, for footnotes.
-pub const FAINT_CSS: &str = "#6d7b89";
-/// The one accent: buttons and focus, used sparingly.
-pub const ACCENT_CSS: &str = "#2b7fd4";
+pub const FAINT_CSS: &str = "#948b96";
+/// Dusty orchid accent: buttons and focus, used sparingly.
+pub const ACCENT_CSS: &str = "#c6a4ca";
 /// Accent under the pointer.
-pub const ACCENT_HOVER_CSS: &str = "#3a8de0";
+pub const ACCENT_HOVER_CSS: &str = "#d8b9dc";
 /// Link text on black.
-pub const LINK_CSS: &str = "#7cc4ff";
+pub const LINK_CSS: &str = "#e0c9e0";

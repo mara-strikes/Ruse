@@ -572,6 +572,7 @@ struct ChromeState {
     can_go_forward: bool,
     host: String,
     profiles: Vec<RailProfile>,
+    accent: String,
     zoom_percent: i64,
     memory: Option<String>,
     hover_expand_ms: u64,
@@ -613,6 +614,12 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
             rail_profiles(&core.registry_snapshot(), &config, active_live)
         } else {
             Vec::new()
+        },
+        accent: {
+            let registry = core.registry_snapshot();
+            profiles::active_profile(&registry)
+                .and_then(|profile| profiles::normalize_accent(&profile.accent))
+                .unwrap_or_else(|| crate::palette::ACCENT_CSS.to_string())
         },
         zoom_percent: zoom::percent(config.zoom_factor),
         memory: chrome
@@ -2278,12 +2285,20 @@ mod tests {
             parse_profile_menu_id("rail-accent-custom:work"),
             Some(("accent-custom", "work", None))
         );
+        for index in 0..profiles::ACCENT_PRESETS.len() {
+            let id = format!("rail-accent:work:{index}");
+            assert_eq!(
+                parse_profile_menu_id(&id),
+                Some(("accent", "work", Some(index)))
+            );
+        }
+        let past_last = format!("rail-accent:work:{}", profiles::ACCENT_PRESETS.len());
+        assert_eq!(parse_profile_menu_id(&past_last), None);
         for id in [
             "rail-open:",
             "rail-open:Work",
             "rail-open:work:extra",
             "rail-accent:work",
-            "rail-accent:work:6",
             "rail-accent:work:-1",
             "rail-accent:work:01",
             "rail-delete:../config",

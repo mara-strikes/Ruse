@@ -441,6 +441,18 @@ it with `Alt+ArrowUp` and `Alt+ArrowDown`: focus follows it, its
 position is announced, and at the first and last positions it stays
 put and says so.
 
+### Visual identity (Unreleased)
+
+Inspect the bundled Windows icon at 16 and 32 pixels in both light and dark
+taskbars, the Start menu, installer and window caption: all show the folded
+Ruse mark, not the old M. In the tray, change an active profile accent and
+confirm the corner badge changes without obscuring the mark. An existing
+profile keeps its saved accent across an upgrade; a fresh default profile
+uses Orchid. In the offline page, command palette, experimental compact
+shell and native replay, check ivory text, orchid focus indicators and true
+black backgrounds. The hosted muse.ai page must look unchanged with OLED
+mode off.
+
 ### 23. Command palette
 
 With `command_palette_enabled` absent, press `Ctrl+K` in the chat: a

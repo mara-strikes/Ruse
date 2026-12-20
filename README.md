@@ -280,7 +280,7 @@ Downloads land in your own Downloads folder, the path Windows gives the WebView,
 
 ## Building it
 
-Builds run on GitHub Actions; a local Rust toolchain is optional. The workflow in `.github/workflows/build.yml` installs Node and Rust, generates the icon set from `src-tauri/icon-source.png`, runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` and `npx tauri build`, then uploads the NSIS installer artifact. Pushing a `v*` tag runs `.github/workflows/release.yml`, which attaches the same installer to a GitHub release with the matching changelog section.
+Builds run on GitHub Actions; a local Rust toolchain is optional. The workflow in `.github/workflows/build.yml` installs Node and Rust, verifies the checked-in Windows icon set (see [artwork and palette](assets/README.md)), runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` and `npx tauri build`, then uploads the NSIS installer artifact. Pushing a `v*` tag runs `.github/workflows/release.yml`, which attaches the same installer to a GitHub release with the matching changelog section.
 
 Pinned versions: Tauri 2.13.0, tauri-build 2.8.0, Tauri CLI 2.13.0, the official plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0, opener 2.7.3, updater 2.14.1, webview2-com 0.39.1 and windows 0.62.2 (the versions Tauri 2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12), plus notify-rust 4 for toasts and winreg 0.52 to write the app identity key that toasts need (write only: a failed write is logged, nothing is read back). Toasts do not go through a Tauri notification plugin: its Windows backend discards the result of the call, so a refused toast still looked sent. The build steps and the rules a change must follow are in `AGENTS.md`.
 

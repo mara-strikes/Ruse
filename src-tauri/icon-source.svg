@@ -1,10 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Muse icon source</title>
-  <rect x="0" y="0" width="1024" height="1024" rx="200" ry="200" fill="#16202b" />
-  <g stroke="#f2f6fa" stroke-width="120" stroke-linecap="round" fill="none">
-    <line x1="300" y1="280" x2="300" y2="744" />
-    <line x1="724" y1="280" x2="724" y2="744" />
-    <line x1="300" y1="280" x2="512" y2="620" />
-    <line x1="724" y1="280" x2="512" y2="620" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="Ruse Windows icon">
+  <title>Ruse Windows icon</title>
+  <rect x="5" y="5" width="246" height="246" rx="57" fill="#171419" stroke="#4a414c" stroke-width="5"/><path fill="#f4eee9" d="M50 207V108C50 70 78 44 118 44C154 44 182 58 205 84L173 116C159 98 145 89 123 89C107 89 95 101 95 119V181L50 207Z"/><path fill="#c5bbbf" d="M118 44C154 44 182 58 205 84L173 116C159 98 145 89 123 89C119 89 116 90 112 91L140 46C132 45 125 44 118 44Z"/><path fill="#c5bbbf" d="M50 207V162L95 136V181L50 207Z"/>
 </svg>
