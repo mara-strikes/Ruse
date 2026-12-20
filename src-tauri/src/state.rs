@@ -635,8 +635,7 @@ impl AppCore {
     // chat has one slot of its own, addressed by its label like every
     // other window-facing accessor.
 
-    /// Whether the window addressed by `label` is the temporary chat.
-    /// An unregistered label reports `false`.
+    /// Whether a live temporary chat is registered.
     pub fn temporary_chat(&self) -> bool {
         let windows = self.windows.lock().expect("windows lock");
         windows
