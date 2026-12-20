@@ -11,6 +11,12 @@ Native replay (experimental):
   `aria-expanded`, fixing a keyboard/screen-reader trap. Escape and
   outside clicks already did this. The menu button toggle also clears
   `aria-expanded` correctly on close.
+- Accessibility fixes for the native replay UI: bubble-panel
+  checkboxes now meet the 44 pixel minimum touch target; the menu
+  cycles focus with the arrow keys and has an accessible name;
+  clicking a turn moves focus there; selection state is exposed with
+  `aria-selected`; streaming chunks are announced through a polite
+  live region.
 
 Profiles:
 
