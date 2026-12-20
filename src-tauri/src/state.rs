@@ -1833,16 +1833,15 @@ mod tests {
     #[test]
     fn a_destroyed_temporary_slot_is_removed_but_a_live_one_stays() {
         let core = core_for_urls();
-        let label = core
-            .register_temporary_slot(
-                ProfilePaths {
-                    config_file: PathBuf::from("/tmp/temp-chat-2/config.json"),
-                    webview_gpu_on: PathBuf::from("/tmp/temp-chat-2/webview2"),
-                    webview_gpu_off: PathBuf::from("/tmp/temp-chat-2/webview2-gpu-off"),
-                },
-                Config::default(),
-            )
-            .expect("temporary slot registers");
+        core.register_temporary_slot(
+            ProfilePaths {
+                config_file: PathBuf::from("/tmp/temp-chat-2/config.json"),
+                webview_gpu_on: PathBuf::from("/tmp/temp-chat-2/webview2"),
+                webview_gpu_off: PathBuf::from("/tmp/temp-chat-2/webview2-gpu-off"),
+            },
+            Config::default(),
+        )
+        .expect("temporary slot registers");
         // It starts destroyed, so the first removal takes it.
         assert!(core.unregister_destroyed_temporary());
         assert!(core.temporary_label().is_none());
