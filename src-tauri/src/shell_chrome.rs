@@ -572,6 +572,7 @@ struct ChromeState {
     can_go_forward: bool,
     host: String,
     profiles: Vec<RailProfile>,
+    accent: String,
     zoom_percent: i64,
     memory: Option<String>,
     hover_expand_ms: u64,
@@ -613,6 +614,12 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
             rail_profiles(&core.registry_snapshot(), &config, active_live)
         } else {
             Vec::new()
+        },
+        accent: {
+            let registry = core.registry_snapshot();
+            profiles::active_profile(&registry)
+                .and_then(|profile| profiles::normalize_accent(&profile.accent))
+                .unwrap_or_else(|| crate::palette::ACCENT_CSS.to_string())
         },
         zoom_percent: zoom::percent(config.zoom_factor),
         memory: chrome
