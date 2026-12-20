@@ -208,7 +208,7 @@ Flipping `gpu_acceleration` means signing in again in that profile. Each profile
 
 Ruse can keep more than one profile, each with its own sign-in, settings, window state, and zoom. The tray **Profiles** submenu creates, renames, deletes, and switches profiles, shows whether each profile's window is live, destroyed or not open, and can open a profile in a new window. Switching restarts Ruse so the new profile starts from a clean state. Profiles run side by side in separate windows only with the experimental `experimental_parallel_windows` switch on in the active profile's config file and the memory guard admitting the extra window; a summon then brings forward the most recently used live window.
 
-The default profile is the one existing installs already have. It lives where it always has, directly in the data folder:
+The default profile lives directly in Ruse’s own data folder:
 
 ```
 %LOCALAPPDATA%\quest.mara.ruse\config.json
@@ -216,11 +216,11 @@ The default profile is the one existing installs already have. It lives where it
 %LOCALAPPDATA%\quest.mara.ruse\webview2-gpu-off
 ```
 
-Upgrading moves and copies nothing, so the existing sign-in and settings carry over as they are. Other profiles live under `profiles\<id>\` in the same folder, each with its own `config.json` and both WebView2 directories, so the GPU switch stays per profile. The registry of profiles is `profiles.json` beside `config.json`. Downloads, logs, autostart registration, and update checks stay app-wide, although the `start_with_windows` and update-check settings themselves are stored in the active profile's config and follow it.
+Upgrades within the new Ruse identity retain sign-in and settings. The first upgrade from the shared legacy identity starts fresh; the old files remain untouched. Other profiles live under `profiles\<id>\` in the same folder, each with its own `config.json` and both WebView2 directories, so the GPU switch stays per profile. The registry of profiles is `profiles.json` beside `config.json`. Downloads, logs, autostart registration, and update checks stay app-wide, although the `start_with_windows` and update-check settings themselves are stored in the active profile's config and follow it.
 
 Deleting a profile permanently deletes its sign-in, settings, and browsing data. The active profile and the default profile cannot be deleted. If `profiles.json` is ever corrupt, Ruse renames it aside to `profiles.json.corrupt-<timestamp>` and starts on the default profile, leaving the other profile folders untouched on disk.
 
-Downgrading to a build from before profiles is safe for the default profile: the old build reads the root `config.json` and WebView2 folders and ignores `profiles.json` and `profiles\`. If a different profile was active, the old build starts on the default profile's data instead.
+Rolling back to a preview with the legacy identity reads the old folder, not the new Ruse data. Keep both folders if you need to roll back; do not copy session data between them.
 
 ## Logs
 
