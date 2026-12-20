@@ -242,7 +242,7 @@ pub fn install_temporary_chat_key(window: &WebviewWindow, app: &AppHandle) {
         if !press.repeat {
             let app = handle.clone();
             if let Err(error) = handle.run_on_main_thread(move || {
-                windowing::create_temporary_chat_window(&app);
+                let _ = windowing::create_temporary_chat_window(&app);
             }) {
                 log::warn!("could not queue the temporary chat shortcut: {error}");
             }
