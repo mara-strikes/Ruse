@@ -161,11 +161,14 @@ function renderWindow(force) {
       (i === selected ? " selected" : "") +
       (t.streaming ? " streaming" : "");
     article.dataset.index = String(i);
+    article.setAttribute("role", "listitem");
+    article.setAttribute("aria-posinset", String(i + 1));
+    article.setAttribute("aria-setsize", String(turns.length));
     article.tabIndex = -1;
     article.setAttribute("aria-label",
       "Turn " + (i + 1) + " of " + turns.length + ", " +
       (t.role === "user" ? "you" : t.role));
-    article.setAttribute("aria-selected", String(i === selected));
+    article.setAttribute("aria-current", i === selected ? "true" : "false");
     const slot = bubbles.slotForTurn(t);
     article.dataset.slot = slot;
     applyBubbleStyle(article, slot);
@@ -243,6 +246,7 @@ function streamReply(fullText) {
   rebuildPrefix();
   measured.push(false);
   const index = turns.length - 1;
+  setLive("Streaming reply from the local fixture");
   const chunks = [];
   let buf = "";
   for (const ch of fullText) {
