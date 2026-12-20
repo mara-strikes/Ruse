@@ -79,6 +79,25 @@
       #query::placeholder {
         color: #948b96;
       }
+      #settings-filter {
+        appearance: none;
+        border: 1px solid #302933;
+        border-radius: 8px;
+        background: transparent;
+        color: #f4eee9;
+        font: inherit;
+        min-height: 44px;
+        padding: 0 10px;
+        cursor: pointer;
+      }
+      #settings-filter[aria-pressed="true"] {
+        border-color: #c6a4ca;
+        background: #241c26;
+      }
+      #settings-filter:focus-visible, #close:focus-visible {
+        outline: 2px solid #c6a4ca;
+        outline-offset: -3px;
+      }
       #close {
         appearance: none;
         border: 0;
@@ -259,7 +278,8 @@
           spellcheck="false"
           placeholder="Search profiles, actions, and settings"
         />
-        <button id="close" type="button" tabindex="-1" aria-label="Close">
+        <button id="settings-filter" type="button" aria-pressed="false">Settings</button>
+        <button id="close" type="button" aria-label="Close">
           &times;
         </button>
       </div>
@@ -276,6 +296,8 @@
       var visible = [];
       var activeIndex = -1;
       var hadFocus = false;
+      var settingsOnly = false;
+      var settingsFilter = document.getElementById("settings-filter");
       var announceTimer = null;
 
       var input = document.getElementById("query");
@@ -343,6 +365,9 @@
 
       function filterEntries(query) {
         var entries = state.entries || [];
+        if (settingsOnly) {
+          entries = entries.filter(function (entry) { return entry.group === "Settings"; });
+        }
         if (!query.trim()) {
           return entries.slice();
         }
@@ -558,12 +583,22 @@
         if (reset) {
           input.value = "";
           activeIndex = -1;
+          settingsOnly = false;
+          settingsFilter.setAttribute("aria-pressed", "false");
         }
         render();
         input.focus();
         input.select();
       };
 
+      settingsFilter.addEventListener("click", function () {
+        settingsOnly = !settingsOnly;
+        settingsFilter.setAttribute("aria-pressed", String(settingsOnly));
+        input.value = "";
+        activeIndex = -1;
+        render();
+        input.focus();
+      });
       input.addEventListener("input", function () {
         activeIndex = -1;
         render();
@@ -607,9 +642,13 @@
           event.preventDefault();
           act("palette-close");
         } else if (event.key === "Tab") {
-          // Focus trap: selection moves with aria-activedescendant,
-          // so focus stays in the input and Tab has nowhere to go.
+          // Cycle through the search and both dialog controls.
           event.preventDefault();
+          var controls = [input, settingsFilter, document.getElementById("close")];
+          var current = controls.indexOf(document.activeElement);
+          controls[(current + (event.shiftKey ? 2 : 1)) % 3].focus();
+        } else if (document.activeElement !== input) {
+          return;
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
           move(1);
