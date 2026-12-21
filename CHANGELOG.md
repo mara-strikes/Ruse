@@ -130,6 +130,11 @@ Temporary chat:
   that never ran the clean close cleanup, so their local browser
   data does not survive indefinitely. Converted folders, which keep
   the same name, are never removed by this recovery.
+- A temporary chat now refuses to open when its folder or disposable
+  marker cannot be created, instead of opening on storage a crash
+  could strand unmarked. The refused folder is left in place, never
+  wiped, and startup recovery keeps it like any other unmarked
+  folder.
 
 Experimental compact shell chrome:
 
