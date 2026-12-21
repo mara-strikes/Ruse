@@ -342,24 +342,38 @@ pub fn recover_orphaned_temporary_chats(
     removed
 }
 
+/// Creates the folder at `dir` and writes the disposable marker into
+/// it. Returns whether both steps succeeded. On failure the folder is
+/// left exactly as it is, never wiped: an unmarked folder is kept by
+/// startup recovery, which is the safe direction for data, and the
+/// caller fails closed instead of opening a chat recovery cannot
+/// prove disposable.
+fn prepare_disposable_folder(dir: &std::path::Path) -> bool {
+    if let Err(error) = std::fs::create_dir_all(dir) {
+        log::warn!("could not create the temporary chat folder: {error}");
+        return false;
+    }
+    if let Err(error) = write_disposable_marker(dir) {
+        log::warn!("could not mark the temporary chat folder as disposable: {error}");
+        return false;
+    }
+    true
+}
+
 /// Creates the fresh data directory for a new temporary chat and
 /// returns its paths. Each temporary chat gets an empty folder, so it
 /// starts signed out and with no chat history from an earlier one.
-/// Failures are logged and the build proceeds.
-pub fn create_temporary_storage(root: &std::path::Path) -> crate::profiles::ProfilePaths {
+/// Fail closed: returns `None` when the folder or its disposable
+/// marker cannot be established, so no temporary window ever opens
+/// on storage a crash could strand unmarked.
+pub fn create_temporary_storage(root: &std::path::Path) -> Option<crate::profiles::ProfilePaths> {
     let id = allocate_temporary_id();
     let paths = temporary_paths_for(root, &id);
-    if let Some(parent) = paths.config_file.parent() {
-        if let Err(error) = std::fs::create_dir_all(parent) {
-            log::warn!("could not create the temporary chat folder: {error}");
-        } else if let Err(error) = write_disposable_marker(parent) {
-            // Without a marker, startup recovery will keep this
-            // folder rather than risk deleting kept data. That is
-            // the safe direction, but it leaks, so it is logged.
-            log::warn!("could not mark the temporary chat folder as disposable: {error}");
-        }
+    let parent = paths.config_file.parent()?;
+    if !prepare_disposable_folder(parent) {
+        return None;
     }
-    paths
+    Some(paths)
 }
 
 /// Opens the disposable temporary chat (issue #77): a second WebView2
@@ -383,7 +397,12 @@ pub fn create_temporary_chat_window(app: &AppHandle) -> Option<WebviewWindow> {
         core.unregister_destroyed_temporary();
     }
     let root = core.paths.root.clone();
-    let paths = create_temporary_storage(&root);
+    // Fail closed before any window exists: without a disposable
+    // marker, a crash would strand this chat's folder unmarked.
+    let Some(paths) = create_temporary_storage(&root) else {
+        log::warn!("temporary chat refused: disposable storage could not be established");
+        return None;
+    };
     let mut config = crate::config::load(&paths.config_file);
     // The temporary chat does not persist its window geometry into a
     // saved profile; start at the primary window's geometry so it lands
@@ -2066,8 +2085,8 @@ mod tests {
     #[test]
     fn each_temporary_chat_gets_a_distinct_fresh_directory() {
         let root = std::env::temp_dir().join(format!("ruse-temp-chat-dir-{}", std::process::id()));
-        let first = create_temporary_storage(&root);
-        let second = create_temporary_storage(&root);
+        let first = create_temporary_storage(&root).expect("first temporary storage");
+        let second = create_temporary_storage(&root).expect("second temporary storage");
         assert_ne!(
             first.config_file, second.config_file,
             "two temporary chats must never share one data folder"
@@ -2156,7 +2175,7 @@ mod tests {
     #[test]
     fn temporary_storage_writes_the_disposable_marker() {
         let root = recovery_root("storage");
-        let paths = create_temporary_storage(&root);
+        let paths = create_temporary_storage(&root).expect("temporary storage");
         let dir = paths.config_file.parent().expect("folder");
         assert!(is_disposable_temporary_folder(dir));
         // Clearing the marker is what conversion does, and clearing
@@ -2164,6 +2183,32 @@ mod tests {
         clear_disposable_marker(dir).expect("clear marker");
         assert!(!is_disposable_temporary_folder(dir));
         clear_disposable_marker(dir).expect("clearing a gone marker is success");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn temporary_storage_fails_closed_when_the_marker_cannot_be_written() {
+        let root = recovery_root("failclosed");
+        // A directory where the marker file belongs makes the marker
+        // write fail while the folder itself can be created.
+        let dir = root.join("temporary-chat-blocked-0");
+        std::fs::create_dir_all(dir.join(TEMPORARY_MARKER_FILE))
+            .expect("create blocking directory");
+        std::fs::write(dir.join("kept.txt"), "user data").expect("write kept file");
+        assert!(
+            !prepare_disposable_folder(&dir),
+            "a folder whose marker cannot be written is refused"
+        );
+        // Fail closed means refuse to open, never wipe: the folder and
+        // its contents stay, and recovery keeps it like any other
+        // unmarked folder.
+        assert!(
+            dir.join("kept.txt").exists(),
+            "the refused folder is not wiped"
+        );
+        assert!(!is_disposable_temporary_folder(&dir));
+        assert_eq!(recover_orphaned_temporary_chats(&root, &[]), 0);
+        assert!(dir.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
