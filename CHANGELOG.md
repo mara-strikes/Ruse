@@ -124,6 +124,12 @@ Temporary chat:
   profiles warns while one is open with unsaved input. Only one
   temporary chat exists at a time, its data is profile scoped, and
   the page is never read or injected into.
+- A temporary chat folder now carries a disposable marker, removed
+  when the chat is converted to saved. At startup Ruse removes
+  marked temporary folders left behind by a quit, crash or kill
+  that never ran the clean close cleanup, so their local browser
+  data does not survive indefinitely. Converted folders, which keep
+  the same name, are never removed by this recovery.
 
 Experimental compact shell chrome:
 

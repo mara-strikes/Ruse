@@ -30,6 +30,17 @@ const BROWSER_ARGS: &str =
 pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let local = app.path().app_local_data_dir()?;
     std::fs::create_dir_all(&local)?;
+    // Startup recovery for temporary chats (issue #77): a quit, crash
+    // or kill while a temporary chat was open never ran its Destroyed
+    // handler, so its folder survived. This runs before any temporary
+    // slot can register in this process, and the single instance
+    // plugin (registered first in main) keeps a second launch from
+    // running setup while another instance holds a live temporary
+    // chat, so no folder removed here can belong to a live window.
+    let recovered = recover_orphaned_temporary_chats(&local, &[]);
+    if recovered > 0 {
+        log::info!("removed {recovered} orphaned temporary chat folder(s) at startup");
+    }
     let log_dir = local.join("logs");
     // main() has already pointed the logger at the per-user log directory. Init
     // again now that the folder certainly exists; the same folder is used, so
@@ -242,6 +253,95 @@ pub fn allocate_temporary_id() -> String {
     format!("temporary-chat-{now}-{count}")
 }
 
+/// The marker file written inside a disposable temporary chat
+/// folder at creation. Its presence, with the exact contents below,
+/// is the only proof a `temporary-chat-*` folder is still disposable:
+/// conversion removes it, so a converted folder, which keeps the
+/// same prefixed name by design, is never swept. Folders left by
+/// builds from before the marker existed carry no marker and are
+/// therefore kept too: recovery deletes only what it can prove is
+/// disposable.
+pub const TEMPORARY_MARKER_FILE: &str = ".ruse-temporary-chat";
+pub const TEMPORARY_MARKER_CONTENTS: &str = "disposable\n";
+
+/// Writes the disposable marker into a temporary chat folder.
+pub fn write_disposable_marker(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::write(dir.join(TEMPORARY_MARKER_FILE), TEMPORARY_MARKER_CONTENTS)
+}
+
+/// Removes the disposable marker from a folder, on conversion to a
+/// kept chat. A marker that is already gone is success.
+pub fn clear_disposable_marker(dir: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_file(dir.join(TEMPORARY_MARKER_FILE)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `dir` is a temporary chat folder that is provably still
+/// disposable: a real directory (never a symlink), named
+/// `temporary-chat-<something>`, holding a marker file with the
+/// exact expected contents. Anything else is not proof.
+pub fn is_disposable_temporary_folder(dir: &std::path::Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let Some(suffix) = name.strip_prefix("temporary-chat-") else {
+        return false;
+    };
+    if suffix.is_empty() {
+        return false;
+    }
+    match std::fs::symlink_metadata(dir) {
+        Ok(metadata) => {
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                return false;
+            }
+        }
+        Err(_) => return false,
+    }
+    std::fs::read_to_string(dir.join(TEMPORARY_MARKER_FILE))
+        .map(|text| text.trim() == TEMPORARY_MARKER_CONTENTS.trim())
+        .unwrap_or(false)
+}
+
+/// Removes orphaned disposable temporary chat folders under `root`
+/// and returns how many were removed. A folder is removed only when
+/// `is_disposable_temporary_folder` proves it disposable and it is
+/// not in `live`, the folders of temporary chats live in this
+/// process. Converted folders (marker removed), markerless folders,
+/// folders with a corrupt marker, non-temporary folders and plain
+/// files are all kept. Failures are logged and skipped, never fatal.
+pub fn recover_orphaned_temporary_chats(
+    root: &std::path::Path,
+    live: &[std::path::PathBuf],
+) -> usize {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if live.iter().any(|held| held == &dir) {
+            continue;
+        }
+        if !is_disposable_temporary_folder(&dir) {
+            continue;
+        }
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => removed += 1,
+            Err(error) => {
+                log::warn!(
+                    "could not remove the orphaned temporary chat folder {}: {error}",
+                    dir.display()
+                );
+            }
+        }
+    }
+    removed
+}
+
 /// Creates the fresh data directory for a new temporary chat and
 /// returns its paths. Each temporary chat gets an empty folder, so it
 /// starts signed out and with no chat history from an earlier one.
@@ -252,6 +352,11 @@ pub fn create_temporary_storage(root: &std::path::Path) -> crate::profiles::Prof
     if let Some(parent) = paths.config_file.parent() {
         if let Err(error) = std::fs::create_dir_all(parent) {
             log::warn!("could not create the temporary chat folder: {error}");
+        } else if let Err(error) = write_disposable_marker(parent) {
+            // Without a marker, startup recovery will keep this
+            // folder rather than risk deleting kept data. That is
+            // the safe direction, but it leaks, so it is logged.
+            log::warn!("could not mark the temporary chat folder as disposable: {error}");
         }
     }
     paths
@@ -328,6 +433,20 @@ pub fn convert_temporary_chat(app: &AppHandle) -> bool {
     if !confirmed {
         log::info!("temporary chat conversion was cancelled");
         return false;
+    }
+    // The disposable marker goes first, while the folder is still
+    // provably this window's: if it cannot be removed, the folder
+    // would still look disposable to startup recovery after a crash,
+    // so the conversion is refused instead of risking kept data.
+    if let Some(paths) = core.paths_for_label(&label) {
+        if let Some(dir) = paths.config_file.parent() {
+            if let Err(error) = clear_disposable_marker(dir) {
+                log::warn!(
+                    "could not clear the temporary chat marker, conversion refused: {error}"
+                );
+                return false;
+            }
+        }
     }
     core.clear_unsaved_input();
     core.set_temporary_chat(false);
@@ -1956,6 +2075,95 @@ mod tests {
         let dir = first.config_file.parent().expect("parent");
         assert!(dir.exists(), "the fresh folder is created");
         assert!(dir.starts_with(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn recovery_root(name: &str) -> std::path::PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("ruse-temp-recovery-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create recovery root");
+        root
+    }
+
+    fn disposable_folder(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+        let dir = root.join(name);
+        std::fs::create_dir_all(dir.join("webview2")).expect("create folder");
+        std::fs::write(dir.join("webview2").join("data"), "secret").expect("write data");
+        write_disposable_marker(&dir).expect("write marker");
+        dir
+    }
+
+    #[test]
+    fn orphan_disposable_temporary_folder_is_removed_at_startup() {
+        let root = recovery_root("orphan");
+        let dir = disposable_folder(&root, "temporary-chat-111-0");
+        assert_eq!(recover_orphaned_temporary_chats(&root, &[]), 1);
+        assert!(!dir.exists(), "a provably disposable orphan is removed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn converted_temporary_folder_without_marker_is_kept_at_startup() {
+        let root = recovery_root("converted");
+        // Conversion keeps the same prefixed folder and only removes
+        // the marker, so this is exactly a converted chat on disk.
+        let dir = disposable_folder(&root, "temporary-chat-222-0");
+        clear_disposable_marker(&dir).expect("conversion clears the marker");
+        assert_eq!(recover_orphaned_temporary_chats(&root, &[]), 0);
+        assert!(dir.join("webview2").join("data").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn live_temporary_folder_is_not_removed_at_startup() {
+        let root = recovery_root("live");
+        let dir = disposable_folder(&root, "temporary-chat-333-0");
+        assert_eq!(
+            recover_orphaned_temporary_chats(&root, std::slice::from_ref(&dir)),
+            0
+        );
+        assert!(dir.exists(), "a live temporary chat keeps its folder");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn folders_without_a_valid_disposable_marker_are_kept_at_startup() {
+        let root = recovery_root("markers");
+        // No marker at all: a folder left by a build from before the
+        // marker existed, which recovery cannot prove disposable.
+        let markerless = root.join("temporary-chat-444-0");
+        std::fs::create_dir_all(&markerless).expect("create markerless");
+        // Corrupt marker contents.
+        let corrupt = disposable_folder(&root, "temporary-chat-555-0");
+        std::fs::write(corrupt.join(TEMPORARY_MARKER_FILE), "kept").expect("corrupt marker");
+        // A marker that is a directory, not a file.
+        let dir_marker = root.join("temporary-chat-666-0");
+        std::fs::create_dir_all(dir_marker.join(TEMPORARY_MARKER_FILE))
+            .expect("create directory marker");
+        // A valid marker in a folder that is not a temporary chat.
+        let other = disposable_folder(&root, "work-profile");
+        // A plain file carrying the temporary prefix.
+        let file = root.join("temporary-chat-777-0");
+        std::fs::write(&file, "not a folder").expect("write file");
+        assert_eq!(recover_orphaned_temporary_chats(&root, &[]), 0);
+        for kept in [&markerless, &corrupt, &dir_marker, &other, &file] {
+            assert!(kept.exists(), "{} must be kept", kept.display());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn temporary_storage_writes_the_disposable_marker() {
+        let root = recovery_root("storage");
+        let paths = create_temporary_storage(&root);
+        let dir = paths.config_file.parent().expect("folder");
+        assert!(is_disposable_temporary_folder(dir));
+        // Clearing the marker is what conversion does, and clearing
+        // it twice is still success.
+        clear_disposable_marker(dir).expect("clear marker");
+        assert!(!is_disposable_temporary_folder(dir));
+        clear_disposable_marker(dir).expect("clearing a gone marker is success");
         let _ = std::fs::remove_dir_all(&root);
     }
 
