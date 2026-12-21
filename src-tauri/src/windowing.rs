@@ -366,9 +366,7 @@ fn prepare_disposable_folder(dir: &std::path::Path) -> bool {
 /// Fail closed: returns `None` when the folder or its disposable
 /// marker cannot be established, so no temporary window ever opens
 /// on storage a crash could strand unmarked.
-pub fn create_temporary_storage(
-    root: &std::path::Path,
-) -> Option<crate::profiles::ProfilePaths> {
+pub fn create_temporary_storage(root: &std::path::Path) -> Option<crate::profiles::ProfilePaths> {
     let id = allocate_temporary_id();
     let paths = temporary_paths_for(root, &id);
     let parent = paths.config_file.parent()?;
@@ -2204,7 +2202,10 @@ mod tests {
         // Fail closed means refuse to open, never wipe: the folder and
         // its contents stay, and recovery keeps it like any other
         // unmarked folder.
-        assert!(dir.join("kept.txt").exists(), "the refused folder is not wiped");
+        assert!(
+            dir.join("kept.txt").exists(),
+            "the refused folder is not wiped"
+        );
         assert!(!is_disposable_temporary_folder(&dir));
         assert_eq!(recover_orphaned_temporary_chats(&root, &[]), 0);
         assert!(dir.exists());
