@@ -441,7 +441,9 @@ pub fn convert_temporary_chat(app: &AppHandle) -> bool {
     if let Some(paths) = core.paths_for_label(&label) {
         if let Some(dir) = paths.config_file.parent() {
             if let Err(error) = clear_disposable_marker(dir) {
-                log::warn!("could not clear the temporary chat marker, conversion refused: {error}");
+                log::warn!(
+                    "could not clear the temporary chat marker, conversion refused: {error}"
+                );
                 return false;
             }
         }
@@ -2077,10 +2079,8 @@ mod tests {
     }
 
     fn recovery_root(name: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "ruse-temp-recovery-{name}-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("ruse-temp-recovery-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("create recovery root");
         root
