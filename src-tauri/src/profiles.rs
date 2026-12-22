@@ -1452,7 +1452,11 @@ mod tests {
         let mut seen: Vec<PathBuf> = Vec::new();
         for id in [DEFAULT_ID, "work", "play"] {
             let paths = resolve_paths(&root, id);
-            for path in [&paths.config_file, &paths.webview_gpu_on, &paths.webview_gpu_off] {
+            for path in [
+                &paths.config_file,
+                &paths.webview_gpu_on,
+                &paths.webview_gpu_off,
+            ] {
                 assert!(
                     !seen.contains(path),
                     "{path:?} is shared with another profile"
