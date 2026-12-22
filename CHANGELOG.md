@@ -292,6 +292,21 @@ Smaller minimum window size:
 - The window can now be resized down to 200 by 120, from a previous
   minimum of 900 by 600.
 
+Upstream compatibility smoke checks (#99):
+
+- New deterministic tests, all running in the existing CI with no
+  credentials and no network: profile paths are disjoint between
+  profiles and the GPU on and off directories stay apart within a
+  profile, every supported config key survives a save and load round
+  trip set to a non-default value, host matching at the sign-in
+  boundary ignores case and a trailing dot while lookalikes stay
+  blocked, and the bundled offline page is tied to the shell constant
+  that points at it, Retry link included.
+- The README now separates these deterministic checks from the
+  optional manual and live upstream checks, and records the sync
+  cadence, the known unsupported surfaces and the graceful failure
+  behaviour in the Maintaining the fork section.
+
 ## [1.1.6] - Rusty Muse
 
 Muse is now Rusty Muse. The new name shows in the window title, the tray
