@@ -119,6 +119,13 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         config.destroy_enabled,
         None::<&str>,
     )?;
+    let destroy_delay = MenuItem::with_id(
+        app,
+        "destroy-delay",
+        "Set hidden-window memory recovery delay…",
+        true,
+        None::<&str>,
+    )?;
     let start_with_windows = CheckMenuItem::with_id(
         app,
         "start-with-windows",
@@ -407,6 +414,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         &screenshot,
         &first_separator,
         &destroy_enabled,
+        &destroy_delay,
         &start_with_windows,
         &download_dialog,
         &quiet,
@@ -1051,6 +1059,51 @@ pub(crate) fn set_profile_accent(app: &AppHandle, id: &str, accent: &str) {
     }
 }
 
+fn parse_destroy_delay(text: &str) -> Option<u32> {
+    let minutes = text.trim().parse::<u32>().ok()?;
+    (crate::config::MIN_THRESHOLD_MINUTES..=crate::config::MAX_THRESHOLD_MINUTES)
+        .contains(&minutes)
+        .then_some(minutes)
+}
+
+pub(crate) fn edit_destroy_delay(app: AppHandle) {
+    let id = app.state::<AppCore>().primary_profile_id();
+    thread::spawn(move || {
+        let Some(config) = app.state::<AppCore>().config_snapshot_for(&id) else {
+            return;
+        };
+        let name = profile_name(&app, &id).unwrap_or_else(|| "current profile".to_string());
+        let prompt = format!(
+            "Minutes hidden before reclaiming memory for \"{name}\" (1–1440). Shortening the delay can close an eligible hidden window on the next check. This does not enable destroy."
+        );
+        let Some(entered) = dialogs::ask_text(
+            "Ruse memory recovery",
+            &prompt,
+            &config.hidden_threshold_minutes.to_string(),
+        ) else {
+            return;
+        };
+        let Some(minutes) = parse_destroy_delay(&entered) else {
+            dialogs::tell(
+                "Ruse memory recovery",
+                "Enter a whole number from 1 to 1440.",
+            );
+            return;
+        };
+        match app
+            .state::<AppCore>()
+            .set_hidden_threshold_for(&id, minutes)
+        {
+            Some(Ok(())) => {}
+            Some(Err(error)) => dialogs::tell(
+                "Ruse memory recovery",
+                &format!("The delay was not changed: {error}"),
+            ),
+            None => dialogs::tell("Ruse memory recovery", "That profile is no longer open."),
+        }
+    });
+}
+
 pub(crate) fn custom_accent_flow(app: AppHandle, id: String) {
     thread::spawn(move || {
         let registry = app.state::<AppCore>().registry_snapshot();
@@ -1311,6 +1364,7 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         "send-log" => report::save_support_log(app),
         // The gate lives in `windowing::destroy_now` (AppCore::destroy_now_refusal).
         "destroy-now" => windowing::destroy_now(app),
+        "destroy-delay" => edit_destroy_delay(app.clone()),
         "destroy-enabled" => {
             let core = app.state::<AppCore>();
             let wanted = !core.config_snapshot().destroy_enabled;
@@ -1477,6 +1531,16 @@ pub fn set_status_line(app: &AppHandle, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn destroy_delay_accepts_only_whole_minutes_in_range() {
+        assert_eq!(parse_destroy_delay(" 30 "), Some(30));
+        assert_eq!(parse_destroy_delay("1"), Some(1));
+        assert_eq!(parse_destroy_delay("1440"), Some(1440));
+        for invalid in ["", "0", "1441", "-1", "1.5", "later"] {
+            assert_eq!(parse_destroy_delay(invalid), None);
+        }
+    }
 
     #[test]
     fn accent_tint_fills_only_the_bottom_right_square() {

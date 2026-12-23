@@ -243,6 +243,38 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
         config.start_with_windows,
         vec!["sign in", "autostart", "login"],
     ));
+    let mut delay = PaletteEntry::new(
+        "setting:destroy-delay".to_string(),
+        "setting",
+        "Settings",
+        "Hidden-window memory recovery delay",
+    );
+    delay.subtitle = Some(format!(
+        "{} min · current profile",
+        config.hidden_threshold_minutes
+    ));
+    delay.keywords = vec!["destroy", "timer", "ram", "memory"];
+    entries.push(delay);
+    if let Some(active) = profiles::active_profile(registry) {
+        let mut rename = PaletteEntry::new(
+            "setting:rename-profile".to_string(),
+            "setting",
+            "Settings",
+            "Rename current profile",
+        );
+        rename.subtitle = Some(active.name.clone());
+        rename.keywords = vec!["account", "muse", "name"];
+        entries.push(rename);
+        let mut accent = PaletteEntry::new(
+            "setting:profile-accent".to_string(),
+            "setting",
+            "Settings",
+            "Change current profile accent",
+        );
+        accent.subtitle = profiles::normalize_accent(&active.accent);
+        accent.keywords = vec!["account", "muse", "colour", "color", "theme"];
+        entries.push(accent);
+    }
     entries.push(setting(
         "compact-shell",
         "Compact shell",
@@ -705,6 +737,13 @@ pub fn activate(app: &AppHandle, entry_id: &str) -> bool {
         "setting:download-dialog" => tray::on_menu(app, "download-dialog"),
         "setting:update-checks" => tray::on_menu(app, "check-updates-auto"),
         "setting:destroy-when-hidden" => tray::on_menu(app, "destroy-enabled"),
+        "setting:destroy-delay" => tray::edit_destroy_delay(app.clone()),
+        "setting:rename-profile" => {
+            tray::rename_profile_flow(app.clone(), registry.active_id.clone())
+        }
+        "setting:profile-accent" => {
+            tray::custom_accent_flow(app.clone(), registry.active_id.clone())
+        }
         "setting:start-with-windows" => tray::on_menu(app, "start-with-windows"),
         _ => {
             log::warn!("palette activation refused: entry has no dispatch");
@@ -815,6 +854,19 @@ mod tests {
         // Pin rows only exist while compact mode is on.
         assert!(!catalog_contains(&entries, "action:pin-left"));
         // Settings carry their current state.
+        assert_eq!(
+            find("setting:destroy-delay").subtitle.as_deref(),
+            Some("30 min · current profile")
+        );
+        assert_eq!(
+            find("setting:rename-profile").subtitle.as_deref(),
+            Some("Default")
+        );
+        assert_eq!(
+            find("setting:profile-accent").subtitle.as_deref(),
+            Some("#4cc2ff")
+        );
+        assert_eq!(find("setting:destroy-delay").checked, None);
         assert_eq!(find("setting:always-on-top").checked, Some(false));
         assert_eq!(find("setting:update-checks").checked, Some(true));
         assert_eq!(find("setting:compact-shell").checked, Some(false));
