@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- Colours: src-tauri/src/palette.rs, keep in step by hand.
+    <!-- Local palette follows Muse-like neutral chrome by default, with true black
+         when the active profile enables OLED. Profile accents remain identity cues.
          This page is the shell command palette only. It is never
          the hosted page, it holds no Tauri API access, and every
          action is a ruse-shell: navigation the Rust shell
@@ -12,107 +13,106 @@
     <style>
       :root {
         color-scheme: dark;
+        --surface: #393a3b;
+        --edge: #48494a;
+        --hover: #48494b;
+        --active: #4c4d4f;
+        --text: #f5f5f5;
+        --muted: #c1c3c4;
+        --faint: #adafb1;
+        --focus: #bfc1c4;
       }
-      * {
-        box-sizing: border-box;
+      :root.oled {
+        --surface: #000000;
+        --edge: #343434;
+        --hover: #181818;
+        --active: #242424;
+        --text: #f4eee9;
+        --muted: #c1c3c4;
+        --faint: #adafb1;
+        --focus: #bfc1c4;
       }
-      html,
-      body {
+      * { box-sizing: border-box; }
+      html, body {
         margin: 0;
         height: 100%;
-        background: #000000;
-        color: #f4eee9;
+        background: var(--surface);
+        color: var(--text);
         font-family: "Segoe UI", sans-serif;
         font-size: 14px;
         overflow: hidden;
         user-select: none;
         -webkit-user-select: none;
       }
-      body {
-        padding: 8px;
-      }
       #palette {
         display: flex;
         flex-direction: column;
         height: 100%;
-        background: #000000;
-        border: 1px solid #302933;
-        border-radius: 12px;
+        background: var(--surface);
+        border: 1px solid var(--edge);
+        border-radius: 16px;
         overflow: hidden;
       }
       @media (prefers-reduced-motion: no-preference) {
-        #palette {
-          animation: palette-in 120ms ease-out;
-        }
+        #palette { animation: palette-in 120ms ease-out; }
         @keyframes palette-in {
-          from {
-            opacity: 0;
-            transform: translateY(-4px);
-          }
-          to {
-            opacity: 1;
-            transform: none;
-          }
+          from { opacity: 0; transform: translateY(-3px); }
+          to { opacity: 1; transform: none; }
         }
-        .row {
-          transition: background 120ms ease;
-        }
+        .row { transition: background 120ms ease; }
       }
       .search {
         display: flex;
-        align-items: stretch;
-        border-bottom: 1px solid #302933;
+        align-items: center;
+        gap: 4px;
+        border-bottom: 1px solid var(--edge);
         flex: 0 0 auto;
+        padding: 4px 8px 4px 14px;
       }
+      .icon {
+        width: 20px;
+        height: 20px;
+        flex: 0 0 20px;
+        color: currentColor;
+      }
+      .search > .icon { color: var(--muted); }
       #query {
         flex: 1;
         min-width: 0;
-        min-height: 52px;
+        min-height: 48px;
         border: 0;
+        border-radius: 10px;
         background: transparent;
-        color: #f4eee9;
+        color: var(--text);
         font: inherit;
-        font-size: 16px;
-        padding: 0 14px;
+        font-size: 15px;
+        padding: 0 8px;
         outline: none;
       }
-      #query::placeholder {
-        color: #948b96;
-      }
-      #settings-filter {
+      #query::placeholder { color: var(--faint); }
+      #query:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+      #settings-filter, #close {
         appearance: none;
-        border: 1px solid #302933;
-        border-radius: 8px;
+        border: 0;
+        border-radius: 12px;
         background: transparent;
-        color: #f4eee9;
+        color: var(--text);
         font: inherit;
+        min-width: 44px;
         min-height: 44px;
         padding: 0 10px;
         cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
       }
-      #settings-filter[aria-pressed="true"] {
-        border-color: #c6a4ca;
-        background: #241c26;
+      #settings-filter[aria-pressed="true"], #settings-filter:hover, #close:hover {
+        background: var(--hover);
       }
       #settings-filter:focus-visible, #close:focus-visible {
-        outline: 2px solid #c6a4ca;
+        outline: 2px solid var(--focus);
         outline-offset: -3px;
-      }
-      #close {
-        appearance: none;
-        border: 0;
-        background: transparent;
-        color: #b7aeb8;
-        font: inherit;
-        font-size: 18px;
-        min-width: 44px;
-        min-height: 44px;
-        cursor: pointer;
-        border-radius: 8px;
-      }
-      #close:hover {
-        background: #171419;
-        color: #f4eee9;
       }
       #results {
         flex: 1;
@@ -120,89 +120,68 @@
         overflow-y: auto;
         padding: 6px;
         scrollbar-width: thin;
+        scrollbar-color: var(--faint) transparent;
+      }
+      #results > [role="group"] + [role="group"] {
+        border-top: 1px solid var(--edge);
+        margin-top: 6px;
+        padding-top: 2px;
       }
       .heading {
-        padding: 8px 10px 4px;
-        color: #b7aeb8;
+        padding: 7px 12px 4px;
+        color: var(--muted);
         font-size: 12px;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
+        font-weight: 500;
       }
       .row {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 12px;
         min-height: 44px;
-        padding: 4px 10px;
-        border-radius: 8px;
+        padding: 5px 12px;
+        border-radius: 12px;
         cursor: pointer;
       }
       .row.active {
-        background: #241c26;
-        box-shadow: inset 3px 0 0 #c6a4ca;
+        background: var(--active);
+        box-shadow: inset 0 0 0 1px var(--focus);
       }
-      .row.disabled {
-        color: #948b96;
-        cursor: default;
-      }
+      .row.disabled { color: var(--faint); cursor: default; }
       .dot {
-        flex: 0 0 12px;
-        width: 12px;
-        height: 12px;
+        flex: 0 0 20px;
+        width: 20px;
+        height: 20px;
         border-radius: 50%;
-        background: #c6a4ca;
+        border: 1px solid var(--edge);
       }
-      .text {
-        flex: 1;
-        min-width: 0;
-      }
+      .text { flex: 1; min-width: 0; }
       .title {
+        display: block;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
       .subtitle {
-        color: #b7aeb8;
+        color: var(--muted);
         font-size: 12px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .row.disabled .subtitle {
-        color: #948b96;
-      }
-      .shortcut {
+      .row.disabled .subtitle { color: var(--faint); }
+      .shortcut, .state {
         flex: 0 0 auto;
-        color: #b7aeb8;
+        color: var(--muted);
         font-size: 12px;
-        border: 1px solid #302933;
-        border-radius: 6px;
-        padding: 2px 6px;
         white-space: nowrap;
       }
-      .state {
-        flex: 0 0 auto;
-        color: #b7aeb8;
-        font-size: 12px;
-        border: 1px solid #302933;
-        border-radius: 999px;
-        padding: 2px 8px;
-        white-space: nowrap;
-      }
-      .state.on {
-        color: #e0c9e0;
-        border-color: #c6a4ca;
-      }
-      .empty {
-        padding: 18px 14px;
-        color: #b7aeb8;
-        line-height: 1.45;
-      }
+      .state.on { color: var(--text); font-weight: 600; }
+      .empty { padding: 18px 14px; color: var(--muted); line-height: 1.45; }
       .footer {
         flex: 0 0 auto;
-        padding: 6px 14px;
-        border-top: 1px solid #302933;
-        color: #948b96;
+        padding: 8px 14px;
+        border-top: 1px solid var(--edge);
+        color: var(--faint);
         font-size: 12px;
         white-space: nowrap;
         overflow: hidden;
@@ -216,42 +195,19 @@
         clip: rect(0 0 0 0);
         white-space: nowrap;
       }
-      /* The 200 by 120 window case: input plus one scrolling row.
-         Secondary text gives way so the active row stays legible. */
+      /* Keep all controls and an enabled row accessible at the minimum window size. */
       @media (max-height: 160px) {
-        body {
-          padding: 0;
-        }
-        #palette {
-          border: 0;
-          border-radius: 0;
-        }
-        #query {
-          min-height: 40px;
-          font-size: 14px;
-          padding: 0 10px;
-        }
-        #close {
-          min-width: 40px;
-          min-height: 40px;
-        }
-        #results {
-          padding: 2px;
-        }
-        .row {
-          padding: 0 10px;
-        }
-        .footer,
-        .subtitle,
-        .shortcut,
-        .heading {
-          display: none;
-        }
+        #palette { border: 0; border-radius: 0; }
+        .search { padding: 0 2px; gap: 2px; }
+        #query { min-height: 44px; font-size: 14px; padding: 0 6px; }
+        #results { padding: 2px; }
+        .row { padding: 0 8px; gap: 6px; }
+        .footer, .subtitle, .shortcut, .heading { display: none; }
       }
       @media (max-width: 320px) {
-        .shortcut {
-          display: none;
-        }
+        .shortcut, .settings-label, .search > .icon { display: none; }
+        #settings-filter, #close { padding: 0; }
+        .search { padding-left: 4px; }
       }
     </style>
   </head>
@@ -263,6 +219,7 @@
       aria-label="Command palette"
     >
       <div class="search">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
         <label class="visually-hidden" for="query"
           >Search profiles, actions, and settings</label
         >
@@ -278,9 +235,12 @@
           spellcheck="false"
           placeholder="Search profiles, actions, and settings"
         />
-        <button id="settings-filter" type="button" aria-pressed="false">Settings</button>
+        <button id="settings-filter" type="button" aria-pressed="false" aria-label="Settings">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface)"/><circle cx="16" cy="12" r="2" fill="var(--surface)"/><circle cx="10" cy="18" r="2" fill="var(--surface)"/></svg>
+          <span class="settings-label">Settings</span>
+        </button>
         <button id="close" type="button" aria-label="Close">
-          &times;
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
       <div id="results" role="listbox" aria-label="Results"></div>
@@ -420,7 +380,46 @@
         return parts.join(", ");
       }
 
+      // Fixed local line icons; catalog text is never interpreted as markup.
+      function entryIcon(entry) {
+        var paths = {
+          "action:back": "M20 12H4l6-6M4 12l6 6",
+          "action:forward": "M4 12h16l-6-6M20 12l-6 6",
+          "action:reload": "M20 11a8 8 0 1 0-2 6M20 5v6h-6",
+          "action:home": "M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6",
+          "action:screenshot": "M4 7h4l2-3h4l2 3h4v13H4zM15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+          "action:downloads": "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+          "action:zoom-in": "M15 15l6 6M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0M7 10h6M10 7v6",
+          "action:zoom-out": "M15 15l6 6M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0M7 10h6",
+          "action:add-profile": "M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M3 20a6 6 0 0 1 12 0M18 7v6m-3-3h6",
+          "action:new-temporary-chat": "M4 4h16v12H9l-5 4zm8 3v6m-3-3h6",
+          "action:convert-temporary-chat": "M4 4h16v12H9l-5 4zm4 6 3 3 5-5",
+          "action:pin-left": "M7 3h10v6l3 4H4l3-4zm5 10v8",
+          "action:pin-right": "M7 3h10v6l3 4H4l3-4zm5 10v8"
+        };
+        var path = Object.prototype.hasOwnProperty.call(paths, entry.id)
+          ? paths[entry.id]
+          : entry.kind === "setting"
+            ? "M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"
+            : "M5 6h14M5 12h14M5 18h14";
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("class", "icon");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.8");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+        var shape = document.createElementNS(ns, "path");
+        shape.setAttribute("d", path);
+        svg.appendChild(shape);
+        return svg;
+      }
+
       function render() {
+        document.documentElement.classList.toggle("oled", state.oledBlack === true);
         visible = filterEntries(input.value);
         if (
           activeIndex < 0 ||
@@ -471,6 +470,8 @@
             // it is never raw registry text.
             dot.style.background = entry.accent;
             row.appendChild(dot);
+          } else {
+            row.appendChild(entryIcon(entry));
           }
           var text = document.createElement("span");
           text.className = "text";
@@ -609,8 +610,8 @@
       document.getElementById("close").addEventListener("click", function () {
         act("palette-close");
       });
-      // Clicking the padding around the dialog dismisses it, the
-      // same as Esc. Clicks inside the dialog do not.
+      // A click on any uncovered backdrop dismisses, like Esc.
+      // Clicks inside the dialog do not.
       document.body.addEventListener("click", function (event) {
         if (event.target === document.body) {
           act("palette-close");

@@ -91,6 +91,7 @@ impl PaletteEntry {
 struct PaletteState {
     entries: Vec<PaletteEntry>,
     compact_enabled: bool,
+    oled_black: bool,
 }
 
 /// Builds the catalog from one registry and config snapshot plus
@@ -274,7 +275,7 @@ pub fn is_palette_key(virtual_key: u32, ctrl: bool, shift: bool, alt: bool) -> b
 /// and the arrows still working.
 pub fn palette_rect(inner_x: f64, inner_y: f64, inner_width: f64, inner_height: f64) -> Rect {
     let width = (inner_width - 32.0)
-        .clamp(44.0, 640.0)
+        .clamp(44.0, 540.0)
         .min(inner_width.max(1.0));
     let height = (inner_height - 32.0)
         .clamp(88.0, 480.0)
@@ -338,9 +339,11 @@ fn state_script(app: &AppHandle) -> String {
             shell_chrome::navigation_state(app),
         ),
         compact_enabled: config.experimental_compact_shell,
+        oled_black: config.oled_black,
     };
-    let json = serde_json::to_string(&state)
-        .unwrap_or_else(|_| "{\"entries\":[],\"compactEnabled\":false}".to_string());
+    let json = serde_json::to_string(&state).unwrap_or_else(|_| {
+        "{\"entries\":[],\"compactEnabled\":false,\"oledBlack\":false}".to_string()
+    });
     format!("window.__RUSE_PALETTE__ = {json};")
 }
 
@@ -482,7 +485,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
         WebviewUrl::App("command-palette.html".into()),
     )
     .title("Ruse command palette")
-    .inner_size(640.0, 480.0)
+    .inner_size(540.0, 480.0)
     .decorations(false)
     .resizable(false)
     .skip_taskbar(true)
@@ -745,9 +748,9 @@ mod tests {
     #[test]
     fn palette_rect_centers_and_clamps() {
         let rect = palette_rect(100.0, 50.0, 1400.0, 900.0);
-        assert_eq!(rect.width, 640.0);
+        assert_eq!(rect.width, 540.0);
         assert_eq!(rect.height, 480.0);
-        assert_eq!(rect.x, 100.0 + 380.0);
+        assert_eq!(rect.x, 100.0 + 430.0);
         assert_eq!(rect.y, 50.0 + 108.0);
         // The 200 by 120 minimum: input plus one scrolling row,
         // still inside the window.
