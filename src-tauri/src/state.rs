@@ -265,6 +265,29 @@ impl AppCore {
         Some(Ok(()))
     }
 
+    /// Persist a validated native border policy before changing the live slot.
+    pub fn set_window_border_for(
+        &self,
+        profile_id: &str,
+        setting: &str,
+    ) -> Option<std::io::Result<()>> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.get_mut(profile_id)?;
+        let Some(setting) = crate::config::normalize_window_border(setting) else {
+            return Some(Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid window border",
+            )));
+        };
+        let mut candidate = slot.config.clone();
+        candidate.window_border = setting;
+        if let Err(error) = crate::config::save(&slot.paths.config_file, &candidate) {
+            return Some(Err(error));
+        }
+        slot.config = candidate;
+        Some(Ok(()))
+    }
+
     /// The primary profile's config, for the callers that mean the
     /// primary window (tray, global hotkeys, the compact shell
     /// strips, the command palette). Handlers
@@ -1524,6 +1547,38 @@ mod tests {
                 .unwrap()
                 .hidden_threshold_minutes,
             45
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn window_border_save_is_profile_local_and_transactional() {
+        let (core, root) = core_with_two_slots("window-border");
+        let primary_file = root.join("default").join("config.json");
+        let before = std::fs::read(&primary_file).unwrap();
+        core.set_window_border_for("work", "#AABBCC")
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(&primary_file).unwrap(), before);
+        assert_eq!(core.config_snapshot().window_border, "system");
+        assert_eq!(
+            crate::config::load(&root.join("work").join("config.json")).window_border,
+            "#aabbcc"
+        );
+        assert!(core
+            .set_window_border_for("work", "invalid")
+            .unwrap()
+            .is_err());
+        assert!(core.set_window_border_for("missing", "none").is_none());
+        {
+            let mut windows = core.windows.lock().expect("windows lock");
+            let work = windows.get_mut("work").unwrap();
+            work.paths.config_file = primary_file.join("never.json");
+        }
+        assert!(core.set_window_border_for("work", "none").unwrap().is_err());
+        assert_eq!(
+            core.config_snapshot_for("work").unwrap().window_border,
+            "#aabbcc"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

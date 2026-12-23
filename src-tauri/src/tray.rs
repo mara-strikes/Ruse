@@ -126,6 +126,13 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         true,
         None::<&str>,
     )?;
+    let window_border = MenuItem::with_id(
+        app,
+        "window-border",
+        "Set native window border…",
+        true,
+        None::<&str>,
+    )?;
     let start_with_windows = CheckMenuItem::with_id(
         app,
         "start-with-windows",
@@ -415,6 +422,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         &first_separator,
         &destroy_enabled,
         &destroy_delay,
+        &window_border,
         &start_with_windows,
         &download_dialog,
         &quiet,
@@ -1104,6 +1112,43 @@ pub(crate) fn edit_destroy_delay(app: AppHandle) {
     });
 }
 
+pub(crate) fn edit_window_border(app: AppHandle) {
+    let id = app.state::<AppCore>().primary_profile_id();
+    thread::spawn(move || {
+        let Some(config) = app.state::<AppCore>().config_snapshot_for(&id) else {
+            return;
+        };
+        let name = profile_name(&app, &id).unwrap_or_else(|| "current profile".to_string());
+        let prompt = format!(
+            "Window border for \"{name}\": system (Windows default), profile-accent, none, or a hex colour like #444444. This changes only the native window outline."
+        );
+        let Some(entered) = dialogs::ask_text("Ruse window border", &prompt, &config.window_border)
+        else {
+            return;
+        };
+        match app
+            .state::<AppCore>()
+            .set_window_border_for(&id, entered.trim())
+        {
+            Some(Ok(())) => {
+                let handle = app.clone();
+                if let Err(error) = app.run_on_main_thread(move || {
+                    if handle.state::<AppCore>().primary_profile_id() == id {
+                        windowing::repaint_window_frame(&handle);
+                    }
+                }) {
+                    log::warn!("could not repaint the saved window border: {error}");
+                }
+            }
+            Some(Err(error)) => dialogs::tell(
+                "Ruse window border",
+                &format!("The border was not changed: {error}"),
+            ),
+            None => dialogs::tell("Ruse window border", "That profile is no longer open."),
+        }
+    });
+}
+
 pub(crate) fn custom_accent_flow(app: AppHandle, id: String) {
     thread::spawn(move || {
         let registry = app.state::<AppCore>().registry_snapshot();
@@ -1365,6 +1410,7 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         // The gate lives in `windowing::destroy_now` (AppCore::destroy_now_refusal).
         "destroy-now" => windowing::destroy_now(app),
         "destroy-delay" => edit_destroy_delay(app.clone()),
+        "window-border" => edit_window_border(app.clone()),
         "destroy-enabled" => {
             let core = app.state::<AppCore>();
             let wanted = !core.config_snapshot().destroy_enabled;

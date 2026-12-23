@@ -203,8 +203,12 @@ pub fn repaint_window_frame(app: &AppHandle) {
     };
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
-    let accent = profiles::native_frame_accent(&registry, profiles::active_profile(&registry));
-    crate::webview_windows::paint_window_frame(&window, core.config_snapshot().oled_black, accent);
+    let config = core.config_snapshot();
+    let border = profiles::native_frame_border_color(
+        &config.window_border,
+        profiles::active_profile(&registry),
+    );
+    crate::webview_windows::paint_window_frame(&window, config.oled_black, border);
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
@@ -506,7 +510,7 @@ pub fn create_window_in_for(
     crate::webview_windows::paint_window_frame(
         &window,
         config.oled_black,
-        profiles::native_frame_accent(&registry, active_profile),
+        profiles::native_frame_border_color(&config.window_border, active_profile),
     );
     // Every handler is installed on this window and captures its
     // label (issue #7, gate 2b), so zoom, downloads, permissions,

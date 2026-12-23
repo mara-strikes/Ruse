@@ -255,6 +255,22 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
     ));
     delay.keywords = vec!["destroy", "timer", "ram", "memory"];
     entries.push(delay);
+    let mut border = PaletteEntry::new(
+        "setting:window-border".to_string(),
+        "setting",
+        "Settings",
+        "Native window border",
+    );
+    border.subtitle = Some(config.window_border.clone());
+    border.keywords = vec![
+        "border",
+        "outline",
+        "accent",
+        "appearance",
+        "color",
+        "theme",
+    ];
+    entries.push(border);
     if let Some(active) = profiles::active_profile(registry) {
         let mut rename = PaletteEntry::new(
             "setting:rename-profile".to_string(),
@@ -547,6 +563,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
         is_palette_page(url)
     });
     let window = builder.build()?;
+    crate::webview_windows::round_palette_window(&window);
     install_palette_key(&window, app, true);
     log::info!("command palette window created");
     Ok(())
@@ -738,6 +755,7 @@ pub fn activate(app: &AppHandle, entry_id: &str) -> bool {
         "setting:update-checks" => tray::on_menu(app, "check-updates-auto"),
         "setting:destroy-when-hidden" => tray::on_menu(app, "destroy-enabled"),
         "setting:destroy-delay" => tray::edit_destroy_delay(app.clone()),
+        "setting:window-border" => tray::edit_window_border(app.clone()),
         "setting:rename-profile" => {
             tray::rename_profile_flow(app.clone(), registry.active_id.clone())
         }
@@ -866,6 +884,11 @@ mod tests {
             find("setting:profile-accent").subtitle.as_deref(),
             Some("#4cc2ff")
         );
+        assert_eq!(
+            find("setting:window-border").subtitle.as_deref(),
+            Some("system")
+        );
+        assert_eq!(find("setting:window-border").checked, None);
         assert_eq!(find("setting:destroy-delay").checked, None);
         assert_eq!(find("setting:always-on-top").checked, Some(false));
         assert_eq!(find("setting:update-checks").checked, Some(true));

@@ -102,15 +102,14 @@ pub fn resume(window: &WebviewWindow) {
 /// Paints the native window frame. With OLED black on, the caption is
 /// true black so the stock titlebar reads as part of the window (tier
 /// 1: native buttons, snap layouts and drag behaviour stay). The
-/// border carries the profile's accent colour only when distinguishing
-/// multiple profiles; otherwise use the system-default window border. The caption
+/// border follows the per-profile native border setting. The caption
 /// itself stays black or stock, never a bright accent behind title
 /// text. Caption, border and text colours are Windows 11 build 22000
 /// and later; on older Windows those calls fail soft and the
 /// immersive dark mode attribute still darkens the caption on Windows
 /// 10. Every failure is a log line, never fatal.
 #[cfg(windows)]
-pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, accent: Option<(u8, u8, u8)>) {
+pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, border_color: u32) {
     use std::ffi::c_void;
 
     use windows::core::BOOL;
@@ -131,13 +130,7 @@ pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, accent: Opti
     // the caption text goes white so the title stays readable on it.
     let black = COLORREF(0x0000_0000);
     let white = COLORREF(0x00ff_ffff);
-    let border = match accent {
-        Some((red, green, blue)) => {
-            COLORREF(u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16))
-        }
-        // DWMWA_COLOR_DEFAULT restores the system's normal border drawing.
-        None => COLORREF(0xffff_ffff),
-    };
+    let border = COLORREF(border_color);
     let dark = BOOL(1);
     let mut attributes = vec![(
         DWMWA_BORDER_COLOR,
@@ -172,12 +165,33 @@ pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, accent: Opti
 }
 
 #[cfg(not(windows))]
-pub fn paint_window_frame(
-    _window: &WebviewWindow,
-    _oled_black: bool,
-    _accent: Option<(u8, u8, u8)>,
-) {
+pub fn paint_window_frame(_window: &WebviewWindow, _oled_black: bool, _border_color: u32) {}
+
+/// Request rounded native corners for the detached command palette only.
+#[cfg(windows)]
+pub fn round_palette_window(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+
+    if let Ok(hwnd) = window.hwnd() {
+        let preference = DWMWCP_ROUND;
+        if let Err(error) = unsafe {
+            DwmSetWindowAttribute(
+                HWND(hwnd.0),
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &preference as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&preference) as u32,
+            )
+        } {
+            log::info!("palette corner preference unavailable: {error}");
+        }
+    }
 }
+
+#[cfg(not(windows))]
+pub fn round_palette_window(_window: &WebviewWindow) {}
 
 /// One in-window key press, as the shell key handlers see it. The
 /// accelerator callback reports the key but not the modifier state,
