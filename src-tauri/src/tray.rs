@@ -563,9 +563,10 @@ pub fn refresh_profiles_menu(app: &AppHandle) {
     });
 }
 
-/// Measures each profile's disk usage on a worker thread and adds it to the
-/// menu labels. A recursive walk of a WebView2 tree must not block the menu;
-/// a failed walk simply leaves that label without a size.
+/// Measures each profile's disk usage off the UI thread. Only the disk walk
+/// runs on the worker; native menu operations dispatch synchronously to
+/// the main thread, so never hold a tray lock while waiting on them from
+/// a worker.
 fn refresh_profile_sizes(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
@@ -577,47 +578,25 @@ fn refresh_profile_sizes(app: &AppHandle) {
             .iter()
             .map(|p| (p.id.clone(), profiles::disk_usage(&root, &p.id)))
             .collect();
-        // States are read before the tray lock, so the row label
-        // composed below carries the state as it is now, not as
-        // it was when the menu was built.
-        let states: Vec<(String, ProfileWindowState)> = registry
-            .profiles
-            .iter()
-            .map(|p| {
-                (
-                    p.id.clone(),
-                    ProfileWindowState::from_phase(core.phase_for_profile(&p.id)),
-                )
-            })
-            .collect();
-        let Some(handles) = app.try_state::<TrayHandles>() else {
-            return;
-        };
-        let Ok(mut items) = handles.profiles.lock() else {
-            return;
-        };
-        for row in items.iter_mut() {
-            if let Some((_, Some(bytes))) = sizes.iter().find(|(size_id, _)| size_id == &row.id) {
-                row.disk_bytes = Some(*bytes);
-            }
-            let state = states
-                .iter()
-                .find(|(state_id, _)| state_id == &row.id)
-                .map(|(_, state)| *state)
-                .unwrap_or(ProfileWindowState::NotOpen);
-            let label = profile_row_label(&row.switcher_label, state, row.disk_bytes);
-            if let Err(error) = row.item.set_text(label) {
-                log::warn!("could not set a profile size label: {error}");
-            }
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || update_profile_rows(&handle, &sizes)) {
+            log::warn!("could not queue profile size labels: {error}");
         }
     });
 }
 
-/// Puts the live, destroyed and not open words on the tray
-/// profile rows back on what is actually true (issue #7,
-/// gate 4). Called when the menu opens and whenever a window is
-/// created or destroyed; measured disk sizes are kept.
+/// Puts the live, destroyed and not open words on the tray profile rows
+/// back on what is actually true. Measured disk sizes are kept.
 pub fn sync_profile_states(app: &AppHandle) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || update_profile_rows(&handle, &[])) {
+        log::warn!("could not queue profile state labels: {error}");
+    }
+}
+
+/// Main thread only: get current phases at application time, not when the
+/// disk scan started. Release the row mutex before native menu calls.
+fn update_profile_rows(app: &AppHandle, sizes: &[(String, Option<u64>)]) {
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
     let states: Vec<(String, ProfileWindowState)> = registry
@@ -633,18 +612,31 @@ pub fn sync_profile_states(app: &AppHandle) {
     let Some(handles) = app.try_state::<TrayHandles>() else {
         return;
     };
-    let Ok(items) = handles.profiles.lock() else {
-        return;
+    let updates = {
+        let Ok(mut items) = handles.profiles.lock() else {
+            return;
+        };
+        items
+            .iter_mut()
+            .map(|row| {
+                if let Some((_, Some(bytes))) = sizes.iter().find(|(id, _)| id == &row.id) {
+                    row.disk_bytes = Some(*bytes);
+                }
+                let state = states
+                    .iter()
+                    .find(|(id, _)| id == &row.id)
+                    .map(|(_, state)| *state)
+                    .unwrap_or(ProfileWindowState::NotOpen);
+                (
+                    row.item.clone(),
+                    profile_row_label(&row.switcher_label, state, row.disk_bytes),
+                )
+            })
+            .collect::<Vec<_>>()
     };
-    for row in items.iter() {
-        let state = states
-            .iter()
-            .find(|(state_id, _)| state_id == &row.id)
-            .map(|(_, state)| *state)
-            .unwrap_or(ProfileWindowState::NotOpen);
-        let label = profile_row_label(&row.switcher_label, state, row.disk_bytes);
-        if let Err(error) = row.item.set_text(label) {
-            log::warn!("could not set a profile state label: {error}");
+    for (item, label) in updates {
+        if let Err(error) = item.set_text(label) {
+            log::warn!("could not update a profile tray label: {error}");
         }
     }
 }
