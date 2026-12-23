@@ -314,7 +314,7 @@
           return title + 20;
         }
         var best = null;
-        (entry.keywords || []).forEach(function (keyword) {
+        (entry.keywords || []).concat(entry.shortcut || []).forEach(function (keyword) {
           var score = scoreText(query, keyword);
           if (score !== null && (best === null || score > best)) {
             best = score;
@@ -338,18 +338,27 @@
             scored.push({ entry: entry, score: score, index: index });
           }
         });
-        // Grouped in the fixed group order; inside a group the
-        // best score wins and catalog order breaks ties.
+        // Keep groups intact, but put the strongest actionable match first.
+        var groupScore = Object.create(null);
+        scored.forEach(function (item) {
+          if (item.entry.enabled) {
+            var group = item.entry.group;
+            groupScore[group] = Math.max(groupScore[group] ?? -Infinity, item.score);
+          }
+        });
         scored.sort(function (a, b) {
-          var group =
-            GROUPS.indexOf(a.entry.group) - GROUPS.indexOf(b.entry.group);
-          if (group !== 0) {
-            return group;
+          if (a.entry.group !== b.entry.group) {
+            var first = groupScore[a.entry.group] ?? -Infinity;
+            var second = groupScore[b.entry.group] ?? -Infinity;
+            if (first !== second) {
+              return second - first;
+            }
+            return GROUPS.indexOf(a.entry.group) - GROUPS.indexOf(b.entry.group);
           }
-          if (b.score !== a.score) {
-            return b.score - a.score;
+          if (a.entry.enabled !== b.entry.enabled) {
+            return a.entry.enabled ? -1 : 1;
           }
-          return a.index - b.index;
+          return b.score - a.score || a.index - b.index;
         });
         return scored.map(function (item) {
           return item.entry;
