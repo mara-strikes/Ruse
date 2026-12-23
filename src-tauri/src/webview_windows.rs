@@ -103,7 +103,7 @@ pub fn resume(window: &WebviewWindow) {
 /// true black so the stock titlebar reads as part of the window (tier
 /// 1: native buttons, snap layouts and drag behaviour stay). The
 /// border carries the profile's accent colour only when distinguishing
-/// multiple profiles; otherwise DWM suppresses the outline. The caption
+/// multiple profiles; otherwise use the system-default window border. The caption
 /// itself stays black or stock, never a bright accent behind title
 /// text. Caption, border and text colours are Windows 11 build 22000
 /// and later; on older Windows those calls fail soft and the
@@ -135,8 +135,8 @@ pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, accent: Opti
         Some((red, green, blue)) => {
             COLORREF(u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16))
         }
-        // DWMWA_COLOR_NONE suppresses the border without removing the native frame.
-        None => COLORREF(0xffff_fffe),
+        // DWMWA_COLOR_DEFAULT restores the system's normal border drawing.
+        None => COLORREF(0xffff_ffff),
     };
     let dark = BOOL(1);
     let mut attributes = vec![(
