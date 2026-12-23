@@ -51,6 +51,25 @@ Keep Ruse a thin downstream of Rusty Muse. Check upstream `main` regularly and b
 
 Prefer upstream fixes for shared foundations when useful and welcome. Check the maintainer’s contribution and AI policies before offering any changes; do not submit upstream PRs without the fork owner's approval. No new sync service or unattended merges are required.
 
+### Upstream compatibility checks
+
+Deterministic checks run locally and in CI on every push and pull request, with no credentials, no network and no live account:
+
+- `cargo test`: navigation and the sign-in host boundary (allowlisted hosts stay in the window, lookalikes and other hosts do not), profile isolation (each profile has its own config and WebView2 directories, and sign-in data is never copied between profiles), supported settings (defaults, clamping, and a save and load round trip of every key), and offline recovery (the offline page is shown only for a network failure on a first load, a crashed browser process rebuilds to the last completed muse.ai page, and the bundled offline page keeps its Retry link).
+- `node --test ui/native-replay/*.test.js`: the replay fixture regression tests.
+
+Optional manual and live checks stay out of CI, because they need a Windows machine, a real account or the live site:
+
+- The `TESTING.md` acceptance script on a Windows machine, with a throwaway profile, before a release and after an upstream sync that touches navigation, profiles or defaults.
+- A live sign-in pass (sign in, restart, destroy and summon) after an upstream sync, since the partner sign-in pages can change without notice.
+- A manual **Check for updates** from the tray, which exercises the live release check the deterministic suite can only test offline.
+
+Sync cadence: check upstream `main` regularly and before releases, and merge through a short-lived PR as above. After a sync, the deterministic checks must pass and the manual sign-in pass above is the release gate.
+
+Known unsupported: the native client is a proof stage prototype with synthetic data and no live transport, and parallel profile windows are an experimental opt-in, not a shipped default. The hosted muse.ai page is upstream controlled and can change at any time; Ruse does not scrape it or inject anything beyond the one approved click forwarding script.
+
+Graceful failure, by design: navigation to a host outside the allowlist is blocked rather than followed, a network failure on a first load shows the offline page with a Retry link instead of a blank window, a corrupt config file loads defaults instead of failing to start, and a retired or broken experimental surface can be switched off in the config file (for native replay, `native_mode_retired`) without touching the stock shell.
+
 ## Install
 
 1. Download `Ruse_<version>_x64-setup.exe` from the [releases page](https://github.com/mara-strikes/Ruse/releases). Until the first fork release is published there, use the installer artifact from the latest green [Actions run](https://github.com/mara-strikes/Ruse/actions/workflows/build.yml) instead.

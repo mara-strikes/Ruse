@@ -1496,4 +1496,74 @@ mod tests {
         assert_eq!(loaded.active_id, "work");
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn profile_paths_are_disjoint_between_profiles() {
+        // The isolation contract (#99): a profile session lives in its own
+        // config file and its own two WebView2 directories. No path of one
+        // profile may equal, or sit inside, another profile directory, or a
+        // second profile could read or overwrite the first profile session.
+        let root = temp_root("paths-disjoint");
+        let profiles_dir = root.join("profiles");
+        let mut seen: Vec<PathBuf> = Vec::new();
+        for id in [DEFAULT_ID, "work", "play"] {
+            let paths = resolve_paths(&root, id);
+            for path in [
+                &paths.config_file,
+                &paths.webview_gpu_on,
+                &paths.webview_gpu_off,
+            ] {
+                assert!(
+                    !seen.contains(path),
+                    "{path:?} is shared with another profile"
+                );
+                seen.push(path.clone());
+            }
+            if id == DEFAULT_ID {
+                // The default profile keeps the legacy root level paths, so
+                // an install from before named profiles keeps its session.
+                assert_eq!(paths.config_file, root.join("config.json"));
+                assert!(!paths.config_file.starts_with(&profiles_dir));
+            } else {
+                let own_dir = profiles_dir.join(id);
+                for path in [
+                    &paths.config_file,
+                    &paths.webview_gpu_on,
+                    &paths.webview_gpu_off,
+                ] {
+                    assert!(
+                        path.starts_with(&own_dir),
+                        "{path:?} escapes the {id} profile directory"
+                    );
+                }
+            }
+        }
+        // And no non-default profile directory contains another one.
+        for (a, b) in [("work", "play"), ("play", "work")] {
+            assert!(
+                !profiles_dir.join(a).starts_with(profiles_dir.join(b)),
+                "{a} sits inside {b}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn profile_paths_keep_the_gpu_variants_apart_within_a_profile() {
+        // GPU on and GPU off are separate WebView2 profiles by design (the
+        // GPU off one needs its own sign-in), so their directories must
+        // differ while staying inside the same profile directory.
+        let root = temp_root("paths-gpu-variants");
+        for id in [DEFAULT_ID, "work"] {
+            let paths = resolve_paths(&root, id);
+            assert_ne!(paths.webview_gpu_on, paths.webview_gpu_off);
+            assert_eq!(
+                paths.webview_gpu_on.parent(),
+                paths.webview_gpu_off.parent(),
+                "both variants live in the same profile directory"
+            );
+            assert_eq!(paths.config_file.parent(), paths.webview_gpu_on.parent());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 }

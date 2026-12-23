@@ -127,6 +127,17 @@ Temporary chat:
   profiles warns while one is open with unsaved input. Only one
   temporary chat exists at a time, its data is profile scoped, and
   the page is never read or injected into.
+- A temporary chat folder now carries a disposable marker, removed
+  when the chat is converted to saved. At startup Ruse removes
+  marked temporary folders left behind by a quit, crash or kill
+  that never ran the clean close cleanup, so their local browser
+  data does not survive indefinitely. Converted folders, which keep
+  the same name, are never removed by this recovery.
+- A temporary chat now refuses to open when its folder or disposable
+  marker cannot be created, instead of opening on storage a crash
+  could strand unmarked. The refused folder is left in place, never
+  wiped, and startup recovery keeps it like any other unmarked
+  folder.
 
 Experimental compact shell chrome:
 
@@ -283,6 +294,21 @@ Smaller minimum window size:
 
 - The window can now be resized down to 200 by 120, from a previous
   minimum of 900 by 600.
+
+Upstream compatibility smoke checks (#99):
+
+- New deterministic tests, all running in the existing CI with no
+  credentials and no network: profile paths are disjoint between
+  profiles and the GPU on and off directories stay apart within a
+  profile, every supported config key survives a save and load round
+  trip set to a non-default value, host matching at the sign-in
+  boundary ignores case and a trailing dot while lookalikes stay
+  blocked, and the bundled offline page is tied to the shell constant
+  that points at it, Retry link included.
+- The README now separates these deterministic checks from the
+  optional manual and live upstream checks, and records the sync
+  cadence, the known unsupported surfaces and the graceful failure
+  behaviour in the Maintaining the fork section.
 
 ## [1.1.6] - Rusty Muse
 

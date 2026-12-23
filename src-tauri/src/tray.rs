@@ -1414,6 +1414,13 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         "destroy-enabled" => {
             let core = app.state::<AppCore>();
             let wanted = !core.config_snapshot().destroy_enabled;
+            if wanted && !crate::dialogs::confirm(
+                "Ruse: automatic destruction",
+                "Allow Ruse to destroy hidden windows after the configured threshold? Unsent drafts and active replies may be lost. Ruse cannot detect all unfinished work on Muse.",
+            ) {
+                sync_destroy_items(app, core.config_snapshot().destroy_enabled);
+                return;
+            }
             windowing::change_config(app, |config| config.destroy_enabled = wanted);
             log::info!("destroy enabled set to {wanted}");
             // The checkmark and Destroy now move together: greyed out and

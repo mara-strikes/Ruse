@@ -21,6 +21,10 @@ jobs:
         with:
           node-version: 22
 
+      - name: Native replay fixture regression tests
+        shell: bash
+        run: node --test ui/native-replay/*.test.js
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -93,15 +97,17 @@ jobs:
           const version = process.env.TAG.replace(/^v/, '');
           const notes = fs.readFileSync('release-notes.md', 'utf8').trim();
           const dir = 'src-tauri/target/release/bundle/nsis';
-          const exe = fs.readdirSync(dir).find((name) => name.endsWith('-setup.exe'));
-          if (!exe) {
-            throw new Error('no NSIS installer was built');
+          const installers = fs.readdirSync(dir).filter((name) => name.endsWith('-setup.exe'));
+          if (installers.length !== 1) {
+            throw new Error(`expected exactly one NSIS installer, found ${installers.length}`);
           }
+          const exe = installers[0];
           const sigPath = path.join(dir, `${exe}.sig`);
           if (!fs.existsSync(sigPath)) {
             throw new Error(`no signature next to ${exe}: is createUpdaterArtifacts on?`);
           }
           const signature = fs.readFileSync(sigPath, 'utf8').trim();
+          if (!signature) throw new Error('installer signature is empty');
           const url = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${process.env.TAG}/${exe}`;
           const manifest = {
             version,

@@ -12,8 +12,8 @@
     Each sample reports private working set and private bytes in MiB, for the
     whole tree and split into shell, WebView2 descendants, and any other
     descendants. The script takes -Runs samples (default 3) spaced
-    -IntervalSeconds apart and appends one CSV row per sample plus one
-    median row to -OutCsv, so scenarios accumulate in a single file.
+    -IntervalSeconds apart and appends one CSV row per sample plus a median row for complete samples to -OutCsv, so scenarios accumulate
+    in a single file. If all samples are invalid it writes raw rows and fails.
 
     No chat contents, window titles, command lines, or file paths are read
     into the output. Process names, PIDs, counts, and memory numbers only.
@@ -279,7 +279,7 @@ $runtimeVersion = Get-WebViewRuntimeVersion -Root $root
 
 Write-Host "Measuring PID $root, label '$Label', mode $Mode, $Runs sample(s)."
 if ($runtimeVersion) { Write-Host "WebView2 runtime version in tree: $runtimeVersion" }
-else { Write-Host "No WebView2 process in tree (expected in native mode, a red flag in webview mode)." }
+else { Write-Host "No WebView2 runtime version detected; check the sampled process counts." }
 if ($SettleSeconds -gt 0) {
     Write-Host "Settling for $SettleSeconds second(s) before the first sample..."
     Start-Sleep -Seconds $SettleSeconds
@@ -298,10 +298,10 @@ for ($run = 1; $run -le $Runs; $run++) {
     if ($sample.TotalPwsMiB -le 0) {
         Write-Warning "Sample $run read a total private working set of zero, which means the performance counters did not populate. Do not use this row; check that the app is running and try again."
     }
-    if ($Mode -eq 'webview' -and $sample.WebViewCount -eq 0) {
-        Write-Warning "Sample $run found no WebView2 process in webview mode. The window may be destroyed; if that is the scenario, label it that way."
+    if ($Mode -ne 'native' -and $sample.WebViewCount -eq 0) {
+        Write-Warning "Sample $run found no WebView2 process in $Mode mode. The window may be destroyed; if that is the scenario, label it that way."
     }
-    if ($Mode -ne 'webview' -and $sample.WebViewCount -gt 0) {
+    if ($Mode -eq 'native' -and $sample.WebViewCount -gt 0) {
         Write-Warning "Sample $run found $($sample.WebViewCount) WebView2 process(es) in $Mode mode. Native-only mode must start no WebView; this row proves otherwise, keep it and report it."
     }
 }
@@ -336,40 +336,47 @@ for ($i = 0; $i -lt $samples.Count; $i++) {
     }
 }
 
-# Median row: the number that goes in the baseline table. Peak columns carry
-# the highest single sample, which is the streaming-peak figure, kept next
-# to the median so nobody has to dig it out of the raw rows later.
-$medianRow = [pscustomobject][ordered]@{
-    timestamp                 = $timestamp
-    label                     = $Label
-    mode                      = $Mode
-    run                       = 'median'
-    build_id                  = $BuildId
-    machine_label             = $MachineLabel
-    os_build                  = $osBuild
-    webview2_runtime_version  = $runtimeVersion
-    root_pid                  = $root
-    process_count             = Get-Median @($samples | ForEach-Object { [double]$_.ProcessCount })
-    webview2_process_count    = Get-Median @($samples | ForEach-Object { [double]$_.WebViewCount })
-    missing_processes         = ($samples | Measure-Object -Property MissingCount -Sum).Sum
-    total_private_ws_mib      = Get-Median @($samples | ForEach-Object { $_.TotalPwsMiB })
-    total_private_bytes_mib   = Get-Median @($samples | ForEach-Object { $_.TotalPbMiB })
-    shell_private_ws_mib      = Get-Median @($samples | ForEach-Object { $_.ShellPwsMiB })
-    shell_private_bytes_mib   = Get-Median @($samples | ForEach-Object { $_.ShellPbMiB })
-    webview2_private_ws_mib   = Get-Median @($samples | ForEach-Object { $_.WebViewPwsMiB })
-    webview2_private_bytes_mib = Get-Median @($samples | ForEach-Object { $_.WebViewPbMiB })
-    other_private_ws_mib      = Get-Median @($samples | ForEach-Object { $_.OtherPwsMiB })
-    other_private_bytes_mib   = Get-Median @($samples | ForEach-Object { $_.OtherPbMiB })
-    peak_total_private_ws_mib = ($samples | Measure-Object -Property TotalPwsMiB -Maximum).Maximum
-    peak_total_private_bytes_mib = ($samples | Measure-Object -Property TotalPbMiB -Maximum).Maximum
+# Keep all raw rows for diagnosis. Missing-process or empty counter reads
+# must not pull down the median or misstate the peak.
+$validSamples = @($samples | Where-Object {
+    $_.MissingCount -eq 0 -and $_.TotalPwsMiB -gt 0
+})
+$medianRow = $null
+if ($validSamples.Count -gt 0) {
+    $medianRow = [pscustomobject][ordered]@{
+        timestamp                 = $timestamp
+        label                     = $Label
+        mode                      = $Mode
+        run                       = 'median'
+        build_id                  = $BuildId
+        machine_label             = $MachineLabel
+        os_build                  = $osBuild
+        webview2_runtime_version  = $runtimeVersion
+        root_pid                  = $root
+        process_count             = Get-Median @($validSamples | ForEach-Object { [double]$_.ProcessCount })
+        webview2_process_count    = Get-Median @($validSamples | ForEach-Object { [double]$_.WebViewCount })
+        missing_processes         = ($validSamples | Measure-Object -Property MissingCount -Sum).Sum
+        total_private_ws_mib      = Get-Median @($validSamples | ForEach-Object { $_.TotalPwsMiB })
+        total_private_bytes_mib   = Get-Median @($validSamples | ForEach-Object { $_.TotalPbMiB })
+        shell_private_ws_mib      = Get-Median @($validSamples | ForEach-Object { $_.ShellPwsMiB })
+        shell_private_bytes_mib   = Get-Median @($validSamples | ForEach-Object { $_.ShellPbMiB })
+        webview2_private_ws_mib   = Get-Median @($validSamples | ForEach-Object { $_.WebViewPwsMiB })
+        webview2_private_bytes_mib = Get-Median @($validSamples | ForEach-Object { $_.WebViewPbMiB })
+        other_private_ws_mib      = Get-Median @($validSamples | ForEach-Object { $_.OtherPwsMiB })
+        other_private_bytes_mib   = Get-Median @($validSamples | ForEach-Object { $_.OtherPbMiB })
+        peak_total_private_ws_mib = ($validSamples | Measure-Object -Property TotalPwsMiB -Maximum).Maximum
+        peak_total_private_bytes_mib = ($validSamples | Measure-Object -Property TotalPbMiB -Maximum).Maximum
+    }
+    $rows += $medianRow
 }
-$rows += $medianRow
 
 $rows | Export-Csv -LiteralPath $OutCsv -NoTypeInformation -Append -Encoding UTF8
 Write-Host "Appended $($rows.Count) row(s) to $OutCsv"
-Write-Host ("median: total {0} MiB private WS, {1} MiB private bytes (shell {2} / WebView2 {3} MiB private WS), peak {4} MiB" -f `
-    $medianRow.total_private_ws_mib, $medianRow.total_private_bytes_mib, `
-    $medianRow.shell_private_ws_mib, $medianRow.webview2_private_ws_mib, $medianRow.peak_total_private_ws_mib)
+if ($medianRow) {
+    Write-Host ("median ({0}/{1} valid samples): total {2} MiB private WS, {3} MiB private bytes (shell {4} / WebView2 {5} MiB private WS), peak {6} MiB" -f `
+        $validSamples.Count, $samples.Count, $medianRow.total_private_ws_mib, $medianRow.total_private_bytes_mib, `
+        $medianRow.shell_private_ws_mib, $medianRow.webview2_private_ws_mib, $medianRow.peak_total_private_ws_mib)
+}
 
 if ($DetailCsv) {
     $detailRows = @()
@@ -392,4 +399,8 @@ if ($DetailCsv) {
     }
     $detailRows | Export-Csv -LiteralPath $DetailCsv -NoTypeInformation -Append -Encoding UTF8
     Write-Host "Appended $($detailRows.Count) detail row(s) to $DetailCsv"
+}
+
+if (-not $medianRow) {
+    throw "No complete RAM samples. Raw rows were saved; rerun the scenario before reporting a baseline."
 }

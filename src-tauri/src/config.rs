@@ -426,7 +426,15 @@ pub fn load(path: &Path) -> Config {
                 Config::default()
             }
         },
-        Err(_) => Config::default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(error) => {
+            log::warn!(
+                "could not read config file {} ({}), using defaults",
+                path.display(),
+                error
+            );
+            Config::default()
+        }
     };
     config.migrate_retired_switch();
     if parsed {
@@ -796,6 +804,61 @@ mod tests {
         );
         assert!(text.contains("\"destroy_enabled\": false"));
         assert!(text.contains("\"destroy_default_applied\": true"));
+        let _ = fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn every_supported_setting_survives_a_save_and_load() {
+        // The supported settings smoke check (#99): every user facing key in
+        // the file, set to a non-default value at once, must come back
+        // exactly. A key that save writes but load drops or rewrites is a
+        // setting the user silently loses on the next start. Values stay
+        // inside the ranges sanitize keeps, so nothing here tests clamping;
+        // the clamp tests above own that.
+        let path = temp_config_path("all-settings");
+        let window = WindowState {
+            width: 1200,
+            height: 800,
+            x: Some(10),
+            y: Some(20),
+            maximized: false,
+        };
+        let config = Config {
+            window: window.clone(),
+            window_by_profile: BTreeMap::from([(profile_key(true).to_string(), window)]),
+            hidden_threshold_minutes: 45,
+            gpu_acceleration: true,
+            oled_black: true,
+            window_border: "#123456".to_string(),
+            destroy_enabled: true,
+            destroy_default_applied: true,
+            legacy_keep_ready: None,
+            start_with_windows: true,
+            first_hide_notice_shown: true,
+            download_complete_dialog: false,
+            zoom_factor: 1.5,
+            always_on_top: true,
+            experimental_native_replay: true,
+            native_mode_retired: true,
+            ram_warning_threshold_mib: 512,
+            experimental_compact_shell: true,
+            experimental_parallel_windows: true,
+            command_palette_enabled: false,
+            compact_left_mode: CompactLeftMode::Slim,
+            compact_right_pinned: true,
+            compact_right_tab: CompactRightTab::Window,
+            hud_status_endpoint: Some("http://127.0.0.1:9/status".to_string()),
+            update_check_enabled: false,
+            last_update_check: Some("2026-01-01T00:00:00Z".to_string()),
+            last_update_failure: Some("2026-01-02T00:00:00Z".to_string()),
+            profile_cycle_hotkey: Some("Ctrl+Alt+P".to_string()),
+            profile_direct_hotkeys: Some("off".to_string()),
+            notifications_quiet: true,
+            dismissed_version: Some("9.9.9".to_string()),
+            dismissed_at: Some("2026-01-03T00:00:00Z".to_string()),
+        };
+        save(&path, &config).expect("save config");
+        assert_eq!(load(&path), config);
         let _ = fs::remove_dir_all(path.parent().expect("parent"));
     }
 

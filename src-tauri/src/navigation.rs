@@ -340,4 +340,40 @@ mod tests {
         let url = parse("https://muse.ai/chat?draft=secret");
         assert_eq!(origin_label(&url), "https://muse.ai");
     }
+
+    #[test]
+    fn host_matching_ignores_case_and_a_trailing_dot() {
+        // The login boundary smoke check (#99): DNS names are case
+        // insensitive and a trailing dot names the same host. A case or dot
+        // variant of an allowlisted host must stay on the same side of the
+        // boundary as the plain host, or sign in breaks on a variant, and a
+        // lookalike must stay blocked in every spelling.
+        assert!(is_allowed_host("MUSE.AI"));
+        assert!(is_allowed_host("Www.Facebook.Com"));
+        assert!(is_allowed_host("muse.ai."));
+        assert!(is_allowed_host("accounts.META.com."));
+        assert!(is_muse_host("App.Muse.AI."));
+        assert!(!is_allowed_host("MUSE.AI.EXAMPLE.COM"));
+        assert!(!is_allowed_host("NotFacebook.com."));
+        assert!(!is_muse_host("muse.ai.example.com."));
+    }
+
+    #[test]
+    fn the_offline_page_asset_carries_the_retry_the_shell_points_at() {
+        // The offline recovery smoke check (#99): OFFLINE_PAGE is only a
+        // string until it is tied to the shipped page. If ui/offline.html
+        // loses its Retry link back to muse.ai, a network failure strands
+        // the user on a dead page, and no other test would notice.
+        assert!(OFFLINE_PAGE.ends_with("/offline.html"));
+        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("ui")
+            .join("offline.html");
+        let page = std::fs::read_to_string(&asset)
+            .expect("the bundled offline page exists next to the shell");
+        assert!(
+            page.contains("class=\"retry\" href=\"https://muse.ai\""),
+            "the offline page keeps its Retry link to muse.ai"
+        );
+    }
 }
