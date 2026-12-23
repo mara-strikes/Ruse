@@ -32,6 +32,15 @@ pub fn parse_accent(text: &str) -> Option<(u8, u8, u8)> {
     Some((channel(0..2)?, channel(2..4)?, channel(4..6)?))
 }
 
+/// A native frame only needs an account-identifying accent when there is
+/// more than one saved profile. Shell accents are unaffected.
+pub fn native_frame_accent(registry: &Registry, profile: Option<&Profile>) -> Option<(u8, u8, u8)> {
+    if registry.profiles.len() <= 1 {
+        return None;
+    }
+    profile.and_then(|profile| parse_accent(&profile.accent))
+}
+
 /// The stored form of an accent colour: lowercase `#rrggbb`, or `None`
 /// when the input is not a colour this shell will use.
 pub fn normalize_accent(text: &str) -> Option<String> {
@@ -800,6 +809,30 @@ mod tests {
         let loaded = load_or_migrate(&root);
         assert_eq!(loaded, registry);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn native_frame_accent_only_distinguishes_multiple_profiles() {
+        let mut registry = Registry::default();
+        assert_eq!(
+            native_frame_accent(&registry, registry.profiles.first()),
+            None
+        );
+        registry.profiles.push(Profile {
+            id: "work".to_string(),
+            accent: "#123456".to_string(),
+            ..Default::default()
+        });
+        assert_eq!(
+            native_frame_accent(&registry, registry.profiles.get(1)),
+            Some((0x12, 0x34, 0x56))
+        );
+        assert_eq!(native_frame_accent(&registry, None), None);
+        registry.profiles[1].accent = "invalid".to_string();
+        assert_eq!(
+            native_frame_accent(&registry, registry.profiles.get(1)),
+            None
+        );
     }
 
     #[test]

@@ -203,8 +203,7 @@ pub fn repaint_window_frame(app: &AppHandle) {
     };
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
-    let accent = profiles::active_profile(&registry)
-        .and_then(|profile| profiles::parse_accent(&profile.accent));
+    let accent = profiles::native_frame_accent(&registry, profiles::active_profile(&registry));
     crate::webview_windows::paint_window_frame(&window, core.config_snapshot().oled_black, accent);
 }
 
@@ -507,7 +506,7 @@ pub fn create_window_in_for(
     crate::webview_windows::paint_window_frame(
         &window,
         config.oled_black,
-        active_profile.and_then(|profile| profiles::parse_accent(&profile.accent)),
+        profiles::native_frame_accent(&registry, active_profile),
     );
     // Every handler is installed on this window and captures its
     // label (issue #7, gate 2b), so zoom, downloads, permissions,

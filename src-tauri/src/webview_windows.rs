@@ -102,8 +102,8 @@ pub fn resume(window: &WebviewWindow) {
 /// Paints the native window frame. With OLED black on, the caption is
 /// true black so the stock titlebar reads as part of the window (tier
 /// 1: native buttons, snap layouts and drag behaviour stay). The
-/// border always carries the active profile's accent colour, so the
-/// account a window belongs to is visible at a glance; the caption
+/// border carries the profile's accent colour only when distinguishing
+/// multiple profiles; otherwise DWM suppresses the outline. The caption
 /// itself stays black or stock, never a bright accent behind title
 /// text. Caption, border and text colours are Windows 11 build 22000
 /// and later; on older Windows those calls fail soft and the
@@ -135,7 +135,8 @@ pub fn paint_window_frame(window: &WebviewWindow, oled_black: bool, accent: Opti
         Some((red, green, blue)) => {
             COLORREF(u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16))
         }
-        None => black,
+        // DWMWA_COLOR_NONE suppresses the border without removing the native frame.
+        None => COLORREF(0xffff_fffe),
     };
     let dark = BOOL(1);
     let mut attributes = vec![(
