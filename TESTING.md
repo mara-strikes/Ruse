@@ -387,8 +387,10 @@ file and restart: a slim strip sits at each
 window edge, 44 pixels wide, overlaying the page. Hover the left strip: it
 expands after a short delay without the chat reflowing, and collapses when
 the pointer leaves. Back, forward, reload and home work, with back and
-forward greyed out when there is nowhere to go. Pin the sidebar, restart,
-and it is still expanded; switch it to slim and hover no longer expands it.
+forward greyed out when there is nowhere to go. Pin the sidebar from hover
+or slim, restart, and it is still expanded, with the pin showing Pinned;
+unpinning returns it to hover summon, and switching it to slim on the mode
+switch is the only way hover stops expanding it.
 Hover or tap the right strip: the inspector slides over the chat edge, its
 tab survives hide and show and a restart, and pinning keeps it open.
 `Ctrl+Shift+I` from the chat shows the inspector and moves focus onto its
