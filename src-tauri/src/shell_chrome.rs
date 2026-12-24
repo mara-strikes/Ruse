@@ -54,7 +54,8 @@ pub const STRIP_WIDTH: f64 = 44.0;
 /// Expanded panel width before the window size caps it.
 pub const EXPANDED_WIDTH: f64 = 280.0;
 
-/// Hover intent delays, mirrored in ui/shell-chrome.html: long enough
+/// Hover intent delays, sent to ui/shell-chrome.html in the state
+/// JSON (the page keeps these numbers only as a fallback): long enough
 /// that crossing the edge does not open a panel, short enough that a
 /// deliberate hover feels immediate. Collapse waits longer so a small
 /// overshoot does not slam the panel shut.
@@ -391,6 +392,21 @@ pub enum RightToggle {
     FocusInspector,
     CollapseToHost,
     StayPinnedFocusHost,
+}
+
+/// What one pin press does to the left strip mode (issue 25). The
+/// pin button, its pressed state, the context menu check and
+/// TESTING.md all describe a toggle, so pinning from either
+/// unpinned mode lands on Expanded in one press and unpinning
+/// returns to Hover, the default summon behaviour. Slim stays an
+/// explicit choice on the mode switch, never a stop on the way to
+/// pinned: cycling Hover to Slim would silently take hover-expand
+/// away from a user who only asked to pin.
+pub fn pin_left_mode(current: CompactLeftMode) -> CompactLeftMode {
+    match current {
+        CompactLeftMode::Expanded => CompactLeftMode::Hover,
+        CompactLeftMode::Hover | CompactLeftMode::Slim => CompactLeftMode::Expanded,
+    }
 }
 
 pub fn right_toggle(expanded: bool, pinned: bool, strip_focused: bool) -> RightToggle {
@@ -1099,12 +1115,7 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
             }
         }
         Action::PinLeft => {
-            let mode = match config.compact_left_mode {
-                CompactLeftMode::Expanded => CompactLeftMode::Hover,
-                CompactLeftMode::Hover => CompactLeftMode::Slim,
-                CompactLeftMode::Slim => CompactLeftMode::Expanded,
-            };
-            set_left_mode(app, mode);
+            set_left_mode(app, pin_left_mode(config.compact_left_mode));
         }
         Action::ModeExpanded => set_left_mode(app, CompactLeftMode::Expanded),
         Action::ModeSlim => set_left_mode(app, CompactLeftMode::Slim),
@@ -2285,6 +2296,26 @@ mod tests {
         assert_eq!(
             right_toggle(true, true, true),
             RightToggle::StayPinnedFocusHost
+        );
+    }
+
+    #[test]
+    fn pinning_the_sidebar_is_a_toggle_not_a_mode_cycle() {
+        // One press from either unpinned mode pins it expanded, so
+        // the button label, pressed state and menu check agree.
+        assert_eq!(
+            pin_left_mode(CompactLeftMode::Hover),
+            CompactLeftMode::Expanded
+        );
+        assert_eq!(
+            pin_left_mode(CompactLeftMode::Slim),
+            CompactLeftMode::Expanded
+        );
+        // Unpinning returns to hover summon, the default; slim is
+        // only ever chosen on the mode switch itself.
+        assert_eq!(
+            pin_left_mode(CompactLeftMode::Expanded),
+            CompactLeftMode::Hover
         );
     }
 
