@@ -4,6 +4,15 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Compact shell (experimental):
+
+- Pinning the sidebar is now a toggle: one press from hover or slim pins
+  it expanded (and it stays expanded across restart), and unpinning
+  returns it to hover summon. Before, the pin cycled through slim on the
+  way, so a first press from the default hover mode silently turned
+  hover-expand off instead of pinning. Slim is still available on the
+  sidebar mode switch.
+
 Identity:
 
 - Ruse uses its own Windows app identity and fresh local profile. Previous
@@ -164,6 +173,12 @@ Experimental compact shell chrome:
 - Each strip is a small WebView2 window with its own profile folder,
   so the mode spends some memory the standard shell does not. The
   left strip carries the account rail below.
+- The inspector keyboard path now completes: `Ctrl+Shift+I` shows the
+  panel and moves focus into it, tab and pin changes keep focus on
+  the control used, and `Esc` or the shortcut again returns focus to
+  the chat. A pinned inspector stays open on toggle, matching `Esc`
+  and hover leave, and hover summon still never takes focus from
+  the composer.
 
 Account rail:
 
@@ -194,9 +209,12 @@ Account rail:
   for the active account while its window is live, and delete
   profile below a separator, confirmed in plain language and
   disabled with the reason for the active and default profiles.
-  There is no open in new window row, because profiles do not
-  run side by side yet. Right-clicking elsewhere in a strip
-  still opens the strip context menu.
+  A non-active account also offers open in new window, through
+  the same memory guard and `experimental_parallel_windows`
+  switch as the tray row, so while parallel windows are off it
+  explains the refusal instead of opening anything.
+  Right-clicking elsewhere in a strip still opens the strip
+  context menu.
 - Accounts can be reordered on the rail: drag with the mouse,
   long-press to lift and drag on touch, or focus an account and
   press `Alt+ArrowUp` or `Alt+ArrowDown`. The order persists and
