@@ -1406,6 +1406,7 @@ fn popup_menu_items(
 /// follows the prefix, and dispatch revalidates it against the
 /// registry, so a row can only ever act on a profile that exists.
 pub const RAIL_OPEN_PREFIX: &str = "rail-open:";
+pub const RAIL_OPEN_NEW_PREFIX: &str = "rail-open-new:";
 pub const RAIL_RENAME_PREFIX: &str = "rail-rename:";
 pub const RAIL_ACCENT_PREFIX: &str = "rail-accent:";
 pub const RAIL_ACCENT_CUSTOM_PREFIX: &str = "rail-accent-custom:";
@@ -1435,10 +1436,12 @@ pub struct ProfileMenuRow {
 
 /// The menu for one rail account: contextual, at most 9 rows, and
 /// every row acts on that account. Rows the shell cannot honour
-/// are absent rather than decorative. There is no open in new
-/// window row, because live parallel windows are not safe yet,
-/// and no quiet or destroy row for an inactive profile, because
-/// only the active profile has a loaded config or a window.
+/// are absent rather than decorative. A non-active profile also
+/// gets an open in new window row, dispatched through the tray
+/// flow so the memory guard and the parallel windows switch
+/// decide whether anything opens. There is no quiet or destroy
+/// row for an inactive profile, because only the active profile
+/// has a loaded config or a window.
 /// Delete sits alone below a separator and is disabled, with the
 /// reason in the label, for the active and default profiles,
 /// which `profiles::delete` refuses. An unknown id gets no menu.
@@ -1488,6 +1491,20 @@ pub fn profile_menu(
             ProfileMenuRowKind::AccentSubmenu,
         ),
     ];
+    if !active {
+        // The same admission and experimental switch as the tray
+        // row: while parallel windows are off the pick explains
+        // the refusal instead of opening anything.
+        rows.insert(
+            1,
+            row(
+                format!("{RAIL_OPEN_NEW_PREFIX}{}", profile.id),
+                "Open in new window".to_string(),
+                true,
+                ProfileMenuRowKind::Item,
+            ),
+        );
+    }
     if active {
         // Quiet notifications is a per-profile setting, and only
         // the active profile's config is loaded, so the row exists
@@ -1653,6 +1670,7 @@ fn show_profile_menu(app: &AppHandle, profile_id: &str) {
 fn parse_profile_menu_id(id: &str) -> Option<(&'static str, &str, Option<usize>)> {
     for (prefix, action) in [
         (RAIL_OPEN_PREFIX, "open"),
+        (RAIL_OPEN_NEW_PREFIX, "open-new"),
         (RAIL_RENAME_PREFIX, "rename"),
         (RAIL_ACCENT_CUSTOM_PREFIX, "accent-custom"),
         (RAIL_QUIET_PREFIX, "quiet"),
@@ -1675,7 +1693,7 @@ fn parse_profile_menu_id(id: &str) -> Option<(&'static str, &str, Option<usize>)
 /// Dispatches one profile menu pick. The id is revalidated
 /// against a fresh registry snapshot and the compact gate, and
 /// each action rechecks its own protection, so a stale menu
-/// cannot rename, recolour, quiet, destroy or delete a profile
+/// cannot open, rename, recolour, quiet, destroy or delete a profile
 /// the menu would no longer offer that row for. The flows
 /// themselves are the tray flows, shared rather than copied.
 fn on_profile_menu_event(app: &AppHandle, id: &str) {
@@ -1702,6 +1720,17 @@ fn on_profile_menu_event(app: &AppHandle, id: &str) {
         "open" => {
             open_or_switch_profile(app, profile_id, &registry);
             sync(app);
+        }
+        "open-new" => {
+            // Offered only for a non-active profile. If the pick
+            // is stale and that profile became active meanwhile,
+            // refuse rather than open a second window for it;
+            // the tray flow revalidates the id and applies the
+            // memory guard and parallel windows switch.
+            if !active {
+                tray::open_profile_in_new_window(app, profile_id);
+                sync(app);
+            }
         }
         "rename" => tray::rename_profile_flow(app.clone(), profile_id.to_string()),
         "accent" => {
@@ -2203,23 +2232,27 @@ mod tests {
         };
         let labels =
             |rows: &[ProfileMenuRow]| rows.iter().map(|row| row.label.clone()).collect::<Vec<_>>();
-        // Inactive: switch states the restart, no quiet or destroy
-        // row exists for a profile with no loaded config or
-        // window, and delete is enabled below its separator.
+        // Inactive: switch states the restart, open in new window
+        // sits beside it, no quiet or destroy row exists for a
+        // profile with no loaded config or window, and delete is
+        // enabled below its separator.
         let rows = profile_menu(&registry, &config, "work", true);
         assert!(rows.len() <= 9, "issue 36 caps the menu at 9 rows");
         assert_eq!(
             labels(&rows),
             [
                 "Switch to Work Account (restarts Ruse)",
+                "Open in new window",
                 "Rename profile\u{2026}",
                 "Accent colour",
                 "",
                 "Delete profile\u{2026}",
             ]
         );
-        assert_eq!(rows[3].kind, ProfileMenuRowKind::Separator);
-        assert!(rows[4].enabled);
+        assert_eq!(rows[1].id, "rail-open-new:work");
+        assert!(rows[1].enabled);
+        assert_eq!(rows[4].kind, ProfileMenuRowKind::Separator);
+        assert!(rows[5].enabled);
         // Active and live: open, the quiet check carries the
         // config state, destroy is offered while enabled, and
         // delete is disabled with its reason.
@@ -2239,6 +2272,9 @@ mod tests {
         let delete = rows.last().expect("delete row");
         assert_eq!(delete.label, "Delete profile (default profile)");
         assert!(!delete.enabled);
+        // The active profile already has the window rows above,
+        // so no open in new window row is offered for it.
+        assert!(!rows.iter().any(|row| row.id.starts_with("rail-open-new:")));
         // Destroy disabled in config: the row stays, greyed, and
         // says why, like the tray row.
         let protected = Config {
@@ -2284,6 +2320,10 @@ mod tests {
             Some(("open", "work", None))
         );
         assert_eq!(
+            parse_profile_menu_id("rail-open-new:work"),
+            Some(("open-new", "work", None))
+        );
+        assert_eq!(
             parse_profile_menu_id("rail-accent:work-2:3"),
             Some(("accent", "work-2", Some(3)))
         );
@@ -2302,6 +2342,9 @@ mod tests {
         assert_eq!(parse_profile_menu_id(&past_last), None);
         for id in [
             "rail-open:",
+            "rail-open-new:",
+            "rail-open-new:Work",
+            "rail-open-new:work:extra",
             "rail-open:Work",
             "rail-open:work:extra",
             "rail-accent:work",
