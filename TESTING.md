@@ -390,7 +390,14 @@ the pointer leaves. Back, forward, reload and home work, with back and
 forward greyed out when there is nowhere to go. Pin the sidebar, restart,
 and it is still expanded; switch it to slim and hover no longer expands it.
 Hover or tap the right strip: the inspector slides over the chat edge, its
-tab survives hide and show and a restart, and pinning keeps it open. Shrink
+tab survives hide and show and a restart, and pinning keeps it open.
+`Ctrl+Shift+I` from the chat shows the inspector and moves focus onto its
+toggle button, so arrows and Tab navigate the panel, switching tabs or
+pinning keeps focus on the control used, and `Esc` or `Ctrl+Shift+I` again
+collapses it and returns focus to the chat. With the inspector pinned,
+`Ctrl+Shift+I` and the avatar button only return focus to the chat and the
+panel stays open until it is unpinned. Hover summon never takes focus from
+the composer. Shrink
 the window to 200 by 120: both strips stay reachable and an expanded panel
 never covers the opposite strip. On touch, tap targets are finger sized,
 long-press opens the same menu as right-click, and an edge swipe opens and
