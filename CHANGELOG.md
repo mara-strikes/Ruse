@@ -191,9 +191,12 @@ Account rail:
   for the active account while its window is live, and delete
   profile below a separator, confirmed in plain language and
   disabled with the reason for the active and default profiles.
-  There is no open in new window row, because profiles do not
-  run side by side yet. Right-clicking elsewhere in a strip
-  still opens the strip context menu.
+  A non-active account also offers open in new window, through
+  the same memory guard and `experimental_parallel_windows`
+  switch as the tray row, so while parallel windows are off it
+  explains the refusal instead of opening anything.
+  Right-clicking elsewhere in a strip still opens the strip
+  context menu.
 - Accounts can be reordered on the rail: drag with the mouse,
   long-press to lift and drag on touch, or focus an account and
   press `Alt+ArrowUp` or `Alt+ArrowDown`. The order persists and
