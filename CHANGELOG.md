@@ -4,6 +4,15 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Compact shell (experimental):
+
+- Pinning the sidebar is now a toggle: one press from hover or slim pins
+  it expanded (and it stays expanded across restart), and unpinning
+  returns it to hover summon. Before, the pin cycled through slim on the
+  way, so a first press from the default hover mode silently turned
+  hover-expand off instead of pinning. Slim is still available on the
+  sidebar mode switch.
+
 Identity:
 
 - New folded-ribbon Ruse identity across the README, social preview, Windows
