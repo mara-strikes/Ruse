@@ -373,6 +373,11 @@
       var pendingAnnounce = null;
       var railLive = null;
       var focusInside = false;
+      // True once the user navigates this strip by keyboard. A
+      // re-render restores focus only then, so a mouse click never
+      // leaves a focused button behind that would block the
+      // hover-leave auto-collapse.
+      var keyboardNav = false;
       var suppressClickUntil = 0;
       var railTip = null;
 
@@ -667,8 +672,16 @@
         var avatarButton = button(
           "toggle-right",
           "",
-          state.expanded ? "Collapse inspector" : "Expand inspector",
+          state.expanded && state.rightPinned
+            ? "Inspector pinned open"
+            : state.expanded
+              ? "Collapse inspector"
+              : "Expand inspector",
           { pressed: state.expanded }
+        );
+        avatarButton.setAttribute(
+          "aria-keyshortcuts",
+          "Control+Shift+I"
         );
         avatarButton.querySelector(".icon").remove();
         var avatar = document.createElement("span");
@@ -765,6 +778,18 @@
         }).join(",") + ")");
         document.body.className =
           state.side + (state.expanded ? " expanded" : " slim");
+        // A render replaces every button. Remember which action a
+        // keyboard user was on so focus survives the render (tab
+        // switch, pin, memory refresh) instead of dropping to the
+        // body and restarting navigation from the top. Only while
+        // this strip window actually holds focus: after Esc the
+        // shell has already returned focus to the chat, and this
+        // page must not pull it back.
+        var active = document.activeElement;
+        var restoreAction =
+          keyboardNav && document.hasFocus() && active && active.dataset
+            ? active.dataset.action || null
+            : null;
         var root = document.getElementById("chrome");
         root.textContent = "";
         root.style.display = "contents";
@@ -773,8 +798,28 @@
         } else {
           renderLeft(root);
         }
+        if (restoreAction) {
+          var next = root.querySelector(
+            '[data-action="' + restoreAction + '"]'
+          );
+          if (next && !next.disabled) {
+            next.focus();
+          }
+        }
       }
       window.__ruseChromeRender = render;
+      // Called by the shell after Ctrl+Shift+I (or the avatar
+      // button) shows the inspector: focus lands on the toggle so
+      // arrows and Tab navigate the panel and Esc dismisses it.
+      window.__ruseChromeFocusToggle = function () {
+        keyboardNav = true;
+        var toggle = document.querySelector(
+          '[data-action="toggle-right"]'
+        );
+        if (toggle) {
+          toggle.focus();
+        }
+      };
 
       function autoExpand() {
         if (state.side === "left") {
@@ -1033,6 +1078,7 @@
       });
 
       document.addEventListener("pointerdown", function (event) {
+        keyboardNav = false;
         var profile = profileForEvent(event);
         var el = railButtonForEvent(event);
         if (event.pointerType === "mouse") {
@@ -1123,6 +1169,15 @@
       });
 
       document.addEventListener("keydown", function (event) {
+        if (
+          event.key === "Tab" ||
+          event.key === "ArrowDown" ||
+          event.key === "ArrowUp" ||
+          event.key === "Enter" ||
+          event.key === " "
+        ) {
+          keyboardNav = true;
+        }
         if (
           event.ctrlKey &&
           !event.shiftKey &&
