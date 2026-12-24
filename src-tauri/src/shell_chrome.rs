@@ -377,6 +377,31 @@ pub fn key_command(
     }
 }
 
+/// What one inspector toggle (the avatar strip button or
+/// Ctrl+Shift+I) should do, issue 33. Showing the panel by keyboard
+/// must also move focus into it, or there is no keyboard path to
+/// navigate it: the strip is its own window, so Tab from the chat
+/// never reaches it. A pinned panel stays open on toggle, the same
+/// rule Esc and hover leave already follow; only the pin button
+/// unpins it. Hover summon stays on `ExpandRight` and never takes
+/// focus from the composer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RightToggle {
+    ExpandAndFocus,
+    FocusInspector,
+    CollapseToHost,
+    StayPinnedFocusHost,
+}
+
+pub fn right_toggle(expanded: bool, pinned: bool, strip_focused: bool) -> RightToggle {
+    match (expanded, pinned, strip_focused) {
+        (false, _, _) => RightToggle::ExpandAndFocus,
+        (true, _, false) => RightToggle::FocusInspector,
+        (true, true, true) => RightToggle::StayPinnedFocusHost,
+        (true, false, true) => RightToggle::CollapseToHost,
+    }
+}
+
 /// One context menu row (issue 36): a fixed id the shell dispatches, a
 /// label, and a check state where the row is a toggle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1050,6 +1075,10 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
     // strips' host, addressed by its label (issue #7, gate 2b).
     let host_label = app.state::<AppCore>().primary_label();
     let config = app.state::<AppCore>().config_snapshot();
+    // Set by the inspector toggle when focus must land in the strip
+    // after the sync below re-renders it; focusing before the sync
+    // would focus a button the render then destroys.
+    let mut focus_inspector_after_sync = false;
     match action {
         Action::Back => page_navigate_for(app, &host_label, PageNav::Back),
         Action::Forward => page_navigate_for(app, &host_label, PageNav::Forward),
@@ -1088,10 +1117,29 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
             focus_host(app, &host_label);
         }
         Action::ToggleRight => {
-            let expanded = !chrome.expanded(Side::Right);
-            chrome.set_expanded(Side::Right, expanded);
-            if !expanded {
-                focus_host(app, &host_label);
+            let strip_focused = app
+                .get_webview_window(RIGHT_LABEL)
+                .and_then(|window| window.is_focused().ok())
+                .unwrap_or(false);
+            match right_toggle(
+                chrome.expanded(Side::Right),
+                config.compact_right_pinned,
+                strip_focused,
+            ) {
+                RightToggle::ExpandAndFocus => {
+                    chrome.set_expanded(Side::Right, true);
+                    focus_inspector_after_sync = true;
+                }
+                RightToggle::FocusInspector => {
+                    focus_inspector_after_sync = true;
+                }
+                RightToggle::CollapseToHost => {
+                    chrome.set_expanded(Side::Right, false);
+                    focus_host(app, &host_label);
+                }
+                RightToggle::StayPinnedFocusHost => {
+                    focus_host(app, &host_label);
+                }
             }
         }
         Action::PinRight => {
@@ -1130,6 +1178,23 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
         Action::RailAdd => tray::new_profile_flow(app.clone()),
     }
     sync_for(app, &host_label);
+    if focus_inspector_after_sync {
+        focus_inspector(app);
+    }
+}
+
+/// Moves keyboard focus into the inspector strip and onto its
+/// toggle button, so arrows and Tab navigate the panel and Esc
+/// dismisses it back to the chat. Runs after the sync render, so
+/// the button it focuses is the live one. If the strip window does
+/// not exist yet (creation is deferred to the main thread), this
+/// is a no-op and the next toggle focuses it.
+fn focus_inspector(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(RIGHT_LABEL) else {
+        return;
+    };
+    let _ = window.set_focus();
+    let _ = window.eval("window.__ruseChromeFocusToggle && window.__ruseChromeFocusToggle();");
 }
 
 fn set_left_mode(app: &AppHandle, mode: CompactLeftMode) {
@@ -2190,6 +2255,37 @@ mod tests {
         assert_eq!(key_command(VK_B, false, true, false, true), None);
         // AltGr arrives as Ctrl plus Alt and is never ours.
         assert_eq!(key_command(VK_B, true, true, true, true), None);
+    }
+
+    #[test]
+    fn inspector_toggle_shows_focuses_and_respects_the_pin() {
+        // Closed always opens and takes focus, pinned or not, so
+        // the keyboard path can navigate what it just showed.
+        for pinned in [false, true] {
+            for focused in [false, true] {
+                assert_eq!(
+                    right_toggle(false, pinned, focused),
+                    RightToggle::ExpandAndFocus
+                );
+            }
+        }
+        // Open but focus still in the chat (hover summon): the
+        // toggle moves focus in instead of closing the panel the
+        // user is trying to reach.
+        for pinned in [false, true] {
+            assert_eq!(
+                right_toggle(true, pinned, false),
+                RightToggle::FocusInspector
+            );
+        }
+        // Open and focused: toggle dismisses to the chat, unless
+        // pinned, where it only returns focus and the panel stays
+        // open, matching Esc and hover leave.
+        assert_eq!(right_toggle(true, false, true), RightToggle::CollapseToHost);
+        assert_eq!(
+            right_toggle(true, true, true),
+            RightToggle::StayPinnedFocusHost
+        );
     }
 
     #[test]

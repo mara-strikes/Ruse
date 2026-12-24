@@ -161,6 +161,12 @@ Experimental compact shell chrome:
 - Each strip is a small WebView2 window with its own profile folder,
   so the mode spends some memory the standard shell does not. The
   left strip carries the account rail below.
+- The inspector keyboard path now completes: `Ctrl+Shift+I` shows the
+  panel and moves focus into it, tab and pin changes keep focus on
+  the control used, and `Esc` or the shortcut again returns focus to
+  the chat. A pinned inspector stays open on toggle, matching `Esc`
+  and hover leave, and hover summon still never takes focus from
+  the composer.
 
 Account rail:
 
