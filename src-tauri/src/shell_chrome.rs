@@ -2281,10 +2281,7 @@ mod tests {
         // Open and focused: toggle dismisses to the chat, unless
         // pinned, where it only returns focus and the panel stays
         // open, matching Esc and hover leave.
-        assert_eq!(
-            right_toggle(true, false, true),
-            RightToggle::CollapseToHost
-        );
+        assert_eq!(right_toggle(true, false, true), RightToggle::CollapseToHost);
         assert_eq!(
             right_toggle(true, true, true),
             RightToggle::StayPinnedFocusHost
