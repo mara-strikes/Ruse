@@ -28,8 +28,8 @@ features.
 
 | Feature | Official web/desktop availability | Ruse WebView behavior | Native-client limitation | Verified revision/platform | Remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| Muse Network | Not found in public muse.ai release notes or homepage as of 2026-12-25; availability unverified and possibly account/rollout-gated | Not simulated. The shell loads muse.ai in WebView2 and does not inject Network UI, behavior, or branding | n/a (proof stage, no live transport) | muse.ai homepage checked 2026-12-25; Ruse main `6189ed0` on Windows | Whether Network exists as an account-visible feature, and whether the signed-in surface exposes it |
-| Create a space | Not found in public muse.ai release notes or homepage as of 2026-12-25; availability unverified and possibly account/rollout-gated | Not simulated. No space creation UI, lifecycle handling, permissions, or shared-space behavior is added by the shell | n/a (proof stage, no live transport) | muse.ai homepage checked 2026-12-25; Ruse main `6189ed0` on Windows | Actual creation, shared-space lifecycle, permissions, multi-profile isolation, reconnect, platform parity |
+| Muse Network | Not found in public muse.ai release notes or homepage as of 2026-12-25; availability unverified and possibly account/rollout-gated | Not simulated. The shell loads muse.ai in WebView2 and does not inject Network UI, behavior, or branding | n/a (proof stage, no live transport) | muse.ai homepage checked 2026-12-25; Ruse main `5a6e6c3` on Windows | Whether Network exists as an account-visible feature, and whether the signed-in surface exposes it |
+| Create a space | Not found in public muse.ai release notes or homepage as of 2026-12-25; availability unverified and possibly account/rollout-gated | Not simulated. No space creation UI, lifecycle handling, permissions, or shared-space behavior is added by the shell | n/a (proof stage, no live transport) | muse.ai homepage checked 2026-12-25; Ruse main `5a6e6c3` on Windows | Actual creation, shared-space lifecycle, permissions, multi-profile isolation, reconnect, platform parity |
 
 The private Ruse Windows candidate displayed "Network" and "Create a space" after
 sign-in per the issue, but actual creation, the shared-space lifecycle,
@@ -51,7 +51,7 @@ release (see `release.yml`).
 | upstream/main tag v1.1.6 | `e56b5e47` | 2026-12-16 | 1.1.6 | Latest stable upstream release |
 | upstream/beta head (v1.2.0-beta.10) | `27379b25` | 2026-12-25 | 1.2.0-beta.10 | Beta prerelease channel, development paused until mid-January 2027 |
 
-Relationship to Ruse main (`6189ed0`, version 1.1.6): `upstream/main` is an
+Relationship to Ruse main (`5a6e6c3`, version 1.1.6): `upstream/main` is an
 ancestor of Ruse main, so Ruse main contains all of upstream main through
 `49f89eca` plus Ruse-specific changes. Ruse main is not an ancestor of
 `upstream/main`. Ruse has not merged any `v1.2.0-beta.*` work, and none of the
