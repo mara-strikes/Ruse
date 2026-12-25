@@ -38,6 +38,10 @@ pub struct Config {
     /// one deliberate break with the untouched page rule: the page
     /// script then also recolours the page, see webview_hooks.rs.
     pub oled_black: bool,
+    /// Native Windows border, independently of the account's accent.
+    /// system, profile-accent, none, or a normalized #rrggbb colour.
+    #[serde(deserialize_with = "deserialize_window_border")]
+    pub window_border: String,
     /// Whether a window left hidden may be destroyed once the threshold has
     /// passed. Off for every install, including an upgrade: 1.1.3 cleared the
     /// choice 1.1.2 carried over from the retired "Keep ready" switch, once, so
@@ -153,6 +157,26 @@ pub struct Config {
     pub dismissed_at: Option<String>,
 }
 
+fn deserialize_window_border<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(normalize_window_border)
+        .unwrap_or_else(|| "system".to_string()))
+}
+/// Normalizes the editable native border policy. Invalid hand-edited values
+/// fall back to the system border without changing any other preference.
+pub fn normalize_window_border(text: &str) -> Option<String> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "system" => Some("system".to_string()),
+        "profile-accent" => Some("profile-accent".to_string()),
+        "none" => Some("none".to_string()),
+        other => crate::profiles::normalize_accent(other),
+    }
+}
+
 /// Left strip behaviour in compact shell mode (issue 25).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -266,6 +290,7 @@ impl Default for Config {
             hidden_threshold_minutes: DEFAULT_THRESHOLD_MINUTES,
             gpu_acceleration: false,
             oled_black: false,
+            window_border: "system".to_string(),
             destroy_enabled: false,
             destroy_default_applied: true,
             legacy_keep_ready: None,
@@ -360,6 +385,8 @@ impl Config {
 
     /// Keeps hand edited values inside ranges the app can survive.
     pub fn sanitize(&mut self) {
+        self.window_border =
+            normalize_window_border(&self.window_border).unwrap_or_else(|| "system".to_string());
         self.hidden_threshold_minutes = self
             .hidden_threshold_minutes
             .clamp(MIN_THRESHOLD_MINUTES, MAX_THRESHOLD_MINUTES);
@@ -484,6 +511,7 @@ mod tests {
         assert_eq!(config.hidden_threshold_minutes, 30);
         assert!(!config.gpu_acceleration);
         assert!(!config.oled_black);
+        assert_eq!(config.window_border, "system");
         assert!(!config.destroy_enabled);
         assert!(
             config.destroy_default_applied,
@@ -502,6 +530,31 @@ mod tests {
         assert_eq!(config.window.height, 900);
         assert_eq!(config.window.x, None);
         assert!(!config.window.maximized);
+    }
+
+    #[test]
+    fn border_policy_preserves_old_configs_and_normalizes_inputs() {
+        let mut config: Config = serde_json::from_str(r#"{"oled_black":true}"#).unwrap();
+        assert!(config.oled_black);
+        assert_eq!(config.window_border, "system");
+        let malformed: Config =
+            serde_json::from_str(r#"{"oled_black":true,"window_border":42}"#).unwrap();
+        assert!(malformed.oled_black);
+        assert_eq!(malformed.window_border, "system");
+        assert_eq!(
+            normalize_window_border(" PROFILE-ACCENT ").as_deref(),
+            Some("profile-accent")
+        );
+        assert_eq!(normalize_window_border(" NONE ").as_deref(), Some("none"));
+        assert_eq!(
+            normalize_window_border(" #AABBCC ").as_deref(),
+            Some("#aabbcc")
+        );
+        assert!(normalize_window_border("#nothex").is_none());
+        config.window_border = "invalid".to_string();
+        config.sanitize();
+        assert_eq!(config.window_border, "system");
+        assert!(config.oled_black);
     }
 
     #[test]
@@ -776,6 +829,7 @@ mod tests {
             hidden_threshold_minutes: 45,
             gpu_acceleration: true,
             oled_black: true,
+            window_border: "#123456".to_string(),
             destroy_enabled: true,
             destroy_default_applied: true,
             legacy_keep_ready: None,

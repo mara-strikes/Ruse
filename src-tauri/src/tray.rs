@@ -119,6 +119,20 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         config.destroy_enabled,
         None::<&str>,
     )?;
+    let destroy_delay = MenuItem::with_id(
+        app,
+        "destroy-delay",
+        "Set hidden-window memory recovery delay…",
+        true,
+        None::<&str>,
+    )?;
+    let window_border = MenuItem::with_id(
+        app,
+        "window-border",
+        "Set native window border…",
+        true,
+        None::<&str>,
+    )?;
     let start_with_windows = CheckMenuItem::with_id(
         app,
         "start-with-windows",
@@ -407,6 +421,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, TrayHandles)> {
         &screenshot,
         &first_separator,
         &destroy_enabled,
+        &destroy_delay,
+        &window_border,
         &start_with_windows,
         &download_dialog,
         &quiet,
@@ -563,9 +579,10 @@ pub fn refresh_profiles_menu(app: &AppHandle) {
     });
 }
 
-/// Measures each profile's disk usage on a worker thread and adds it to the
-/// menu labels. A recursive walk of a WebView2 tree must not block the menu;
-/// a failed walk simply leaves that label without a size.
+/// Measures each profile's disk usage off the UI thread. Only the disk walk
+/// runs on the worker; native menu operations dispatch synchronously to
+/// the main thread, so never hold a tray lock while waiting on them from
+/// a worker.
 fn refresh_profile_sizes(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
@@ -577,47 +594,25 @@ fn refresh_profile_sizes(app: &AppHandle) {
             .iter()
             .map(|p| (p.id.clone(), profiles::disk_usage(&root, &p.id)))
             .collect();
-        // States are read before the tray lock, so the row label
-        // composed below carries the state as it is now, not as
-        // it was when the menu was built.
-        let states: Vec<(String, ProfileWindowState)> = registry
-            .profiles
-            .iter()
-            .map(|p| {
-                (
-                    p.id.clone(),
-                    ProfileWindowState::from_phase(core.phase_for_profile(&p.id)),
-                )
-            })
-            .collect();
-        let Some(handles) = app.try_state::<TrayHandles>() else {
-            return;
-        };
-        let Ok(mut items) = handles.profiles.lock() else {
-            return;
-        };
-        for row in items.iter_mut() {
-            if let Some((_, Some(bytes))) = sizes.iter().find(|(size_id, _)| size_id == &row.id) {
-                row.disk_bytes = Some(*bytes);
-            }
-            let state = states
-                .iter()
-                .find(|(state_id, _)| state_id == &row.id)
-                .map(|(_, state)| *state)
-                .unwrap_or(ProfileWindowState::NotOpen);
-            let label = profile_row_label(&row.switcher_label, state, row.disk_bytes);
-            if let Err(error) = row.item.set_text(label) {
-                log::warn!("could not set a profile size label: {error}");
-            }
+        let handle = app.clone();
+        if let Err(error) = app.run_on_main_thread(move || update_profile_rows(&handle, &sizes)) {
+            log::warn!("could not queue profile size labels: {error}");
         }
     });
 }
 
-/// Puts the live, destroyed and not open words on the tray
-/// profile rows back on what is actually true (issue #7,
-/// gate 4). Called when the menu opens and whenever a window is
-/// created or destroyed; measured disk sizes are kept.
+/// Puts the live, destroyed and not open words on the tray profile rows
+/// back on what is actually true. Measured disk sizes are kept.
 pub fn sync_profile_states(app: &AppHandle) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || update_profile_rows(&handle, &[])) {
+        log::warn!("could not queue profile state labels: {error}");
+    }
+}
+
+/// Main thread only: get current phases at application time, not when the
+/// disk scan started. Release the row mutex before native menu calls.
+fn update_profile_rows(app: &AppHandle, sizes: &[(String, Option<u64>)]) {
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
     let states: Vec<(String, ProfileWindowState)> = registry
@@ -633,18 +628,31 @@ pub fn sync_profile_states(app: &AppHandle) {
     let Some(handles) = app.try_state::<TrayHandles>() else {
         return;
     };
-    let Ok(items) = handles.profiles.lock() else {
-        return;
+    let updates = {
+        let Ok(mut items) = handles.profiles.lock() else {
+            return;
+        };
+        items
+            .iter_mut()
+            .map(|row| {
+                if let Some((_, Some(bytes))) = sizes.iter().find(|(id, _)| id == &row.id) {
+                    row.disk_bytes = Some(*bytes);
+                }
+                let state = states
+                    .iter()
+                    .find(|(id, _)| id == &row.id)
+                    .map(|(_, state)| *state)
+                    .unwrap_or(ProfileWindowState::NotOpen);
+                (
+                    row.item.clone(),
+                    profile_row_label(&row.switcher_label, state, row.disk_bytes),
+                )
+            })
+            .collect::<Vec<_>>()
     };
-    for row in items.iter() {
-        let state = states
-            .iter()
-            .find(|(state_id, _)| state_id == &row.id)
-            .map(|(_, state)| *state)
-            .unwrap_or(ProfileWindowState::NotOpen);
-        let label = profile_row_label(&row.switcher_label, state, row.disk_bytes);
-        if let Err(error) = row.item.set_text(label) {
-            log::warn!("could not set a profile state label: {error}");
+    for (item, label) in updates {
+        if let Err(error) = item.set_text(label) {
+            log::warn!("could not update a profile tray label: {error}");
         }
     }
 }
@@ -1059,6 +1067,88 @@ pub(crate) fn set_profile_accent(app: &AppHandle, id: &str, accent: &str) {
     }
 }
 
+fn parse_destroy_delay(text: &str) -> Option<u32> {
+    let minutes = text.trim().parse::<u32>().ok()?;
+    (crate::config::MIN_THRESHOLD_MINUTES..=crate::config::MAX_THRESHOLD_MINUTES)
+        .contains(&minutes)
+        .then_some(minutes)
+}
+
+pub(crate) fn edit_destroy_delay(app: AppHandle) {
+    let id = app.state::<AppCore>().primary_profile_id();
+    thread::spawn(move || {
+        let Some(config) = app.state::<AppCore>().config_snapshot_for(&id) else {
+            return;
+        };
+        let name = profile_name(&app, &id).unwrap_or_else(|| "current profile".to_string());
+        let prompt = format!(
+            "Minutes hidden before reclaiming memory for \"{name}\" (1–1440). Shortening the delay can close an eligible hidden window on the next check. This does not enable destroy."
+        );
+        let Some(entered) = dialogs::ask_text(
+            "Ruse memory recovery",
+            &prompt,
+            &config.hidden_threshold_minutes.to_string(),
+        ) else {
+            return;
+        };
+        let Some(minutes) = parse_destroy_delay(&entered) else {
+            dialogs::tell(
+                "Ruse memory recovery",
+                "Enter a whole number from 1 to 1440.",
+            );
+            return;
+        };
+        match app
+            .state::<AppCore>()
+            .set_hidden_threshold_for(&id, minutes)
+        {
+            Some(Ok(())) => {}
+            Some(Err(error)) => dialogs::tell(
+                "Ruse memory recovery",
+                &format!("The delay was not changed: {error}"),
+            ),
+            None => dialogs::tell("Ruse memory recovery", "That profile is no longer open."),
+        }
+    });
+}
+
+pub(crate) fn edit_window_border(app: AppHandle) {
+    let id = app.state::<AppCore>().primary_profile_id();
+    thread::spawn(move || {
+        let Some(config) = app.state::<AppCore>().config_snapshot_for(&id) else {
+            return;
+        };
+        let name = profile_name(&app, &id).unwrap_or_else(|| "current profile".to_string());
+        let prompt = format!(
+            "Window border for \"{name}\": system (Windows default), profile-accent, none, or a hex colour like #444444. This changes only the native window outline."
+        );
+        let Some(entered) = dialogs::ask_text("Ruse window border", &prompt, &config.window_border)
+        else {
+            return;
+        };
+        match app
+            .state::<AppCore>()
+            .set_window_border_for(&id, entered.trim())
+        {
+            Some(Ok(())) => {
+                let handle = app.clone();
+                if let Err(error) = app.run_on_main_thread(move || {
+                    if handle.state::<AppCore>().primary_profile_id() == id {
+                        windowing::repaint_window_frame(&handle);
+                    }
+                }) {
+                    log::warn!("could not repaint the saved window border: {error}");
+                }
+            }
+            Some(Err(error)) => dialogs::tell(
+                "Ruse window border",
+                &format!("The border was not changed: {error}"),
+            ),
+            None => dialogs::tell("Ruse window border", "That profile is no longer open."),
+        }
+    });
+}
+
 pub(crate) fn custom_accent_flow(app: AppHandle, id: String) {
     thread::spawn(move || {
         let registry = app.state::<AppCore>().registry_snapshot();
@@ -1319,6 +1409,8 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         "send-log" => report::save_support_log(app),
         // The gate lives in `windowing::destroy_now` (AppCore::destroy_now_refusal).
         "destroy-now" => windowing::destroy_now(app),
+        "destroy-delay" => edit_destroy_delay(app.clone()),
+        "window-border" => edit_window_border(app.clone()),
         "destroy-enabled" => {
             let core = app.state::<AppCore>();
             let wanted = !core.config_snapshot().destroy_enabled;
@@ -1492,6 +1584,16 @@ pub fn set_status_line(app: &AppHandle, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn destroy_delay_accepts_only_whole_minutes_in_range() {
+        assert_eq!(parse_destroy_delay(" 30 "), Some(30));
+        assert_eq!(parse_destroy_delay("1"), Some(1));
+        assert_eq!(parse_destroy_delay("1440"), Some(1440));
+        for invalid in ["", "0", "1441", "-1", "1.5", "later"] {
+            assert_eq!(parse_destroy_delay(invalid), None);
+        }
+    }
 
     #[test]
     fn accent_tint_fills_only_the_bottom_right_square() {

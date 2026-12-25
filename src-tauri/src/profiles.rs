@@ -32,6 +32,22 @@ pub fn parse_accent(text: &str) -> Option<(u8, u8, u8)> {
     Some((channel(0..2)?, channel(2..4)?, channel(4..6)?))
 }
 
+/// Resolve only the native DWM border. Profile identity colours elsewhere
+/// stay untouched. Default and none are the documented DWM COLORREF sentinels.
+pub fn native_frame_border_color(setting: &str, profile: Option<&Profile>) -> u32 {
+    if setting == "none" {
+        return 0xffff_fffe;
+    }
+    let rgb = match setting {
+        "system" => None,
+        "profile-accent" => profile.and_then(|profile| parse_accent(&profile.accent)),
+        custom => parse_accent(custom),
+    };
+    rgb.map_or(0xffff_ffff, |(red, green, blue)| {
+        u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16)
+    })
+}
+
 /// The stored form of an accent colour: lowercase `#rrggbb`, or `None`
 /// when the input is not a colour this shell will use.
 pub fn normalize_accent(text: &str) -> Option<String> {
@@ -392,6 +408,7 @@ pub fn copied_settings(source: &Config) -> Config {
         hidden_threshold_minutes: source.hidden_threshold_minutes,
         gpu_acceleration: source.gpu_acceleration,
         oled_black: source.oled_black,
+        window_border: source.window_border.clone(),
         destroy_enabled: source.destroy_enabled,
         start_with_windows: source.start_with_windows,
         download_complete_dialog: source.download_complete_dialog,
@@ -800,6 +817,43 @@ mod tests {
         let loaded = load_or_migrate(&root);
         assert_eq!(loaded, registry);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn native_frame_border_is_independent_from_profile_accent() {
+        let mut profile = Profile {
+            accent: "#123456".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            native_frame_border_color("system", Some(&profile)),
+            0xffff_ffff
+        );
+        assert_eq!(
+            native_frame_border_color("none", Some(&profile)),
+            0xffff_fffe
+        );
+        assert_eq!(
+            native_frame_border_color("profile-accent", Some(&profile)),
+            0x0056_3412
+        );
+        assert_eq!(
+            native_frame_border_color("#abcdef", Some(&profile)),
+            0x00ef_cdab
+        );
+        assert_eq!(
+            native_frame_border_color("invalid", Some(&profile)),
+            0xffff_ffff
+        );
+        assert_eq!(
+            native_frame_border_color("profile-accent", None),
+            0xffff_ffff
+        );
+        profile.accent = "invalid".to_string();
+        assert_eq!(
+            native_frame_border_color("profile-accent", Some(&profile)),
+            0xffff_ffff
+        );
     }
 
     #[test]
@@ -1269,6 +1323,7 @@ mod tests {
     fn copied_settings_carry_preferences_and_nothing_else() {
         let source = Config {
             oled_black: true,
+            window_border: "#123456".to_string(),
             gpu_acceleration: true,
             destroy_enabled: true,
             hidden_threshold_minutes: 45,
@@ -1285,6 +1340,7 @@ mod tests {
         };
         let copied = copied_settings(&source);
         assert!(copied.oled_black);
+        assert_eq!(copied.window_border, "#123456");
         assert!(copied.gpu_acceleration);
         assert!(copied.destroy_enabled);
         assert_eq!(copied.hidden_threshold_minutes, 45);

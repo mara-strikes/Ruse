@@ -142,8 +142,8 @@ the audit items they close.
    shortcut is missing the app id the installer stamps on it: reinstall from the
    current installer and check the log line that names the shortcut. The
    download completion dialog does not depend on any of this.
-3. Know the log: `%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log`. Paste
-   `%LOCALAPPDATA%\com.samer.musewrapper\logs` into the address bar of File
+3. Know the log: `%LOCALAPPDATA%\quest.mara.ruse\logs\muse.log`. Paste
+   `%LOCALAPPDATA%\quest.mara.ruse\logs` into the address bar of File
    Explorer to open the folder. A test that fails is explained by the last lines
    of that file. Every notification attempt logs one line: `accepted by
    Windows`, or `failed` with the error and its code.
@@ -279,7 +279,7 @@ a **Retry** button, not a blank window. Re-enable the network and press
 
 ### 13. Config file
 
-Open `%LOCALAPPDATA%\com.samer.musewrapper\config.json`. Change
+Open `%LOCALAPPDATA%\quest.mara.ruse\config.json`. Change
 `hidden_threshold_minutes` to `0`, restart, and use the app once (hide it or use
 a tray toggle), then open the file again: Rusty Muse wrote `1` back. The clamped value
 reaches disk on the next config write, not at startup, so opening the file
@@ -551,3 +551,7 @@ running, right click the tray and press **Save log for support**: a zip lands in
 the support folder and a prefilled GitHub issue opens in your browser. Attach the
 zip to that issue and send it. The log records origins only, never page text,
 never full URLs and never anything you typed. The zip is not uploaded for you.
+
+### Fork identity: isolated Windows acceptance (unreleased)
+
+Use a disposable Windows VM or test account. Before installing this candidate, record a harmless setting and sign-in state in Rusty Muse or the older Ruse preview. Install the exact candidate NSIS artifact and run it alongside upstream. Confirm each shortcut opens its own process, the default profile starts signed out, and the fork writes logs and configuration under `%LOCALAPPDATA%\quest.mara.ruse`. Verify the old folder, settings, and session stay unchanged. Check the Ruse Start Menu shortcut, toast identity, and uninstall registration independently. Uninstall only Ruse and confirm the upstream app still launches. Record the installer hash and source SHA. An unsigned preview is not proof of a working fork updater.

@@ -214,9 +214,12 @@ pub fn repaint_window_frame(app: &AppHandle) {
     };
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
-    let accent = profiles::active_profile(&registry)
-        .and_then(|profile| profiles::parse_accent(&profile.accent));
-    crate::webview_windows::paint_window_frame(&window, core.config_snapshot().oled_black, accent);
+    let config = core.config_snapshot();
+    let border = profiles::native_frame_border_color(
+        &config.window_border,
+        profiles::active_profile(&registry),
+    );
+    crate::webview_windows::paint_window_frame(&window, config.oled_black, border);
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
@@ -645,7 +648,7 @@ pub fn create_window_in_for(
     crate::webview_windows::paint_window_frame(
         &window,
         config.oled_black,
-        active_profile.and_then(|profile| profiles::parse_accent(&profile.accent)),
+        profiles::native_frame_border_color(&config.window_border, active_profile),
     );
     // Every handler is installed on this window and captures its
     // label (issue #7, gate 2b), so zoom, downloads, permissions,
@@ -1653,11 +1656,11 @@ pub fn threshold_check(
     if !slot.destroy_enabled || slot.phase != Phase::HiddenSuspended {
         return ThresholdCheck::ResetHold;
     }
-    let Some(since) = slot.hidden_since else {
-        return ThresholdCheck::Wait;
-    };
-    let threshold = Duration::from_secs(u64::from(slot.hidden_threshold_minutes) * 60);
-    if now.saturating_duration_since(since) < threshold {
+    if !crate::state::hidden_threshold_elapsed(
+        slot.hidden_since,
+        slot.hidden_threshold_minutes,
+        now,
+    ) {
         return ThresholdCheck::Wait;
     }
     // A download in flight is a user waiting on the window that will
@@ -1703,11 +1706,10 @@ fn start_threshold_watch(app: AppHandle) {
                 }
                 ThresholdCheck::Destroy => {
                     core.clear_threshold_hold_logged_for(&slot.label);
-                    log::info!(
-                        "hidden for {} minutes, destroying the webview",
-                        slot.hidden_threshold_minutes
-                    );
                     let actions = core.dispatch_for(&slot.label, Event::Threshold);
+                    if actions.contains(&Action::Destroy) {
+                        log::info!("hidden threshold reached, destroying the webview");
+                    }
                     for action in actions {
                         apply(&app, &slot.label, action);
                     }
@@ -1785,7 +1787,14 @@ mod tests {
             ),
         );
         core.rearm_hidden_for(crate::state::WINDOW_LABEL);
-        let actions = core.dispatch_for(crate::state::WINDOW_LABEL, Event::Threshold);
+        let since = core
+            .hidden_since_for(crate::state::WINDOW_LABEL)
+            .unwrap()
+            .unwrap();
+        let actions = core.dispatch_threshold_at(
+            crate::state::WINDOW_LABEL,
+            since + Duration::from_secs(31 * 60),
+        );
         assert_eq!(actions, vec![Action::Destroy]);
         // The flag is already up the instant dispatch returns. A summon at this
         // point must queue instead of showing the closing window.
@@ -1942,7 +1951,7 @@ mod tests {
             if threshold_check(&slot, now, false) == ThresholdCheck::Destroy {
                 dispatched.push(slot.label.clone());
                 assert_eq!(
-                    core.dispatch_for(&slot.label, Event::Threshold),
+                    core.dispatch_threshold_at(&slot.label, now),
                     vec![Action::Destroy]
                 );
             }
