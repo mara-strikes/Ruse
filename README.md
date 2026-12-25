@@ -20,8 +20,7 @@ A featherweight Muse client for Windows. The official surface is heavy; this one
 
 ## Where this is headed
 
-Current status, updated as work is completed. Nothing below the first
-row is shipped, and the badges at the top describe the shell that exists today.
+Source status and release status are separate. Features merged on `main` are not necessarily available in a downloadable release. Experimental flags remain opt-in.
 
 | Piece | State |
 | --- | --- |
