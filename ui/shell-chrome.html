@@ -1263,12 +1263,29 @@
           openMenuFor(
             profileForEvent({ target: document.activeElement })
           );
-        } else if (event.key === "ArrowDown" && buttons.length) {
+        } else if (
+          event.key === "ArrowDown" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          buttons.length
+        ) {
           event.preventDefault();
-          buttons[(index + 1 + buttons.length) % buttons.length].focus();
-        } else if (event.key === "ArrowUp" && buttons.length) {
+          // With nothing focused (index -1) Down lands on the
+          // first button and Up on the last; the plain modulo
+          // sent Up to the second last instead.
+          buttons[index < 0 ? 0 : (index + 1) % buttons.length].focus();
+        } else if (
+          event.key === "ArrowUp" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          buttons.length
+        ) {
           event.preventDefault();
-          buttons[(index - 1 + buttons.length) % buttons.length].focus();
+          buttons[
+            index < 0
+              ? buttons.length - 1
+              : (index - 1 + buttons.length) % buttons.length
+          ].focus();
         }
       });
 
