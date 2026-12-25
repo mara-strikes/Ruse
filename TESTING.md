@@ -404,8 +404,13 @@ the window to 200 by 120: both strips stay reachable and an expanded panel
 never covers the opposite strip. On touch, tap targets are finger sized,
 long-press opens the same menu as right-click, and an edge swipe opens and
 closes each panel. By keyboard, `Ctrl+Shift+B` and `Ctrl+Shift+I` toggle the
-panels, arrows move inside a strip, `Shift+F10` opens its menu and `Esc`
-collapses it and returns focus to the chat. Right-click a strip: the menu
+panels, arrows move inside a strip (from no focus, Down lands on the first
+button and Up on the last), `Shift+F10` opens its menu and `Esc`
+collapses it and returns focus to the chat. In every strip, account and
+accent menu, each row carries a unique underlined access key: pressing
+that letter picks the row, and in the switch account submenu the keys
+are the position digits 1 to 9. A profile name containing `&` shows the
+ampersand and does not steal a key. Right-click a strip: the menu
 shows the pin states checked. Turn compact shell off from
 that menu, from the inspector, and with `Ctrl+Shift+C`: both strips close
 at once, the tray checkmark clears, and the standard shell is back

@@ -431,52 +431,63 @@ pub struct MenuSpec {
 /// it, so a row can only ever name a profile from the registry.
 pub const SWITCH_PROFILE_PREFIX: &str = "shell-profile-switch:";
 
+/// Escapes text that came from the user (a profile name) for a
+/// native menu label. In a menu label a single `&` marks the next
+/// character as the access key and is not shown, so a profile
+/// named "Fish & Chips" would render as "Fish Chips" and steal
+/// the C key. Doubling it shows a literal ampersand instead.
+fn escape_menu_text(text: &str) -> String {
+    text.replace('&', "&&")
+}
+
 /// The sidebar and inspector context menu. Contextual and short: every
 /// row acts on the shell chrome it was opened from, toggles carry
 /// their state, and nothing here duplicates a settings page. The
 /// switch account row expands to one checked row per profile when the
 /// menu is built; its label says switching restarts Ruse, because in
-/// the current model it does.
+/// the current model it does. Every row carries a unique access key
+/// (the `&` in its label, underlined when the menu is opened from
+/// the keyboard), so type-ahead works in the native menu.
 pub fn context_menu(config: &Config) -> Vec<MenuSpec> {
     vec![
         MenuSpec {
             id: "shell-reload",
-            label: "Reload page",
+            label: "&Reload page",
             checked: None,
         },
         MenuSpec {
             id: "shell-home",
-            label: "Home",
+            label: "&Home",
             checked: None,
         },
         MenuSpec {
             id: "shell-pin-left",
-            label: "Pin sidebar",
+            label: "&Pin sidebar",
             checked: Some(config.compact_left_mode == CompactLeftMode::Expanded),
         },
         MenuSpec {
             id: "shell-pin-right",
-            label: "Pin inspector",
+            label: "Pin &inspector",
             checked: Some(config.compact_right_pinned),
         },
         MenuSpec {
             id: "shell-screenshot",
-            label: "Screenshot to clipboard",
+            label: "&Screenshot to clipboard",
             checked: None,
         },
         MenuSpec {
             id: "shell-switch-account",
-            label: "Switch account (restarts Ruse)",
+            label: "S&witch account (restarts Ruse)",
             checked: None,
         },
         MenuSpec {
             id: "shell-add-account",
-            label: "Add account\u{2026}",
+            label: "&Add account\u{2026}",
             checked: None,
         },
         MenuSpec {
             id: "shell-compact-off",
-            label: "Compact shell (experimental)",
+            label: "&Compact shell (experimental)",
             checked: Some(config.experimental_compact_shell),
         },
     ]
@@ -1391,7 +1402,22 @@ fn show_context_menu(app: &AppHandle, side: Side) {
             let mut submenu = SubmenuBuilder::new(app, spec.label);
             let mut failed = false;
             for (index, profile) in registry.profiles.iter().enumerate() {
-                let label = profiles::switcher_label(profile, &registry.active_id, index + 1);
+                // The profile name is user text, so its ampersands
+                // are escaped before the label reaches the native
+                // menu. The leading position digit doubles as the
+                // access key for the first nine rows, the same
+                // digit Ctrl+Shift+digit switches by; past nine
+                // there is no single digit to offer.
+                let label = escape_menu_text(&profiles::switcher_label(
+                    profile,
+                    &registry.active_id,
+                    index + 1,
+                ));
+                let label = if index < 9 {
+                    format!("&{label}")
+                } else {
+                    label
+                };
                 match CheckMenuItem::with_id(
                     app,
                     format!("{SWITCH_PROFILE_PREFIX}{}", profile.id),
@@ -1521,6 +1547,9 @@ pub struct ProfileMenuRow {
 /// Delete sits alone below a separator and is disabled, with the
 /// reason in the label, for the active and default profiles,
 /// which `profiles::delete` refuses. An unknown id gets no menu.
+/// Every row carries an access key unique within its variant of
+/// the menu, and the profile name is escaped, so type-ahead works
+/// and a name containing `&` cannot steal a key.
 pub fn profile_menu(
     registry: &Registry,
     config: &Config,
@@ -1545,24 +1574,27 @@ pub fn profile_menu(
         row(
             format!("{RAIL_OPEN_PREFIX}{}", profile.id),
             if active && active_live {
-                format!("Open {}", profile.name)
+                format!("&Open {}", escape_menu_text(&profile.name))
             } else if active {
-                "Reopen window".to_string()
+                "R&eopen window".to_string()
             } else {
-                format!("Switch to {} (restarts Ruse)", profile.name)
+                format!(
+                    "&Switch to {} (restarts Ruse)",
+                    escape_menu_text(&profile.name)
+                )
             },
             true,
             ProfileMenuRowKind::Item,
         ),
         row(
             format!("{RAIL_RENAME_PREFIX}{}", profile.id),
-            "Rename profile\u{2026}".to_string(),
+            "&Rename profile\u{2026}".to_string(),
             true,
             ProfileMenuRowKind::Item,
         ),
         row(
             format!("{RAIL_ACCENT_PREFIX}{}", profile.id),
-            "Accent colour".to_string(),
+            "&Accent colour".to_string(),
             true,
             ProfileMenuRowKind::AccentSubmenu,
         ),
@@ -1575,7 +1607,7 @@ pub fn profile_menu(
             1,
             row(
                 format!("{RAIL_OPEN_NEW_PREFIX}{}", profile.id),
-                "Open in new window".to_string(),
+                "Open in new &window".to_string(),
                 true,
                 ProfileMenuRowKind::Item,
             ),
@@ -1587,7 +1619,7 @@ pub fn profile_menu(
         // only there and toggles through the tray handler.
         rows.push(row(
             format!("{RAIL_QUIET_PREFIX}{}", profile.id),
-            "Quiet notifications (this profile)".to_string(),
+            "&Quiet notifications (this profile)".to_string(),
             true,
             ProfileMenuRowKind::Check(config.notifications_quiet),
         ));
@@ -1598,9 +1630,9 @@ pub fn profile_menu(
             rows.push(row(
                 format!("{RAIL_DESTROY_PREFIX}{}", profile.id),
                 if config.destroy_enabled {
-                    "Destroy window now".to_string()
+                    "&Destroy window now".to_string()
                 } else {
-                    "Destroy window now (enable destroy first)".to_string()
+                    "&Destroy window now (enable destroy first)".to_string()
                 },
                 config.destroy_enabled,
                 ProfileMenuRowKind::Item,
@@ -1622,14 +1654,26 @@ pub fn profile_menu(
     };
     rows.push(row(
         format!("{RAIL_DELETE_PREFIX}{}", profile.id),
+        // The access key is L, not D: Destroy owns D in the
+        // variant where both rows exist.
         match delete_refusal {
-            Some(reason) => format!("Delete profile ({reason})"),
-            None => "Delete profile\u{2026}".to_string(),
+            Some(reason) => format!("De&lete profile ({reason})"),
+            None => "De&lete profile\u{2026}".to_string(),
         },
         delete_refusal.is_none(),
         ProfileMenuRowKind::Item,
     ));
     rows
+}
+
+/// One accent preset row label, with its access key. Orchid and
+/// Orange share a first letter, so Orange takes its last letter
+/// and every preset keeps a unique key in the submenu.
+fn accent_preset_label(name: &str, preset: &str) -> String {
+    match name {
+        "Orange" => format!("Orang&e {preset}"),
+        _ => format!("&{name} {preset}"),
+    }
 }
 
 /// Right-click, long-press and Shift+F10 on a rail button land
@@ -1682,7 +1726,7 @@ fn show_profile_menu(app: &AppHandle, profile_id: &str) {
                     match CheckMenuItem::with_id(
                         app,
                         format!("{RAIL_ACCENT_PREFIX}{profile_id}:{index}"),
-                        format!("{name} {preset}"),
+                        accent_preset_label(name, preset),
                         true,
                         current_accent.as_deref() == Some(*preset),
                         None::<&str>,
@@ -1711,7 +1755,7 @@ fn show_profile_menu(app: &AppHandle, profile_id: &str) {
                 let custom = match MenuItem::with_id(
                     app,
                     format!("{RAIL_ACCENT_CUSTOM_PREFIX}{profile_id}"),
-                    "Custom hex\u{2026}",
+                    "&Custom hex\u{2026}",
                     true,
                     None::<&str>,
                 ) {
@@ -2343,7 +2387,7 @@ mod tests {
             .iter()
             .find(|spec| spec.id == "shell-switch-account")
             .expect("switch account row");
-        assert_eq!(switch.label, "Switch account (restarts Ruse)");
+        assert_eq!(switch.label, "S&witch account (restarts Ruse)");
         assert!(menu.iter().any(|spec| spec.id == "shell-add-account"));
         // The mode switch sits last, apart from navigation rows.
         assert_eq!(menu.last().map(|spec| spec.id), Some("shell-compact-off"));
@@ -2368,12 +2412,12 @@ mod tests {
         assert_eq!(
             labels(&rows),
             [
-                "Switch to Work Account (restarts Ruse)",
-                "Open in new window",
-                "Rename profile\u{2026}",
-                "Accent colour",
+                "&Switch to Work Account (restarts Ruse)",
+                "Open in new &window",
+                "&Rename profile\u{2026}",
+                "&Accent colour",
                 "",
-                "Delete profile\u{2026}",
+                "De&lete profile\u{2026}",
             ]
         );
         assert_eq!(rows[1].id, "rail-open-new:work");
@@ -2385,7 +2429,7 @@ mod tests {
         // delete is disabled with its reason.
         let rows = profile_menu(&registry, &config, "default", true);
         assert!(rows.len() <= 9);
-        assert_eq!(rows[0].label, "Open Default");
+        assert_eq!(rows[0].label, "&Open Default");
         let quiet = rows
             .iter()
             .find(|row| row.id == "rail-quiet:default")
@@ -2397,7 +2441,7 @@ mod tests {
             .expect("destroy row while live and enabled");
         assert!(destroy.enabled);
         let delete = rows.last().expect("delete row");
-        assert_eq!(delete.label, "Delete profile (default profile)");
+        assert_eq!(delete.label, "De&lete profile (default profile)");
         assert!(!delete.enabled);
         // The active profile already has the window rows above,
         // so no open in new window row is offered for it.
@@ -2414,11 +2458,11 @@ mod tests {
             .find(|row| row.id == "rail-destroy:default")
             .expect("destroy row while live");
         assert!(!destroy.enabled);
-        assert_eq!(destroy.label, "Destroy window now (enable destroy first)");
+        assert_eq!(destroy.label, "&Destroy window now (enable destroy first)");
         // Active and destroyed: reopen, and no destroy row for a
         // window that does not exist.
         let rows = profile_menu(&registry, &config, "default", false);
-        assert_eq!(rows[0].label, "Reopen window");
+        assert_eq!(rows[0].label, "R&eopen window");
         assert!(!rows.iter().any(|row| row.id.starts_with("rail-destroy:")));
         // An unknown id gets no menu at all.
         assert!(profile_menu(&registry, &config, "gone", true).is_empty());
@@ -2432,12 +2476,84 @@ mod tests {
         registry.active_id = "work".to_string();
         let rows = profile_menu(&registry, &Config::default(), "work", true);
         let delete = rows.last().expect("delete row");
-        assert_eq!(delete.label, "Delete profile (active profile)");
+        assert_eq!(delete.label, "De&lete profile (active profile)");
         assert!(!delete.enabled);
         let rows = profile_menu(&registry, &Config::default(), "default", true);
         let delete = rows.last().expect("delete row");
-        assert_eq!(delete.label, "Delete profile (default profile)");
+        assert_eq!(delete.label, "De&lete profile (default profile)");
         assert!(!delete.enabled);
+    }
+
+    #[test]
+    fn menu_access_keys_are_present_and_unique() {
+        // Issue 36: type-ahead works like underlined access keys.
+        // A label's access key is the character after a single
+        // `&`; `&&` is a literal ampersand, not a key. Every row
+        // of every menu variant carries one, and no two rows in
+        // the same menu share one, or the key would cycle
+        // instead of picking.
+        fn access_key(label: &str) -> Option<char> {
+            let mut chars = label.chars().peekable();
+            while let Some(character) = chars.next() {
+                if character == '&' {
+                    match chars.next() {
+                        Some('&') => continue,
+                        Some(key) => return Some(key.to_ascii_lowercase()),
+                        None => return None,
+                    }
+                }
+            }
+            None
+        }
+        fn assert_unique<'a>(labels: impl Iterator<Item = &'a str>, menu: &str) {
+            let mut keys: Vec<char> = Vec::new();
+            for label in labels {
+                if label.is_empty() {
+                    continue;
+                }
+                let key = access_key(label)
+                    .unwrap_or_else(|| panic!("{menu} row has no access key: {label}"));
+                assert!(
+                    !keys.contains(&key),
+                    "{menu} access key {key} is used twice: {label}"
+                );
+                keys.push(key);
+            }
+        }
+        let config = Config {
+            experimental_compact_shell: true,
+            destroy_enabled: true,
+            ..Config::default()
+        };
+        assert_unique(
+            context_menu(&config).iter().map(|spec| spec.label),
+            "strip menu",
+        );
+        let registry = rail_registry();
+        for (profile_id, live) in [("work", true), ("default", true), ("default", false)] {
+            let rows = profile_menu(&registry, &config, profile_id, live);
+            assert_unique(rows.iter().map(|row| row.label.as_str()), "profile menu");
+        }
+        let accent_labels: Vec<String> = profiles::ACCENT_PRESETS
+            .iter()
+            .zip(profiles::ACCENT_PRESET_NAMES.iter())
+            .map(|(preset, name)| accent_preset_label(name, preset))
+            .chain(std::iter::once("&Custom hex\u{2026}".to_string()))
+            .collect();
+        // Plus the separator above the custom row, the submenu
+        // stays at the 9 row cap.
+        assert!(accent_labels.len() < 9, "accent submenu row cap");
+        assert_unique(
+            accent_labels.iter().map(|label| label.as_str()),
+            "accent submenu",
+        );
+        // A profile name is user text: its ampersand is escaped
+        // so it shows literally and cannot become an access key.
+        let mut registry = rail_registry();
+        registry.profiles[1].name = "Fish & Chips".to_string();
+        let rows = profile_menu(&registry, &config, "work", true);
+        assert_eq!(rows[0].label, "&Switch to Fish && Chips (restarts Ruse)");
+        assert_eq!(escape_menu_text("a & b && c"), "a && b &&&& c");
     }
 
     #[test]

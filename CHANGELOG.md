@@ -6,6 +6,13 @@ All user facing changes to Ruse. Versions match the installer version.
 
 Compact shell (experimental):
 
+- The strip, account and accent context menus now carry underlined
+  access keys, so pressing a row's letter picks it from the keyboard;
+  the switch account submenu uses the position digits 1 to 9. A
+  profile name containing `&` now shows the ampersand instead of
+  turning the next letter into a menu key. In a strip, ArrowUp with
+  nothing focused now lands on the last button instead of the second
+  last, and Ctrl+Arrow is no longer treated as strip navigation.
 - Pinning the sidebar is now a toggle: one press from hover or slim pins
   it expanded (and it stays expanded across restart), and unpinning
   returns it to hover summon. Before, the pin cycled through slim on the
