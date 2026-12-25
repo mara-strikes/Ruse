@@ -2540,10 +2540,9 @@ mod tests {
             .map(|(preset, name)| accent_preset_label(name, preset))
             .chain(std::iter::once("&Custom hex\u{2026}".to_string()))
             .collect();
-        assert!(
-            accent_labels.len() + 1 <= 9,
-            "accent submenu plus its separator stays at the 9 row cap"
-        );
+        // Plus the separator above the custom row, the submenu
+        // stays at the 9 row cap.
+        assert!(accent_labels.len() < 9, "accent submenu row cap");
         assert_unique(
             accent_labels.iter().map(|label| label.as_str()),
             "accent submenu",
