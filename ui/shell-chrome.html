@@ -796,10 +796,13 @@
         // shell has already returned focus to the chat, and this
         // page must not pull it back.
         var active = document.activeElement;
-        var restoreAction =
+        var restore =
           keyboardNav && document.hasFocus() && active && active.dataset
-            ? active.dataset.action || null
-            : null;
+            ? active.dataset
+            : {};
+        var restoreAction = restore.action;
+        var restoreProfileId = restore.profileId;
+        var pendingRailFocus = pendingFocusId;
         var root = document.getElementById("chrome");
         root.textContent = "";
         root.style.display = "contents";
@@ -808,7 +811,20 @@
         } else {
           renderLeft(root);
         }
-        if (restoreAction) {
+        if (
+          restoreProfileId && !(pendingRailFocus && pendingFocusId === null)
+        ) {
+          // Rail buttons are keyed by profile ID, not the action name.
+          var nextProfile = Array.prototype.find.call(
+            root.querySelectorAll("[data-profile-id]"),
+            function (button) {
+              return button.dataset.profileId === restoreProfileId;
+            }
+          ) || root.querySelector('[data-action="rail-add"]');
+          if (nextProfile && !nextProfile.disabled) {
+            nextProfile.focus();
+          }
+        } else if (restoreAction) {
           var next = root.querySelector(
             '[data-action="' + restoreAction + '"]'
           );
