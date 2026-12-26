@@ -26,7 +26,7 @@ Source status and release status are separate. Features merged on `main` are not
 | --- | --- |
 | Shell v1 (WebView window, memory states, OLED black) | Merged and live on `main` |
 | Profiles | Merged on `main`: tray profile manager with restart-based switching. Parallel profile windows are an experimental opt-in (`experimental_parallel_windows`, off by default) and are not shipped as a default |
-| Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail waits on profiles |
+| Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail is part of the same opt-in |
 | Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/` behind the `experimental_native_replay` flag (off by default), synthetic data, no live transport, not shipped. With the flag on, a tray entry opens it in a local window labelled as experimental synthetic replay; that window is still a WebView, so no zero-WebView2 claim is made. It waits on RAM measurements before any go decision |
 
 ## How it differs from upstream Rusty Muse
