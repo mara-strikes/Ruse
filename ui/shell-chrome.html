@@ -35,10 +35,10 @@
         padding: 6px 0;
       }
       body.left {
-        border-right: 1px solid #302933;
+        border-right: 1px solid #292929;
       }
       body.right {
-        border-left: 1px solid #302933;
+        border-left: 1px solid #292929;
       }
       .spacer {
         flex: 1;
@@ -60,9 +60,11 @@
         text-align: left;
         border-radius: 8px;
       }
-      button:hover:not(:disabled),
+      button:hover:not(:disabled) {
+        background: #141414;
+      }
       button:focus-visible {
-        background: #171419;
+        background: #141414;
         outline: 2px solid var(--shell-accent, #c6a4ca);
         outline-offset: -2px;
       }
@@ -123,7 +125,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        border: 1px solid #302933;
+        border: 1px solid #292929;
         border-radius: 10px;
         color: #b7aeb8;
         white-space: nowrap;
@@ -155,7 +157,7 @@
       }
       .tabs button {
         justify-content: center;
-        border: 1px solid #302933;
+        border: 1px solid #292929;
       }
       .segmented {
         display: flex;
@@ -165,7 +167,7 @@
       .segmented button {
         justify-content: center;
         padding: 0 6px;
-        border: 1px solid #302933;
+        border: 1px solid #292929;
         font-size: 13px;
       }
       /* Account rail (issue 24): one 44px button per profile in a
@@ -299,7 +301,7 @@
         overflow: hidden;
         z-index: 2;
         padding: 8px 4px;
-        border: 1px solid #302933;
+        border: 1px solid #292929;
         border-radius: 8px;
         background: #000000;
         color: #f4eee9;
@@ -670,6 +672,9 @@
         );
         toggleLeft.setAttribute("aria-keyshortcuts", "Control+Shift+B");
         root.appendChild(toggleLeft);
+        if (state.settingsEnabled) {
+          root.appendChild(button("settings-open", "\u2699", "Ruse settings"));
+        }
         root.appendChild(
           button("pin-left", "\u25c8", "Pin sidebar", {
             pressed: state.leftMode === "expanded",
@@ -796,10 +801,13 @@
         // shell has already returned focus to the chat, and this
         // page must not pull it back.
         var active = document.activeElement;
-        var restoreAction =
+        var restore =
           keyboardNav && document.hasFocus() && active && active.dataset
-            ? active.dataset.action || null
-            : null;
+            ? active.dataset
+            : {};
+        var restoreAction = restore.action;
+        var restoreProfileId = restore.profileId;
+        var pendingRailFocus = pendingFocusId;
         var root = document.getElementById("chrome");
         root.textContent = "";
         root.style.display = "contents";
@@ -808,7 +816,20 @@
         } else {
           renderLeft(root);
         }
-        if (restoreAction) {
+        if (
+          restoreProfileId && !(pendingRailFocus && pendingFocusId === null)
+        ) {
+          // Rail buttons are keyed by profile ID, not the action name.
+          var nextProfile = Array.prototype.find.call(
+            root.querySelectorAll("[data-profile-id]"),
+            function (button) {
+              return button.dataset.profileId === restoreProfileId;
+            }
+          ) || root.querySelector('[data-action="rail-add"]');
+          if (nextProfile && !nextProfile.disabled) {
+            nextProfile.focus();
+          }
+        } else if (restoreAction) {
           var next = root.querySelector(
             '[data-action="' + restoreAction + '"]'
           );
