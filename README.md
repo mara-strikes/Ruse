@@ -187,7 +187,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `hud_status_endpoint` | string or null | `null` | Optional plain HTTP provider status endpoint for the tray status line, for example a private network status service. Unset means no request is made. |
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `false` | Hardware acceleration. Off uses a separate profile, see below. |
-| `oled_black` | boolean | `false` | Fork only: rewrite dark page backgrounds to true black (#000) for OLED screens. Config file only, no tray toggle yet. |
+| `oled_black` | boolean | `true` | Fork only: rewrite dark page backgrounds to true black (#000) for OLED screens. Existing explicit choices are preserved; change in Ruse settings for the next window launch. |
 | `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready` and reset to off once during that migration, so the default is off for new installs and upgraders alike. |
 | `destroy_default_applied` | boolean | `true` on a fresh install, `false` when the key is missing | Set by Ruse once the migration above has run. Deleting this key resets `destroy_enabled` to off the next time Ruse starts; so does a downgrade to 1.1.2 and back, once. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |

@@ -583,8 +583,8 @@
         if (reset) {
           input.value = "";
           activeIndex = -1;
-          settingsOnly = false;
-          settingsFilter.setAttribute("aria-pressed", "false");
+          settingsOnly = Boolean(state.settingsOnly);
+          settingsFilter.setAttribute("aria-pressed", String(settingsOnly));
         }
         render();
         input.focus();
