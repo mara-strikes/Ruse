@@ -91,6 +91,7 @@ impl PaletteEntry {
 struct PaletteState {
     entries: Vec<PaletteEntry>,
     compact_enabled: bool,
+    settings_only: bool,
 }
 
 /// Builds the catalog from one registry and config snapshot plus
@@ -207,6 +208,12 @@ pub fn catalog(registry: &Registry, config: &Config, nav: (bool, bool)) -> Vec<P
         entry
     };
     entries.push(setting(
+        "oled-black",
+        "OLED black (next window launch)",
+        config.oled_black,
+        vec!["appearance", "dark", "background"],
+    ));
+    entries.push(setting(
         "always-on-top",
         "Always on top",
         config.always_on_top,
@@ -296,6 +303,7 @@ pub fn palette_rect(inner_x: f64, inner_y: f64, inner_width: f64, inner_height: 
 pub struct CommandPalette {
     open: AtomicBool,
     creating: AtomicBool,
+    settings_only: AtomicBool,
     return_focus: Mutex<Option<String>>,
 }
 
@@ -317,6 +325,7 @@ pub fn install(app: &AppHandle) {
     app.manage(CommandPalette {
         open: AtomicBool::new(false),
         creating: AtomicBool::new(false),
+        settings_only: AtomicBool::new(false),
         return_focus: Mutex::new(None),
     });
 }
@@ -338,6 +347,10 @@ fn state_script(app: &AppHandle) -> String {
             shell_chrome::navigation_state(app),
         ),
         compact_enabled: config.experimental_compact_shell,
+        settings_only: app
+            .try_state::<CommandPalette>()
+            .map(|palette| palette.settings_only.load(Ordering::SeqCst))
+            .unwrap_or(false),
     };
     let json = serde_json::to_string(&state)
         .unwrap_or_else(|_| "{\"entries\":[],\"compactEnabled\":false}".to_string());
@@ -407,19 +420,32 @@ pub fn toggle(app: &AppHandle, from_label: &str) {
 /// The strip key path: Ctrl+K while a compact strip has focus.
 /// Focus returns to that strip, or to the main window if neither
 /// strip reports focus.
-pub fn toggle_from_shell(app: &AppHandle) {
-    let from = [shell_chrome::LEFT_LABEL, shell_chrome::RIGHT_LABEL]
+fn focused_shell_label(app: &AppHandle) -> &'static str {
+    [shell_chrome::LEFT_LABEL, shell_chrome::RIGHT_LABEL]
         .into_iter()
         .find(|label| {
             app.get_webview_window(label)
                 .and_then(|window| window.is_focused().ok())
                 .unwrap_or(false)
         })
-        .unwrap_or(WINDOW_LABEL);
-    toggle(app, from);
+        .unwrap_or(WINDOW_LABEL)
+}
+
+pub fn toggle_from_shell(app: &AppHandle) {
+    toggle(app, focused_shell_label(app));
+}
+
+/// The visible settings button opens the existing catalog directly filtered
+/// to Settings, sharing its window, storage and dispatch path.
+pub fn open_settings_from_shell(app: &AppHandle) {
+    open_with_mode(app, focused_shell_label(app), true);
 }
 
 pub fn open(app: &AppHandle, from_label: &str) {
+    open_with_mode(app, from_label, false);
+}
+
+fn open_with_mode(app: &AppHandle, from_label: &str, settings_only: bool) {
     let Some(palette) = app.try_state::<CommandPalette>() else {
         return;
     };
@@ -435,6 +461,7 @@ pub fn open(app: &AppHandle, from_label: &str) {
         return;
     }
     palette.set_return_focus(from_label);
+    palette.settings_only.store(settings_only, Ordering::SeqCst);
     if app.get_webview_window(PALETTE_LABEL).is_some() {
         show(app, &main);
         return;
@@ -453,7 +480,7 @@ pub fn open(app: &AppHandle, from_label: &str) {
         if let Some(palette) = handle.try_state::<CommandPalette>() {
             palette.creating.store(false, Ordering::SeqCst);
         }
-        open(&handle, &from_label);
+        open_with_mode(&handle, &from_label, settings_only);
     });
     if let Err(error) = queued {
         palette.creating.store(false, Ordering::SeqCst);
@@ -697,6 +724,11 @@ pub fn activate(app: &AppHandle, entry_id: &str) -> bool {
         }
         "action:pin-left" => shell_chrome::run_action(app, Action::PinLeft),
         "action:pin-right" => shell_chrome::run_action(app, Action::PinRight),
+        "setting:oled-black" => {
+            crate::windowing::change_config(app, |config| {
+                config.oled_black = !config.oled_black;
+            });
+        }
         "setting:compact-shell" => {
             shell_chrome::set_compact_enabled(app, !config.experimental_compact_shell)
         }
@@ -818,6 +850,7 @@ mod tests {
         // Pin rows only exist while compact mode is on.
         assert!(!catalog_contains(&entries, "action:pin-left"));
         // Settings carry their current state.
+        assert_eq!(find("setting:oled-black").checked, Some(true));
         assert_eq!(find("setting:always-on-top").checked, Some(false));
         assert_eq!(find("setting:update-checks").checked, Some(true));
         assert_eq!(find("setting:compact-shell").checked, Some(false));
