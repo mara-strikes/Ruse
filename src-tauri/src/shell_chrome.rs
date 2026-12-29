@@ -118,6 +118,7 @@ pub enum Action {
     MenuLeft,
     MenuRight,
     PaletteOpen,
+    SettingsOpen,
     PaletteClose,
     RailAdd,
 }
@@ -215,6 +216,7 @@ fn fixed_action(name: &str) -> Option<Action> {
         "menu-left" => Action::MenuLeft,
         "menu-right" => Action::MenuRight,
         "palette-open" => Action::PaletteOpen,
+        "settings-open" => Action::SettingsOpen,
         "palette-close" => Action::PaletteClose,
         "rail-add" => Action::RailAdd,
         _ => return None,
@@ -406,6 +408,17 @@ pub fn pin_left_mode(current: CompactLeftMode) -> CompactLeftMode {
     match current {
         CompactLeftMode::Expanded => CompactLeftMode::Hover,
         CompactLeftMode::Hover | CompactLeftMode::Slim => CompactLeftMode::Expanded,
+    }
+}
+
+/// Collapsing a pinned strip must restore hover summon instead of leaving an
+/// invisible, still-pinned strip that cannot expand on hover. Slim remains
+/// an explicit user choice; transient expansion never changes unpinned modes.
+pub fn left_mode_after_toggle(current: CompactLeftMode, expanded: bool) -> CompactLeftMode {
+    if current == CompactLeftMode::Expanded && expanded {
+        CompactLeftMode::Hover
+    } else {
+        current
     }
 }
 
@@ -619,6 +632,7 @@ struct ChromeState {
     expanded: bool,
     left_mode: &'static str,
     right_pinned: bool,
+    settings_enabled: bool,
     right_tab: &'static str,
     can_go_back: bool,
     can_go_forward: bool,
@@ -650,6 +664,7 @@ fn chrome_state(app: &AppHandle, side: Side) -> ChromeState {
             CompactLeftMode::Hover => "hover",
         },
         right_pinned: config.compact_right_pinned,
+        settings_enabled: config.command_palette_enabled,
         right_tab: match config.compact_right_tab {
             CompactRightTab::Shell => "shell",
             CompactRightTab::Window => "window",
@@ -978,6 +993,10 @@ pub fn handle_shell_request(app: &AppHandle, request: ShellRequest) -> bool {
             command_palette::toggle_from_shell(app);
             true
         }
+        ShellRequest::Chrome(Action::SettingsOpen) => {
+            command_palette::open_settings_from_shell(app);
+            true
+        }
         ShellRequest::Chrome(Action::PaletteClose) => {
             command_palette::close(app);
             true
@@ -1119,9 +1138,14 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
             focus_host(app, &host_label);
         }
         Action::ToggleLeft => {
-            let expanded = !chrome.expanded(Side::Left);
-            chrome.set_expanded(Side::Left, expanded);
-            if !expanded {
+            let was_expanded = chrome.expanded(Side::Left);
+            let mode = left_mode_after_toggle(config.compact_left_mode, was_expanded);
+            if mode != config.compact_left_mode {
+                set_left_mode(app, mode);
+            } else {
+                chrome.set_expanded(Side::Left, !was_expanded);
+            }
+            if was_expanded {
                 focus_host(app, &host_label);
             }
         }
@@ -1193,6 +1217,7 @@ pub(crate) fn run_action(app: &AppHandle, action: Action) {
         Action::MenuLeft => show_context_menu(app, Side::Left),
         Action::MenuRight => show_context_menu(app, Side::Right),
         Action::PaletteOpen => command_palette::toggle_from_shell(app),
+        Action::SettingsOpen => command_palette::open_settings_from_shell(app),
         Action::PaletteClose => command_palette::close(app),
         // The rail plus button, through the same flow as the tray
         // menu and the context menu. The refresh that follows a
@@ -2290,6 +2315,15 @@ mod tests {
     }
 
     #[test]
+    fn settings_open_is_a_fixed_action() {
+        let url = Url::parse("ruse-shell://action/settings-open").unwrap();
+        assert_eq!(
+            parse_shell_url(&url),
+            Some(ShellRequest::Chrome(Action::SettingsOpen))
+        );
+    }
+
+    #[test]
     fn rail_add_is_a_fixed_action() {
         let url: Url = "ruse-shell://action/rail-add".parse().expect("url");
         assert_eq!(
@@ -2361,6 +2395,22 @@ mod tests {
             pin_left_mode(CompactLeftMode::Expanded),
             CompactLeftMode::Hover
         );
+    }
+
+    #[test]
+    fn collapsing_pinned_sidebar_restores_hover_summon() {
+        assert_eq!(
+            left_mode_after_toggle(CompactLeftMode::Expanded, true),
+            CompactLeftMode::Hover
+        );
+        assert_eq!(
+            left_mode_after_toggle(CompactLeftMode::Expanded, false),
+            CompactLeftMode::Expanded
+        );
+        for mode in [CompactLeftMode::Hover, CompactLeftMode::Slim] {
+            assert_eq!(left_mode_after_toggle(mode, true), mode);
+            assert_eq!(left_mode_after_toggle(mode, false), mode);
+        }
     }
 
     #[test]
