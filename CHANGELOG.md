@@ -21,6 +21,10 @@ Recovery:
   the page now says so: Retry restores your place, but a draft the
   service did not save may need typing again.
 
+- The recovery page now says where Retry actually goes: the remembered
+  conversation when one was carried, the home page otherwise. Retry
+  also takes keyboard focus on load with a visible focus ring.
+
 Keyboard:
 
 - IME composition now owns its keys in the command palette, the
