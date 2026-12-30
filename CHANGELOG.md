@@ -12,6 +12,10 @@ Recovery:
   place. Only a remembered https muse.ai page is carried; anything
   else keeps the home page Retry. No automatic retry loop was added:
   Retry stays a deliberate click.
+- The same recovery page now covers a first load that fails because the
+  service returned an invalid response or a sign-in redirect did not
+  finish, with wording that says so instead of blaming the connection.
+  Certificate errors and authentication prompts are left alone.
 
 Keyboard:
 

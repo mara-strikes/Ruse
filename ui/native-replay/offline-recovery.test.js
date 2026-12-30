@@ -1,0 +1,51 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const page = readFileSync(join(__dirname, "../offline.html"), "utf8");
+const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+// Run the shipped offline-page script with synthetic stubs.
+function run(search) {
+  const elements = {
+    "offline-title": { textContent: "muse.ai did not load" },
+    "offline-body": { textContent: "" },
+  };
+  const retry = { href: "https://muse.ai" };
+  const document = {
+    getElementById(id) { return elements[id] || null; },
+    querySelector() { return retry; },
+  };
+  new Function("document", "location", script)(document, { search });
+  return { elements, retry };
+}
+
+test("a service error says so instead of blaming the connection", () => {
+  const { elements, retry } = run(
+    "?reason=service&retry=" +
+      encodeURIComponent("https://muse.ai/chat/abc")
+  );
+  assert.match(elements["offline-title"].textContent, /returned an error/);
+  assert.match(elements["offline-body"].textContent, /sign-in/);
+  assert.equal(retry.href, "https://muse.ai/chat/abc");
+});
+
+test("an unknown reason keeps the network wording and home Retry", () => {
+  const { elements, retry } = run("?reason=whatever");
+  assert.equal(elements["offline-title"].textContent, "muse.ai did not load");
+  assert.equal(retry.href, "https://muse.ai");
+});
+
+test("Retry is never upgraded away from https muse.ai", () => {
+  for (const target of [
+    "http://muse.ai/chat/abc",
+    "https://muse.ai.example.com/chat/abc",
+    "https://www.facebook.com/dialog",
+    "not a url",
+  ]) {
+    const { retry } = run("?retry=" + encodeURIComponent(target));
+    assert.equal(retry.href, "https://muse.ai", target);
+  }
+});
