@@ -20,14 +20,13 @@ A featherweight Muse client for Windows. The official surface is heavy; this one
 
 ## Where this is headed
 
-Current status, updated as work is completed. Nothing below the first
-row is shipped, and the badges at the top describe the shell that exists today.
+Source status and release status are separate. Features merged on `main` are not necessarily available in a downloadable release. Experimental flags remain opt-in.
 
 | Piece | State |
 | --- | --- |
 | Shell v1 (WebView window, memory states, OLED black) | Merged and live on `main` |
 | Profiles | Merged on `main`: tray profile manager with restart-based switching. Parallel profile windows are an experimental opt-in (`experimental_parallel_windows`, off by default) and are not shipped as a default |
-| Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail waits on profiles |
+| Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail is part of the same opt-in |
 | Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/` behind the `experimental_native_replay` flag (off by default), synthetic data, no live transport, not shipped. With the flag on, a tray entry opens it in a local window labelled as experimental synthetic replay; that window is still a WebView, so no zero-WebView2 claim is made. It waits on RAM measurements before any go decision |
 
 **First launch after the fork identity change:** Ruse starts with an empty local profile under `%LOCALAPPDATA%\quest.mara.ruse`. Earlier Ruse previews and Rusty Muse used the same local folder. This release does not copy, move or delete it. Sign in again and re-create the profiles you want; keep the old folder if you need to roll back. Do not copy WebView2 session data between apps.
