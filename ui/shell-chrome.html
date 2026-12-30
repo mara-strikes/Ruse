@@ -1187,6 +1187,11 @@
       });
 
       document.addEventListener("keydown", function (event) {
+        // IME composition owns its keys; shortcuts wait until it ends.
+        // keyCode 229 is the legacy IME processing key.
+        if (event.isComposing || event.keyCode === 229) {
+          return;
+        }
         if (
           event.key === "Tab" ||
           event.key === "ArrowDown" ||

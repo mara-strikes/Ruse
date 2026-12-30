@@ -4,6 +4,15 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Keyboard:
+
+- IME composition now owns its keys in the command palette, the
+  compact shell strip, and the native replay draft box. Enter confirms
+  a candidate instead of activating a palette entry or submitting the
+  draft, Escape cancels composition instead of closing or collapsing,
+  and arrow keys move within the candidate list. Shortcuts resume as
+  soon as composition ends.
+
 Compact shell (experimental):
 
 - The strip, account and accent context menus now carry underlined

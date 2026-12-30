@@ -486,6 +486,9 @@ document.getElementById("composer").addEventListener("submit", (e) => {
     "came from a string in app.js, and the transcript above is invented.");
 });
 draftEl.addEventListener("keydown", (e) => {
+  // IME composition owns Enter (candidate confirmation); 229 is the
+  // legacy IME processing key code.
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     document.getElementById("composer").requestSubmit();

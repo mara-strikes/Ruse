@@ -628,6 +628,12 @@
       });
 
       document.addEventListener("keydown", function (event) {
+        // IME composition owns its keys: Enter confirms a candidate,
+        // Escape cancels composition, arrows move within candidates.
+        // keyCode 229 is the legacy IME processing key.
+        if (event.isComposing || event.keyCode === 229) {
+          return;
+        }
         if (
           event.ctrlKey &&
           !event.shiftKey &&
