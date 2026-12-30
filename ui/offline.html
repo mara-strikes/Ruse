@@ -45,6 +45,10 @@
       a.retry:hover {
         background: #d8b9dc;
       }
+      a.retry:focus-visible {
+        outline: 2px solid #f4eee9;
+        outline-offset: 3px;
+      }
       small {
         display: block;
         margin-top: 1.5rem;
@@ -59,12 +63,11 @@
         Ruse could not reach muse.ai. Check the internet connection and try
         again.
       </p>
-      <a class="retry" href="https://muse.ai">Retry</a>
-      <small>
-        Retry returns to the conversation this window was restoring. Ruse
-        cannot preserve an unsent draft from a page that failed to load, so
-        if you had typed one and the service did not save it, you may need
-        to type it again.
+      <a class="retry" href="https://muse.ai" autofocus>Retry</a>
+      <small id="offline-note">
+        Retry returns to the muse.ai home page. Ruse cannot preserve an
+        unsent draft from a page that failed to load, so if you had typed
+        one and the service did not save it, you may need to type it again.
       </small>
     </main>
     <script>
@@ -95,6 +98,11 @@
             (host === "muse.ai" || host.endsWith(".muse.ai"))
           ) {
             document.querySelector("a.retry").href = url.href;
+            document.getElementById("offline-note").textContent =
+              "Retry returns to the conversation this window was " +
+              "restoring. Ruse cannot preserve an unsent draft from a " +
+              "page that failed to load, so if you had typed one and " +
+              "the service did not save it, you may need to type it again.";
           }
         } catch (error) {
           // Not an address at all: the home page link stands.
