@@ -54,8 +54,8 @@
   </head>
   <body>
     <main>
-      <h1>muse.ai did not load</h1>
-      <p>
+      <h1 id="offline-title">muse.ai did not load</h1>
+      <p id="offline-body">
         Ruse could not reach muse.ai. Check the internet connection and try
         again.
       </p>
@@ -68,7 +68,19 @@
       // checked here again so a hand built address cannot point Retry
       // anywhere else. Anything else keeps the home page link above.
       (function () {
-        var target = new URLSearchParams(location.search).get("retry");
+        var params = new URLSearchParams(location.search);
+        // A service error is not a connection problem: say so, and point at
+        // sign-in, since an expired session can land here too. Any other
+        // reason keeps the network wording above.
+        if (params.get("reason") === "service") {
+          document.getElementById("offline-title").textContent =
+            "muse.ai returned an error";
+          document.getElementById("offline-body").textContent =
+            "The service answered with something Ruse could not use, or a " +
+            "sign-in redirect did not finish. Wait a moment and try again; " +
+            "if your sign-in has expired, Retry takes you back through it.";
+        }
+        var target = params.get("retry");
         if (!target) return;
         try {
           var url = new URL(target);

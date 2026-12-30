@@ -61,8 +61,13 @@ pub fn is_own_page(url: &Url) -> bool {
 /// page whose Retry link goes to the home page. The page script checks
 /// the target again before using it, so a hand built address cannot
 /// point Retry anywhere else.
-pub fn offline_page_url(remembered: Option<&str>) -> Url {
+pub fn offline_page_url(remembered: Option<&str>, reason: Option<&str>) -> Url {
     let mut page: Url = OFFLINE_PAGE.parse().expect("the offline page is valid");
+    // Only the two reasons the page knows how to word are carried; anything
+    // else keeps the network wording the asset ships with.
+    if let Some(reason) = reason.filter(|r| matches!(*r, "network" | "service")) {
+        page.query_pairs_mut().append_pair("reason", reason);
+    }
     if let Some(target) = remembered.and_then(|text| text.parse::<Url>().ok()) {
         if target.scheme() == "https" && target.host_str().map(is_muse_host).unwrap_or_default() {
             page.query_pairs_mut().append_pair("retry", target.as_str());
@@ -138,11 +143,27 @@ pub fn is_network_failure(status: i32) -> bool {
     matches!(status, 6 | 7 | 9 | 10 | 11 | 12 | 13)
 }
 
-/// The offline page is for a first load that really failed at the network. A
-/// failure after a successful load, a certificate or HTTP error, and a page
-/// already showing the offline view are all left alone (B5).
+/// Why a first load failed, in the two wordings the offline page carries:
+/// the request never reached a server ("network"), or the service answered
+/// with an invalid response or a sign-in redirect that never finished
+/// ("service", WebView2 statuses 8 and 15, #120). Certificate errors, the
+/// authentication prompts (17, 18: replacing them would break the prompt),
+/// cancellation and unknown statuses get no recovery page.
+pub fn recovery_reason(status: i32) -> Option<&'static str> {
+    if is_network_failure(status) {
+        Some("network")
+    } else if matches!(status, 8 | 15) {
+        Some("service")
+    } else {
+        None
+    }
+}
+
+/// The offline page is for a first load that really failed. A failure after
+/// a successful load and a page already showing the offline view are both
+/// left alone (B5).
 pub fn offline_fallback_allowed(status: i32, loaded_before: bool, already_shown: bool) -> bool {
-    !already_shown && !loaded_before && is_network_failure(status)
+    !already_shown && !loaded_before && recovery_reason(status).is_some()
 }
 
 #[cfg(test)]
@@ -172,9 +193,17 @@ mod failure_tests {
         for status in [6, 7, 9, 10, 11, 12, 13] {
             assert!(offline_fallback_allowed(status, false, false));
         }
-        for status in [0, 1, 2, 5, 8, 14, 16] {
+        for status in [0, 1, 2, 5, 14, 16, 17, 18] {
             assert!(!offline_fallback_allowed(status, false, false));
         }
+        // A service error on a first load gets the recovery page too, with
+        // service wording instead of blaming the connection (#120).
+        for status in [8, 15] {
+            assert!(offline_fallback_allowed(status, false, false));
+            assert_eq!(recovery_reason(status), Some("service"));
+        }
+        assert_eq!(recovery_reason(6), Some("network"));
+        assert_eq!(recovery_reason(17), None);
     }
 
     #[test]
@@ -395,13 +424,23 @@ mod tests {
         // user's place. When the shell remembers a restorable muse.ai
         // page for the window, the offline page carries it as the Retry
         // target instead of always landing on the home page.
-        let page = offline_page_url(Some("https://muse.ai/chat/abc?x=1"));
+        let page = offline_page_url(Some("https://muse.ai/chat/abc?x=1"), Some("service"));
         assert!(is_own_page(&page));
         let retry = page
             .query_pairs()
             .find(|(key, _)| key == "retry")
             .map(|(_, value)| value.into_owned());
         assert_eq!(retry.as_deref(), Some("https://muse.ai/chat/abc?x=1"));
+        let reason = page
+            .query_pairs()
+            .find(|(key, _)| key == "reason")
+            .map(|(_, value)| value.into_owned());
+        assert_eq!(reason.as_deref(), Some("service"));
+        // An unknown reason is dropped, never worded by the page.
+        assert_eq!(
+            offline_page_url(None, Some("whatever")).as_str(),
+            OFFLINE_PAGE
+        );
     }
 
     #[test]
@@ -418,7 +457,7 @@ mod tests {
             Some("not a url"),
         ] {
             assert_eq!(
-                offline_page_url(remembered).as_str(),
+                offline_page_url(remembered, None).as_str(),
                 OFFLINE_PAGE,
                 "{remembered:?} must not become the Retry target"
             );

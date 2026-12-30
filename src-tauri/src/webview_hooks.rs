@@ -546,7 +546,10 @@ pub fn install(
                 // `offline_page_url`; nothing trusted means the plain
                 // page and its home page Retry.
                 let remembered = nav_app.state::<AppCore>().last_muse_url_for(&nav_label);
-                let url = crate::navigation::offline_page_url(remembered.as_deref());
+                let url = crate::navigation::offline_page_url(
+                    remembered.as_deref(),
+                    crate::navigation::recovery_reason(status.0),
+                );
                 if let Some(window) = nav_app.get_webview_window(&nav_label) {
                     if let Err(error) = window.navigate(url) {
                         log::warn!("could not show the offline page: {error}");
