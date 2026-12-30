@@ -20,6 +20,17 @@ Compact shell (experimental):
   hover-expand off instead of pinning. Slim is still available on the
   sidebar mode switch.
 
+OLED black:
+
+- `oled_black` now defaults to on for new profiles, so a fresh
+  install gets true black page backgrounds without editing the config
+  file. An existing explicit `false` is preserved; only a missing key
+  takes the new default. The switch is reachable without the config
+  file: the command palette lists **OLED black (next window launch)**
+  under Settings, and the compact shell Settings button opens the
+  palette filtered to settings. Turning it off and on again takes
+  effect on the next window launch, as before.
+
 Identity:
 
 - Ruse uses its own Windows app identity and fresh local profile. Previous
