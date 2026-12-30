@@ -505,6 +505,31 @@ gone again, whatever the experimental flag says. Record the WebView2
 process count with the replay window open honestly; this surface is a
 local WebView window and makes no zero-process claim.
 
+### 25. Native window border and destroy delay
+
+In the tray, open **Set native window border…** for the active profile. Set it
+to `none`: the window outline disappears and the tray badge and title are
+unchanged. Set it to `profile-accent`: the outline follows the active profile
+accent, and changing that accent repaints the outline without a restart. Set
+it to a hex colour such as `#444444`: the outline takes that colour. Set it
+back to `system`: the outline is the Windows default. Enter something invalid
+such as `not-a-colour`: the prompt reports the value was not accepted and the
+saved setting is unchanged. Restart after each change and confirm the border
+survives, and confirm a second profile keeps its own border. Check the same
+entry in the command palette reads the current value and changes it.
+
+Open **Set hidden-window memory recovery delay…** and enter `0` or `9999`: the
+prompt refuses anything outside 1 to 1440 and saves nothing. Enter `5` with
+**Enable destroy** off: the value saves to `hidden_threshold_minutes` for that
+profile, the tray menu does not start destroying hidden windows, and the
+prompt says so. Turn **Enable destroy** on with the delay at 1, hide the
+window, and confirm it is destroyed after about a minute. Set the delay from
+the command palette: the tray and the config file agree afterwards. While a
+save cannot be written (make the profile's `config.json` read only), confirm
+the prompt reports the failure and the running timer is unchanged. Restore the
+delay to `30` and **Enable destroy** off before the next section, so the frozen
+bar's `hidden_threshold_minutes` of 30 still holds.
+
 ## Results
 
 | # | Test | Pass or fail | Notes |
@@ -534,6 +559,7 @@ local WebView window and makes no zero-process claim.
 | 22 | Experimental compact shell chrome | | |
 | 23 | Command palette | | |
 | 24 | Native replay (experimental) | | |
+| 25 | Native window border and destroy delay | | |
 
 Weight, filled in from Task Manager:
 

@@ -106,6 +106,32 @@ Profiles:
   profile. The old build ignores `profiles.json` and `profiles\`; if a
   different profile was active, it starts on the default profile's data.
 
+Native window border:
+
+- The native window outline is now its own per-profile setting,
+  `window_border`, separate from the account accent. `system` keeps
+  the Windows default, `profile-accent` follows the active registry
+  accent, `none` removes it, and a `#rrggbb` colour paints it. The
+  default stays `system`, so no existing install changes appearance
+  on upgrade, and an invalid hand-edited value falls back to
+  `system`. The tray gains **Set native window border…** and the
+  command palette a **Native window border** entry; both save the
+  value for the active profile and repaint the live window without a
+  restart.
+- The hidden-window destroy delay is now editable without opening
+  the config file: the tray gains **Set hidden-window memory
+  recovery delay…** and the command palette a matching entry. Both
+  validate 1 to 1440 minutes, save to `hidden_threshold_minutes` for
+  the active profile, and leave a failed write without changing the
+  running timer. They never turn **Enable destroy** on; that remains
+  the separate gate.
+- The command palette gains **Rename current profile** and **Change
+  current profile accent** entries, routed to the same flows the tray
+  menu uses.
+- Measured profile disk usage now walks the folders off the UI
+  thread, and the tray reloads profile rows on the main thread so a
+  native menu write never races the scan.
+
 Command palette:
 
 - `Ctrl+K` inside the window opens a centered command palette
