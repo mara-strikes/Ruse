@@ -64,9 +64,7 @@ pub fn is_own_page(url: &Url) -> bool {
 pub fn offline_page_url(remembered: Option<&str>) -> Url {
     let mut page: Url = OFFLINE_PAGE.parse().expect("the offline page is valid");
     if let Some(target) = remembered.and_then(|text| text.parse::<Url>().ok()) {
-        if target.scheme() == "https"
-            && target.host_str().map(is_muse_host).unwrap_or_default()
-        {
+        if target.scheme() == "https" && target.host_str().map(is_muse_host).unwrap_or_default() {
             page.query_pairs_mut().append_pair("retry", target.as_str());
         }
     }
@@ -299,9 +297,7 @@ mod new_window_tests {
         assert!(is_own_page(&parse(
             "http://tauri.localhost/offline.html?retry=https%3A%2F%2Fmuse.ai%2Fchat%2Fabc"
         )));
-        assert!(!is_own_page(&parse(
-            "https://tauri.localhost/offline.html"
-        )));
+        assert!(!is_own_page(&parse("https://tauri.localhost/offline.html")));
         assert!(!is_own_page(&parse(
             "http://tauri.localhost/offline.html#retry"
         )));
