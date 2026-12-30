@@ -15,7 +15,7 @@ A featherweight Muse client for Windows. The official surface is heavy; this one
 - **Reduced memory use**: renderer process limit, spare renderer disabled, back/forward cache off, GPU process opt-in, memory target stays low while visible
 - **200×120 minimum window size**: the window can shrink to a small status strip
 - **GPU toggle**: off by default, keeps its own profile and sign-in
-- **OLED true black** (fork only): `oled_black` config rewrites dark backgrounds to #000
+- **OLED true black** (fork only): `oled_black` rewrites dark backgrounds to #000. On by default for new profiles; existing explicit choices are preserved and it can be changed in Ruse settings for the next window launch
 - **Destroy on hide**: past a threshold the WebView is destroyed, leaving a ~7.4 MB shell; summon reloads the last chat, draft is gone
 
 ## Where this is headed
@@ -39,7 +39,7 @@ row is shipped, and the badges at the top describe the shell that exists today.
 | Reduced memory use | Not present | Renderer limit, no spare renderer, no bfcache, low memory target while visible |
 | Minimum window size | 900×600 | 200×120 |
 | GPU acceleration | On by default | Off by default, per-profile |
-| OLED true black | No | `oled_black` config switch (page recolours dark backgrounds) |
+| OLED true black | No | `oled_black` switch, on by default for new profiles (page recolours dark backgrounds); change it in Ruse settings |
 | Destroy on hide | Added in 1.1.x, off by default | Same behaviour, off by default |
 | Upstream credit | The original | Fork of Rusty Muse by Samer Askar (MIT) |
 
