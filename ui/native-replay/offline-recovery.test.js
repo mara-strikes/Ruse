@@ -49,3 +49,8 @@ test("Retry is never upgraded away from https muse.ai", () => {
     assert.equal(retry.href, "https://muse.ai", target);
   }
 });
+
+test("the page discloses that an unsent draft is not preserved", () => {
+  assert.match(page, /cannot preserve an unsent draft/);
+  assert.doesNotMatch(page, /Nothing you typed was lost/);
+});
