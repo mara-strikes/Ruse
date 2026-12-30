@@ -88,6 +88,11 @@
             "sign-in redirect did not finish. Wait a moment and try again; " +
             "if your sign-in has expired, Retry takes you back through it.";
         }
+        document.getElementById("offline-note").textContent =
+          "Retry returns to the muse.ai home page. Ruse cannot preserve " +
+          "an unsent draft from a page that failed to load, so if you " +
+          "had typed one and the service did not save it, you may need " +
+          "to type it again.";
         var target = params.get("retry");
         if (!target) return;
         try {
