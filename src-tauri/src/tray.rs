@@ -973,7 +973,26 @@ pub(crate) fn rename_profile_flow(app: AppHandle, id: String) {
         let (renamed, saved) =
             core.update_registry(|registry| profiles::rename(registry, &id, name));
         match (renamed, saved) {
-            (Ok(()), Ok(())) => refresh_profiles_menu(&app),
+            (Ok(()), Ok(())) => {
+                // The window title and the tray tooltip both name the
+                // profile, so a rename has to reach any live window and
+                // the tooltip without a restart. The title is a window
+                // call, so it runs on the main thread.
+                let handle = app.clone();
+                let renamed_id = id.clone();
+                if let Err(error) = app.run_on_main_thread(move || {
+                    windowing::refresh_title_for_profile(&handle, &renamed_id);
+                }) {
+                    log::warn!("could not refresh the window title after rename: {error}");
+                }
+                if app.state::<AppCore>().registry_snapshot().active_id == id {
+                    let memory = app
+                        .try_state::<TrayHandles>()
+                        .and_then(|handles| handles.memory_bytes.lock().ok().and_then(|b| *b));
+                    set_tooltip(&app, &profile_tooltip(&app, memory));
+                }
+                refresh_profiles_menu(&app);
+            }
             (Err(error), _) => dialogs::tell(
                 "Ruse profiles",
                 &format!("The profile could not be renamed: {error}"),

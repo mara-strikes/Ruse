@@ -227,6 +227,43 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     create_window_for(app, &label)
 }
 
+/// The window title for a profile. A missing name falls back to the
+/// bare app name, and a temporary chat carries the clear suffix so it
+/// can never be mistaken for a saved conversation. Pure so both the
+/// window builder and a rename can use the same rule.
+pub fn profile_window_title(name: Option<&str>, is_temporary: bool) -> String {
+    let base = match name {
+        Some(name) => format!("Ruse - {name}"),
+        None => "Ruse".to_string(),
+    };
+    if is_temporary {
+        format!("{base}{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
+    } else {
+        base
+    }
+}
+
+/// Retitles the live window that belongs to `profile_id` after that
+/// profile was renamed. The title names the account (see
+/// `create_window_in_for`), so a rename must show without a rebuild.
+/// A temporary chat keeps its suffix. Does nothing when the profile
+/// has no live window or the window cannot be found.
+pub fn refresh_title_for_profile(app: &AppHandle, profile_id: &str) {
+    let core = app.state::<AppCore>();
+    let Some(label) = core.label_for_profile_id(profile_id) else {
+        return;
+    };
+    let registry = core.registry_snapshot();
+    let Some(profile) = registry.profiles.iter().find(|p| p.id == profile_id) else {
+        return;
+    };
+    let Some(window) = app.get_webview_window(&label) else {
+        return;
+    };
+    let title = profile_window_title(Some(&profile.name), core.temporary_chat_for(&label));
+    let _ = window.set_title(&title);
+}
+
 /// The fresh per-profile paths one temporary chat uses (issue #77):
 /// its own config file and WebView2 directories under a unique
 /// `temporary-chat-<n>/` folder, never a saved profile's folder and
@@ -566,15 +603,10 @@ pub fn create_window_in_for(
     // which profile a window belongs to, not only the border colour.
     // The temporary chat carries a clear suffix so it can never be
     // mistaken for a saved conversation.
-    let title = match active_profile {
-        Some(profile) => format!("Ruse - {}", profile.name),
-        None => "Ruse".to_string(),
-    };
-    let title = if is_temporary {
-        format!("{title}{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
-    } else {
-        title
-    };
+    let title = profile_window_title(
+        active_profile.map(|profile| profile.name.as_str()),
+        is_temporary,
+    );
     let mut builder = WebviewWindowBuilder::new(app, &label, url)
         .title(&title)
         .inner_size(saved_window.width as f64, saved_window.height as f64)
@@ -2089,6 +2121,21 @@ mod tests {
         assert!(crate::windows::TEMPORARY_TITLE_SUFFIX.contains("Temporary chat"));
         // ASCII-only suffix: the project bans em dashes.
         assert!(crate::windows::TEMPORARY_TITLE_SUFFIX.is_ascii());
+    }
+
+    #[test]
+    fn a_renamed_profile_keeps_the_same_title_rule_as_a_new_window() {
+        assert_eq!(profile_window_title(Some("Work"), false), "Ruse - Work");
+        assert_eq!(profile_window_title(None, false), "Ruse");
+        assert_eq!(
+            profile_window_title(Some("Work"), true),
+            format!("Ruse - Work{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
+        );
+        // A rename changes the name in the title and nothing else.
+        assert_eq!(
+            profile_window_title(Some("Renamed"), false),
+            "Ruse - Renamed"
+        );
     }
 
     #[test]

@@ -63,7 +63,10 @@ Profiles:
   sign-in, settings, window state, and zoom, and the menu shows each
   profile's disk usage once it has been measured.
 - **Add account** seeds the new profile's settings from the current ones
-  and starts signed out. **Rename profile** changes the display name only.
+  and starts signed out. **Rename profile** changes the display name and
+  updates that profile's live window title, and the tray tooltip when it
+  is the active profile, without a restart; the profile data and sign-in
+  are untouched.
   **Delete profile** permanently deletes a profile that is neither active
   nor the default, after a confirmation that names it and defaults to
   Cancel.
