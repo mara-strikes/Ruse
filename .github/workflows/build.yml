@@ -25,9 +25,9 @@ jobs:
         with:
           node-version: 22
 
-      - name: Native replay fixture regression tests
+      - name: Shell and native replay fixture regression tests
         shell: bash
-        run: node --test ui/native-replay/*.test.js
+        run: node --test ui/native-replay/*.test.js ui/shell-chrome-focus.test.js
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
