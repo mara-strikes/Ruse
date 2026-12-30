@@ -540,15 +540,17 @@ pub fn install(
                     .offline_shown
                     .insert(nav_label.clone());
                 log::warn!("muse.ai did not load, showing the offline page");
-                match crate::navigation::OFFLINE_PAGE.parse::<Url>() {
-                    Ok(url) => {
-                        if let Some(window) = nav_app.get_webview_window(&nav_label) {
-                            if let Err(error) = window.navigate(url) {
-                                log::warn!("could not show the offline page: {error}");
-                            }
-                        }
+                // #120: Retry goes back to the conversation this window
+                // was restoring when the load failed, not the home page.
+                // The remembered target is validated again inside
+                // `offline_page_url`; nothing trusted means the plain
+                // page and its home page Retry.
+                let remembered = nav_app.state::<AppCore>().last_muse_url_for(&nav_label);
+                let url = crate::navigation::offline_page_url(remembered.as_deref());
+                if let Some(window) = nav_app.get_webview_window(&nav_label) {
+                    if let Err(error) = window.navigate(url) {
+                        log::warn!("could not show the offline page: {error}");
                     }
-                    Err(error) => log::warn!("the offline page address is invalid: {error}"),
                 }
                 maybe_suspend_after_load(&nav_app, &nav_label);
                 Ok(())

@@ -62,5 +62,27 @@
       <a class="retry" href="https://muse.ai">Retry</a>
       <small>Nothing you typed was lost from this window: only the page failed to load.</small>
     </main>
+    <script>
+      // The shell may carry the conversation this window was restoring as
+      // ?retry=<url>. It is used only when it is an https muse.ai address,
+      // checked here again so a hand built address cannot point Retry
+      // anywhere else. Anything else keeps the home page link above.
+      (function () {
+        var target = new URLSearchParams(location.search).get("retry");
+        if (!target) return;
+        try {
+          var url = new URL(target);
+          var host = url.hostname.toLowerCase().replace(/\.$/, "");
+          if (
+            url.protocol === "https:" &&
+            (host === "muse.ai" || host.endsWith(".muse.ai"))
+          ) {
+            document.querySelector("a.retry").href = url.href;
+          }
+        } catch (error) {
+          // Not an address at all: the home page link stands.
+        }
+      })();
+    </script>
   </body>
 </html>

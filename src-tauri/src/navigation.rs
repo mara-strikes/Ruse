@@ -45,7 +45,32 @@ pub const OFFLINE_PAGE: &str = "http://tauri.localhost/offline.html";
 /// page is served from tauri.localhost by the asset protocol, and the allowlist
 /// blocked it (B4).
 pub fn is_own_page(url: &Url) -> bool {
-    url.as_str() == OFFLINE_PAGE
+    // The offline page may carry one query parameter, the Retry target the
+    // shell validated before building the address (see `offline_page_url`).
+    // The asset is the same either way, so the path is what is pinned here.
+    url.scheme() == "http"
+        && url.host_str() == Some("tauri.localhost")
+        && url.path() == "/offline.html"
+        && url.fragment().is_none()
+}
+
+/// The offline page address for one window, carrying the remembered
+/// conversation as the Retry target when there is a trusted one (#120).
+/// Only an https muse.ai page is carried, the same bar a crash rebuild
+/// must clear; anything else, or nothing remembered, keeps the plain
+/// page whose Retry link goes to the home page. The page script checks
+/// the target again before using it, so a hand built address cannot
+/// point Retry anywhere else.
+pub fn offline_page_url(remembered: Option<&str>) -> Url {
+    let mut page: Url = OFFLINE_PAGE.parse().expect("the offline page is valid");
+    if let Some(target) = remembered.and_then(|text| text.parse::<Url>().ok()) {
+        if target.scheme() == "https"
+            && target.host_str().map(is_muse_host).unwrap_or_default()
+        {
+            page.query_pairs_mut().append_pair("retry", target.as_str());
+        }
+    }
+    page
 }
 
 /// Whether a new window request is answered outside the app, in the default
@@ -270,6 +295,16 @@ mod new_window_tests {
     fn the_offline_page_is_the_only_own_page_allowed() {
         assert!(is_own_page(&parse(OFFLINE_PAGE)));
         assert!(!is_own_page(&parse("http://tauri.localhost/other.html")));
+        // The Retry target rides in the query; the asset path stays pinned.
+        assert!(is_own_page(&parse(
+            "http://tauri.localhost/offline.html?retry=https%3A%2F%2Fmuse.ai%2Fchat%2Fabc"
+        )));
+        assert!(!is_own_page(&parse(
+            "https://tauri.localhost/offline.html"
+        )));
+        assert!(!is_own_page(&parse(
+            "http://tauri.localhost/offline.html#retry"
+        )));
     }
 }
 
@@ -410,6 +445,13 @@ mod tests {
         assert!(
             page.contains("class=\"retry\" href=\"https://muse.ai\""),
             "the offline page keeps its Retry link to muse.ai"
+        );
+        // The remembered-conversation upgrade (#120) re-checks the target
+        // in the page: https and a muse.ai host, or the home page stands.
+        assert!(
+            page.contains("url.protocol === \"https:\"")
+                && page.contains("host.endsWith(\".muse.ai\")"),
+            "the offline page only upgrades Retry to an https muse.ai target"
         );
     }
 }
