@@ -16,6 +16,10 @@ Recovery:
   service returned an invalid response or a sign-in redirect did not
   finish, with wording that says so instead of blaming the connection.
   Certificate errors and authentication prompts are left alone.
+- The recovery page no longer claims nothing typed was lost. Ruse
+  cannot preserve an unsent draft from a page that failed to load, and
+  the page now says so: Retry restores your place, but a draft the
+  service did not save may need typing again.
 
 Keyboard:
 
