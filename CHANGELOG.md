@@ -4,6 +4,15 @@ All user facing changes to Ruse. Versions match the installer version.
 
 ## [Unreleased]
 
+Recovery:
+
+- When a window's first load fails at the network, the offline page's
+  Retry now goes back to the conversation that window was restoring
+  instead of the home page, so an outage at startup does not lose your
+  place. Only a remembered https muse.ai page is carried; anything
+  else keeps the home page Retry. No automatic retry loop was added:
+  Retry stays a deliberate click.
+
 Keyboard:
 
 - IME composition now owns its keys in the command palette, the
