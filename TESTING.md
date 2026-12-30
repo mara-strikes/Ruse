@@ -467,6 +467,15 @@ shell and native replay, check ivory text, orchid focus indicators and true
 black backgrounds. The hosted muse.ai page must look unchanged with OLED
 mode off.
 
+On a fresh local profile with no `oled_black` key in the config file, start
+Ruse and confirm dark page backgrounds are true black without editing the
+config. Set `oled_black` to `false` in the config file and restart: the page
+keeps its own dark colours, proving an explicit choice wins over the new
+default. Open the command palette **Settings** group (or the compact shell
+Settings button, which opens the palette filtered to settings), toggle
+**OLED black (next window launch)**, and confirm the change only shows after
+the window is next launched or rebuilt.
+
 ### 23. Command palette
 
 With `command_palette_enabled` absent, press `Ctrl+K` in the chat: a
