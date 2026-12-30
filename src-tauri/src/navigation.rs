@@ -359,6 +359,42 @@ mod tests {
     }
 
     #[test]
+    fn offline_retry_keeps_the_remembered_conversation() {
+        // #120: a first load that fails at the network must not lose the
+        // user's place. When the shell remembers a restorable muse.ai
+        // page for the window, the offline page carries it as the Retry
+        // target instead of always landing on the home page.
+        let page = offline_page_url(Some("https://muse.ai/chat/abc?x=1"));
+        assert!(is_own_page(&page));
+        let retry = page
+            .query_pairs()
+            .find(|(key, _)| key == "retry")
+            .map(|(_, value)| value.into_owned());
+        assert_eq!(retry.as_deref(), Some("https://muse.ai/chat/abc?x=1"));
+    }
+
+    #[test]
+    fn offline_retry_falls_back_home_without_a_trusted_target() {
+        // Absent, plain http, sign in partner, lookalike and local targets
+        // are never carried into the offline page: Retry stays the home
+        // page link the asset ships with.
+        for remembered in [
+            None,
+            Some("http://muse.ai/chat/abc"),
+            Some("https://www.facebook.com/dialog"),
+            Some("https://muse.ai.example.com/chat/abc"),
+            Some("http://tauri.localhost/offline.html"),
+            Some("not a url"),
+        ] {
+            assert_eq!(
+                offline_page_url(remembered).as_str(),
+                OFFLINE_PAGE,
+                "{remembered:?} must not become the Retry target"
+            );
+        }
+    }
+
+    #[test]
     fn the_offline_page_asset_carries_the_retry_the_shell_points_at() {
         // The offline recovery smoke check (#99): OFFLINE_PAGE is only a
         // string until it is tied to the shipped page. If ui/offline.html
