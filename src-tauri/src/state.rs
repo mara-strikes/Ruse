@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tauri::Url;
 
@@ -125,6 +125,13 @@ pub fn decide(phase: Phase, event: Event, destroy_enabled: bool) -> (Phase, Vec<
     }
 }
 
+/// Shared check for the watch and the final locked threshold decision.
+pub fn hidden_threshold_elapsed(since: Option<Instant>, minutes: u32, now: Instant) -> bool {
+    since.is_some_and(|since| {
+        now.saturating_duration_since(since) >= Duration::from_secs(u64::from(minutes) * 60)
+    })
+}
+
 pub struct Paths {
     /// The app local data directory. The default profile lives directly in
     /// it; other profiles live under `root/profiles/<id>/`.
@@ -230,6 +237,55 @@ impl AppCore {
         slot.config.sanitize();
         let saved = crate::config::save(&slot.paths.config_file, &slot.config);
         Some((result, saved))
+    }
+
+    /// Persist an edited destroy delay before allowing it to affect the
+    /// live slot. A failed write leaves the old timer intact.
+    pub fn set_hidden_threshold_for(
+        &self,
+        profile_id: &str,
+        minutes: u32,
+    ) -> Option<std::io::Result<()>> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.get_mut(profile_id)?;
+        if !(crate::config::MIN_THRESHOLD_MINUTES..=crate::config::MAX_THRESHOLD_MINUTES)
+            .contains(&minutes)
+        {
+            return Some(Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid hidden threshold",
+            )));
+        }
+        let mut candidate = slot.config.clone();
+        candidate.hidden_threshold_minutes = minutes;
+        if let Err(error) = crate::config::save(&slot.paths.config_file, &candidate) {
+            return Some(Err(error));
+        }
+        slot.config = candidate;
+        Some(Ok(()))
+    }
+
+    /// Persist a validated native border policy before changing the live slot.
+    pub fn set_window_border_for(
+        &self,
+        profile_id: &str,
+        setting: &str,
+    ) -> Option<std::io::Result<()>> {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let slot = windows.get_mut(profile_id)?;
+        let Some(setting) = crate::config::normalize_window_border(setting) else {
+            return Some(Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid window border",
+            )));
+        };
+        let mut candidate = slot.config.clone();
+        candidate.window_border = setting;
+        if let Err(error) = crate::config::save(&slot.paths.config_file, &candidate) {
+            return Some(Err(error));
+        }
+        slot.config = candidate;
+        Some(Ok(()))
     }
 
     /// The primary profile's config, for the callers that mean the
@@ -1000,10 +1056,29 @@ impl AppCore {
     /// slot's own config, read under the same lock as the phase
     /// move. An unregistered label does no work.
     pub fn dispatch_for(&self, label: &str, event: Event) -> Vec<Action> {
+        self.dispatch_for_at(label, event, Instant::now())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dispatch_threshold_at(&self, label: &str, now: Instant) -> Vec<Action> {
+        self.dispatch_for_at(label, Event::Threshold, now)
+    }
+
+    fn dispatch_for_at(&self, label: &str, event: Event, now: Instant) -> Vec<Action> {
         let mut windows = self.windows.lock().expect("windows lock");
         let Some(slot) = windows.get_by_label_mut(label) else {
             return Vec::new();
         };
+        // A user can extend the delay after the watcher took its snapshot.
+        if event == Event::Threshold
+            && !hidden_threshold_elapsed(
+                slot.hidden_since,
+                slot.config.hidden_threshold_minutes,
+                now,
+            )
+        {
+            return Vec::new();
+        }
         let (next, actions) = decide(slot.phase, event, slot.config.destroy_enabled);
         slot.phase = next;
         // Raised before the lock is released, so a summon that runs between this
@@ -1014,7 +1089,7 @@ impl AppCore {
         }
 
         match event {
-            Event::Hide => slot.hidden_since = Some(Instant::now()),
+            Event::Hide => slot.hidden_since = Some(now),
             Event::Summon => slot.hidden_since = None,
             // Minimized is not hidden, so the clock stays where it is.
             Event::Minimize => {}
@@ -1432,6 +1507,117 @@ mod tests {
         let reloaded = crate::config::load(&work_file);
         assert_eq!(reloaded.hidden_threshold_minutes, 60);
         assert!(reloaded.oled_black);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn edited_threshold_is_persisted_for_only_its_profile() {
+        let (core, root) = core_with_two_slots("edit-threshold");
+        let primary_file = root.join("default").join("config.json");
+        let before = std::fs::read(&primary_file).unwrap();
+        core.set_hidden_threshold_for("work", 15).unwrap().unwrap();
+        assert_eq!(core.config_snapshot().hidden_threshold_minutes, 30);
+        assert_eq!(std::fs::read(primary_file).unwrap(), before);
+        assert_eq!(
+            crate::config::load(&root.join("work").join("config.json")).hidden_threshold_minutes,
+            15
+        );
+        assert!(core.set_hidden_threshold_for("work", 0).unwrap().is_err());
+        assert!(core.set_hidden_threshold_for("missing", 20).is_none());
+        assert_eq!(
+            core.config_snapshot_for("work")
+                .unwrap()
+                .hidden_threshold_minutes,
+            15
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_delay_save_preserves_the_previous_live_value() {
+        let (core, root) = core_with_two_slots("delay-save-failure");
+        {
+            let mut windows = core.windows.lock().expect("windows lock");
+            let work = windows.get_mut("work").unwrap();
+            work.paths.config_file = root.join("default").join("config.json").join("never.json");
+        }
+        assert!(core.set_hidden_threshold_for("work", 1).unwrap().is_err());
+        assert_eq!(
+            core.config_snapshot_for("work")
+                .unwrap()
+                .hidden_threshold_minutes,
+            45
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn window_border_save_is_profile_local_and_transactional() {
+        let (core, root) = core_with_two_slots("window-border");
+        let primary_file = root.join("default").join("config.json");
+        let before = std::fs::read(&primary_file).unwrap();
+        core.set_window_border_for("work", "#AABBCC")
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(&primary_file).unwrap(), before);
+        assert_eq!(core.config_snapshot().window_border, "system");
+        assert_eq!(
+            crate::config::load(&root.join("work").join("config.json")).window_border,
+            "#aabbcc"
+        );
+        assert!(core
+            .set_window_border_for("work", "invalid")
+            .unwrap()
+            .is_err());
+        assert!(core.set_window_border_for("missing", "none").is_none());
+        {
+            let mut windows = core.windows.lock().expect("windows lock");
+            let work = windows.get_mut("work").unwrap();
+            work.paths.config_file = primary_file.join("never.json");
+        }
+        assert!(core.set_window_border_for("work", "none").unwrap().is_err());
+        assert_eq!(
+            core.config_snapshot_for("work").unwrap().window_border,
+            "#aabbcc"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn threshold_dispatch_rechecks_extended_delay_under_lock() {
+        let (core, root) = core_with_two_slots("extended-threshold");
+        let hidden_since = Instant::now();
+        let now = hidden_since + Duration::from_secs(120);
+        {
+            let mut windows = core.windows.lock().expect("windows lock");
+            let work = windows.get_mut("work").unwrap();
+            work.config.destroy_enabled = true;
+            work.config.hidden_threshold_minutes = 1;
+            work.phase = Phase::HiddenSuspended;
+            work.hidden_since = Some(hidden_since);
+        }
+        let snapshot = core
+            .live_threshold_slots()
+            .into_iter()
+            .find(|slot| slot.label == "profile-work")
+            .unwrap();
+        assert!(hidden_threshold_elapsed(
+            snapshot.hidden_since,
+            snapshot.hidden_threshold_minutes,
+            now
+        ));
+        core.set_hidden_threshold_for("work", 60).unwrap().unwrap();
+        assert!(core.dispatch_threshold_at("profile-work", now).is_empty());
+        assert_eq!(
+            core.phase_now_for("profile-work"),
+            Some(Phase::HiddenSuspended)
+        );
+        core.set_hidden_threshold_for("work", 1).unwrap().unwrap();
+        assert_eq!(
+            core.dispatch_threshold_at("profile-work", now),
+            vec![Action::Destroy]
+        );
+        assert_eq!(core.phase_now(), Phase::Visible);
         let _ = std::fs::remove_dir_all(&root);
     }
 

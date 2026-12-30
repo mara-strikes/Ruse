@@ -214,14 +214,54 @@ pub fn repaint_window_frame(app: &AppHandle) {
     };
     let core = app.state::<AppCore>();
     let registry = core.registry_snapshot();
-    let accent = profiles::active_profile(&registry)
-        .and_then(|profile| profiles::parse_accent(&profile.accent));
-    crate::webview_windows::paint_window_frame(&window, core.config_snapshot().oled_black, accent);
+    let config = core.config_snapshot();
+    let border = profiles::native_frame_border_color(
+        &config.window_border,
+        profiles::active_profile(&registry),
+    );
+    crate::webview_windows::paint_window_frame(&window, config.oled_black, border);
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     let label = app.state::<AppCore>().primary_label();
     create_window_for(app, &label)
+}
+
+/// The window title for a profile. A missing name falls back to the
+/// bare app name, and a temporary chat carries the clear suffix so it
+/// can never be mistaken for a saved conversation. Pure so both the
+/// window builder and a rename can use the same rule.
+pub fn profile_window_title(name: Option<&str>, is_temporary: bool) -> String {
+    let base = match name {
+        Some(name) => format!("Ruse - {name}"),
+        None => "Ruse".to_string(),
+    };
+    if is_temporary {
+        format!("{base}{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
+    } else {
+        base
+    }
+}
+
+/// Retitles the live window that belongs to `profile_id` after that
+/// profile was renamed. The title names the account (see
+/// `create_window_in_for`), so a rename must show without a rebuild.
+/// A temporary chat keeps its suffix. Does nothing when the profile
+/// has no live window or the window cannot be found.
+pub fn refresh_title_for_profile(app: &AppHandle, profile_id: &str) {
+    let core = app.state::<AppCore>();
+    let Some(label) = core.label_for_profile_id(profile_id) else {
+        return;
+    };
+    let registry = core.registry_snapshot();
+    let Some(profile) = registry.profiles.iter().find(|p| p.id == profile_id) else {
+        return;
+    };
+    let Some(window) = app.get_webview_window(&label) else {
+        return;
+    };
+    let title = profile_window_title(Some(&profile.name), core.temporary_chat_for(&label));
+    let _ = window.set_title(&title);
 }
 
 /// The fresh per-profile paths one temporary chat uses (issue #77):
@@ -563,15 +603,10 @@ pub fn create_window_in_for(
     // which profile a window belongs to, not only the border colour.
     // The temporary chat carries a clear suffix so it can never be
     // mistaken for a saved conversation.
-    let title = match active_profile {
-        Some(profile) => format!("Ruse - {}", profile.name),
-        None => "Ruse".to_string(),
-    };
-    let title = if is_temporary {
-        format!("{title}{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
-    } else {
-        title
-    };
+    let title = profile_window_title(
+        active_profile.map(|profile| profile.name.as_str()),
+        is_temporary,
+    );
     let mut builder = WebviewWindowBuilder::new(app, &label, url)
         .title(&title)
         .inner_size(saved_window.width as f64, saved_window.height as f64)
@@ -645,7 +680,7 @@ pub fn create_window_in_for(
     crate::webview_windows::paint_window_frame(
         &window,
         config.oled_black,
-        active_profile.and_then(|profile| profiles::parse_accent(&profile.accent)),
+        profiles::native_frame_border_color(&config.window_border, active_profile),
     );
     // Every handler is installed on this window and captures its
     // label (issue #7, gate 2b), so zoom, downloads, permissions,
@@ -1653,11 +1688,11 @@ pub fn threshold_check(
     if !slot.destroy_enabled || slot.phase != Phase::HiddenSuspended {
         return ThresholdCheck::ResetHold;
     }
-    let Some(since) = slot.hidden_since else {
-        return ThresholdCheck::Wait;
-    };
-    let threshold = Duration::from_secs(u64::from(slot.hidden_threshold_minutes) * 60);
-    if now.saturating_duration_since(since) < threshold {
+    if !crate::state::hidden_threshold_elapsed(
+        slot.hidden_since,
+        slot.hidden_threshold_minutes,
+        now,
+    ) {
         return ThresholdCheck::Wait;
     }
     // A download in flight is a user waiting on the window that will
@@ -1703,11 +1738,10 @@ fn start_threshold_watch(app: AppHandle) {
                 }
                 ThresholdCheck::Destroy => {
                     core.clear_threshold_hold_logged_for(&slot.label);
-                    log::info!(
-                        "hidden for {} minutes, destroying the webview",
-                        slot.hidden_threshold_minutes
-                    );
                     let actions = core.dispatch_for(&slot.label, Event::Threshold);
+                    if actions.contains(&Action::Destroy) {
+                        log::info!("hidden threshold reached, destroying the webview");
+                    }
                     for action in actions {
                         apply(&app, &slot.label, action);
                     }
@@ -1785,7 +1819,14 @@ mod tests {
             ),
         );
         core.rearm_hidden_for(crate::state::WINDOW_LABEL);
-        let actions = core.dispatch_for(crate::state::WINDOW_LABEL, Event::Threshold);
+        let since = core
+            .hidden_since_for(crate::state::WINDOW_LABEL)
+            .unwrap()
+            .unwrap();
+        let actions = core.dispatch_threshold_at(
+            crate::state::WINDOW_LABEL,
+            since + Duration::from_secs(31 * 60),
+        );
         assert_eq!(actions, vec![Action::Destroy]);
         // The flag is already up the instant dispatch returns. A summon at this
         // point must queue instead of showing the closing window.
@@ -1942,7 +1983,7 @@ mod tests {
             if threshold_check(&slot, now, false) == ThresholdCheck::Destroy {
                 dispatched.push(slot.label.clone());
                 assert_eq!(
-                    core.dispatch_for(&slot.label, Event::Threshold),
+                    core.dispatch_threshold_at(&slot.label, now),
                     vec![Action::Destroy]
                 );
             }
@@ -2080,6 +2121,21 @@ mod tests {
         assert!(crate::windows::TEMPORARY_TITLE_SUFFIX.contains("Temporary chat"));
         // ASCII-only suffix: the project bans em dashes.
         assert!(crate::windows::TEMPORARY_TITLE_SUFFIX.is_ascii());
+    }
+
+    #[test]
+    fn a_renamed_profile_keeps_the_same_title_rule_as_a_new_window() {
+        assert_eq!(profile_window_title(Some("Work"), false), "Ruse - Work");
+        assert_eq!(profile_window_title(None, false), "Ruse");
+        assert_eq!(
+            profile_window_title(Some("Work"), true),
+            format!("Ruse - Work{}", crate::windows::TEMPORARY_TITLE_SUFFIX)
+        );
+        // A rename changes the name in the title and nothing else.
+        assert_eq!(
+            profile_window_title(Some("Renamed"), false),
+            "Ruse - Renamed"
+        );
     }
 
     #[test]

@@ -15,7 +15,7 @@ A featherweight Muse client for Windows. The official surface is heavy; this one
 - **Reduced memory use**: renderer process limit, spare renderer disabled, back/forward cache off, GPU process opt-in, memory target stays low while visible
 - **200×120 minimum window size**: the window can shrink to a small status strip
 - **GPU toggle**: off by default, keeps its own profile and sign-in
-- **OLED true black** (fork only): `oled_black` config rewrites dark backgrounds to #000
+- **OLED true black** (fork only): `oled_black` rewrites dark backgrounds to #000. On by default for new profiles; existing explicit choices are preserved and it can be changed in Ruse settings for the next window launch
 - **Destroy on hide**: past a threshold the WebView is destroyed, leaving a ~7.4 MB shell; summon reloads the last chat, draft is gone
 
 ## Where this is headed
@@ -29,6 +29,8 @@ Source status and release status are separate. Features merged on `main` are not
 | Compact shell mode (collapsible sides, inspector) | Experimental opt-in behind `experimental_compact_shell`, off by default, not in a release yet. The account rail is part of the same opt-in |
 | Native client (no WebView) | Proof stage only: a local replay transcript prototype lives in `ui/native-replay/` behind the `experimental_native_replay` flag (off by default), synthetic data, no live transport, not shipped. With the flag on, a tray entry opens it in a local window labelled as experimental synthetic replay; that window is still a WebView, so no zero-WebView2 claim is made. It waits on RAM measurements before any go decision |
 
+**First launch after the fork identity change:** Ruse starts with an empty local profile under `%LOCALAPPDATA%\quest.mara.ruse`. Earlier Ruse previews and Rusty Muse used the same local folder. This release does not copy, move or delete it. Sign in again and re-create the profiles you want; keep the old folder if you need to roll back. Do not copy WebView2 session data between apps.
+
 ## How it differs from upstream Rusty Muse
 
 | Aspect | Upstream Rusty Muse (Samer Askar) | This fork (Ruse) |
@@ -36,7 +38,7 @@ Source status and release status are separate. Features merged on `main` are not
 | Reduced memory use | Not present | Renderer limit, no spare renderer, no bfcache, low memory target while visible |
 | Minimum window size | 900×600 | 200×120 |
 | GPU acceleration | On by default | Off by default, per-profile |
-| OLED true black | No | `oled_black` config switch (page recolours dark backgrounds) |
+| OLED true black | No | `oled_black` switch, on by default for new profiles (page recolours dark backgrounds); change it in Ruse settings |
 | Destroy on hide | Added in 1.1.x, off by default | Same behaviour, off by default |
 | Upstream credit | The original | Fork of Rusty Muse by Samer Askar (MIT) |
 
@@ -79,7 +81,7 @@ Uninstalling keeps your sign-in profile: the uninstaller asks about deleting app
 Configuration file (hand editable):
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\config.json
+%LOCALAPPDATA%\quest.mara.ruse\config.json
 ```
 
 Delete it to return to defaults. If it is missing or corrupt, Ruse starts with defaults instead of failing.
@@ -141,6 +143,8 @@ Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard 
 - **Open Ruse**: show and focus the window, recreating it if it was destroyed.
 - **Screenshot to clipboard**: same as the hotkey.
 - **Enable destroy**: when on, a window hidden past the threshold is destroyed, and **Destroy now** is clickable. Off by default, which keeps the chat, the draft and any attachment alive in the suspended page while Ruse sits in the tray. Existing installs that had **Keep ready** on are migrated to off.
+- **Set hidden-window memory recovery delay…**: asks for the hidden threshold in minutes (1 to 1440) for the active profile and saves it to `hidden_threshold_minutes`. It never turns destroy on by itself; **Enable destroy** stays the separate gate. Shortening the delay can close an eligible hidden window on the next check.
+- **Set native window border…**: asks for the outline for the active profile: `system`, `profile-accent`, `none`, or a `#rrggbb` colour. It saves to `window_border` and repaints the live window without a restart. The profile accent, tray badge and title are unchanged.
 - **Mini mode**: collapse the window to a 200 by 120 status strip, and expand it back to exactly the position, size and maximized state it had. Mini geometry is never saved over the normal geometry, and mini mode does not hide, suspend or destroy anything. Expand from the same menu item, or by double clicking the strip title bar.
 - **Status**: a disabled line showing how many configured providers are reachable and how long ago that was checked, labelled stale past the source cache lifetime. Reachable means the probe endpoint answered; it is not a remaining quota figure, and no such figure is shown. The line reads `Status: not configured` until `hud_status_endpoint` is set in the config file, and it refreshes only when the tray menu opens.
 - **Memory**: a disabled line showing the total private working set of the shell plus its WebView2 descendants in MiB, with the number of live windows, refreshed when the menu opens and once a minute. The total covers every live window; it is not one profile's figure. The tray tooltip names the active profile and the same total with the live count. The optional `ram_warning_threshold_mib` config threshold is off by default; when set, crossing it warns once and offers Destroy now only through the Enable destroy gate.
@@ -148,7 +152,7 @@ Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard 
 - **Check for updates**: a manual check, which runs even when automatic checks are off. It always ends on a native dialog: a progress dialog if the answer takes over a second, the version you are on when there is nothing newer, the update offer, or a plain reason with **Retry** and **Close**.
 - **Download complete dialog**: on by default. A small native dialog names the finished file and offers **Open folder** and **Close**. It cannot be refused by Windows, so it is the report that always arrives, even when Ruse sits in the tray.
 - **Check for updates automatically**: on by default. The shell checks once shortly after startup and then at most once every 24 hours while Ruse is resident, including when the window is destroyed and only the tray is left. A failed check waits six hours before the next automatic attempt, so a broken endpoint cannot turn the ten minute tick into a retry loop.
-- **Profiles**: one entry per profile with a checkmark on the active one, whether its window is live, destroyed or not open, and its disk usage once measured. **Open in new window** opens a profile in its own window: the memory guard is consulted first and a refusal shows its figures, and while `experimental_parallel_windows` is off (the default) the entry explains that instead of opening anything. Picking a profile whose window is already live focuses that window. **Add account** asks for a name and seeds the new profile's settings from the current ones; it starts signed out. **Rename profile** changes the display name only. **Delete profile** permanently deletes a profile that is neither active nor the default, after a confirmation that names it; a profile with a live window must have that window destroyed first. **Accent colour (active profile)** picks a preset or custom hex that paints the window border and a square on the tray icon; the window title names the active profile. Switching profiles restarts Ruse.
+- **Profiles**: one entry per profile with a checkmark on the active one, whether its window is live, destroyed or not open, and its disk usage once measured. **Open in new window** opens a profile in its own window: the memory guard is consulted first and a refusal shows its figures, and while `experimental_parallel_windows` is off (the default) the entry explains that instead of opening anything. Picking a profile whose window is already live focuses that window. **Add account** asks for a name and seeds the new profile's settings from the current ones; it starts signed out. **Rename profile** changes the display name and updates that profile's live window title and, for the active profile, the tray tooltip immediately; the profile data and sign-in are untouched. **Delete profile** permanently deletes a profile that is neither active nor the default, after a confirmation that names it; a profile with a live window must have that window destroyed first. **Accent colour (active profile)** picks a preset or custom hex that paints a square on the tray icon and, while `window_border` is `"profile-accent"`, the window outline; the window title names the active profile. Switching profiles restarts Ruse.
 - **Zoom**: 80, 100, 110, 125, 150, 175, 200, 225 and 250 percent, with a checkmark on the one in use. Inside the window `Ctrl+=` steps up, `Ctrl+-` steps down and `Ctrl+0` returns to 100 percent. The choice is saved, so a window rebuilt after the destroy threshold, or after a restart, comes back at the same zoom.
 - **Save log for support**: zips the log files into the support folder, opens that folder and opens a prefilled GitHub issue so you can attach the zip.
 - **Open Downloads folder**.
@@ -170,7 +174,7 @@ The installer signature is verified against a public key compiled into the app (
 One hand editable file:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\config.json
+%LOCALAPPDATA%\quest.mara.ruse\config.json
 ```
 
 Delete it to return to defaults. If it is missing or corrupt, Ruse starts with defaults instead of failing.
@@ -187,6 +191,7 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 | `hidden_threshold_minutes` | number | `30` | Minutes hidden before the WebView may be destroyed, and only when `destroy_enabled` is on. Clamped to 1 to 1440. |
 | `gpu_acceleration` | boolean | `false` | Hardware acceleration. Off uses a separate profile, see below. |
 | `oled_black` | boolean | `true` | Fork only: rewrite dark page backgrounds to true black (#000) for OLED screens. Existing explicit choices are preserved; change in Ruse settings for the next window launch. |
+| `window_border` | string | `"system"` | Native window outline, independent of the profile accent. `"system"` keeps the Windows default, `"profile-accent"` follows the active profile's accent, `"none"` removes it, or a `#rrggbb` colour paints that outline. Set from the tray (**Set native window border…**) or the command palette; an invalid value falls back to `"system"`. |
 | `destroy_enabled` | boolean | `false` | Allow the hidden window to be destroyed at the threshold and **Destroy now** to work. Off keeps the draft and the attachment alive. Migrated from the retired `keep_ready` and reset to off once during that migration, so the default is off for new installs and upgraders alike. |
 | `destroy_default_applied` | boolean | `true` on a fresh install, `false` when the key is missing | Set by Ruse once the migration above has run. Deleting this key resets `destroy_enabled` to off the next time Ruse starts; so does a downgrade to 1.1.2 and back, once. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
@@ -215,33 +220,33 @@ Delete it to return to defaults. If it is missing or corrupt, Ruse starts with d
 WebViews with different browser arguments use different data directories, so the GPU off mode has its own profile folder:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\webview2-gpu-off
+%LOCALAPPDATA%\quest.mara.ruse\webview2-gpu-off
 ```
 
-Flipping `gpu_acceleration` means signing in again in that profile. Each profile keeps its own window position, size and maximized state, saved shortly after a move or resize settles, so the geometry also survives a crash or a hard kill. The GPU on profile, `%LOCALAPPDATA%\com.samer.musewrapper\webview2`, is the main one.
+Flipping `gpu_acceleration` means signing in again in that profile. Each profile keeps its own window position, size and maximized state, saved shortly after a move or resize settles, so the geometry also survives a crash or a hard kill. The GPU on profile, `%LOCALAPPDATA%\quest.mara.ruse\webview2`, is the main one.
 
 ## Profiles
 
 Ruse can keep more than one profile, each with its own sign-in, settings, window state, and zoom. The tray **Profiles** submenu creates, renames, deletes, and switches profiles, shows whether each profile's window is live, destroyed or not open, and can open a profile in a new window. Switching restarts Ruse so the new profile starts from a clean state. Profiles run side by side in separate windows only with the experimental `experimental_parallel_windows` switch on in the active profile's config file and the memory guard admitting the extra window; a summon then brings forward the most recently used live window.
 
-The default profile is the one existing installs already have. It lives where it always has, directly in the data folder:
+The default profile lives directly in Ruse’s own data folder:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\config.json
-%LOCALAPPDATA%\com.samer.musewrapper\webview2
-%LOCALAPPDATA%\com.samer.musewrapper\webview2-gpu-off
+%LOCALAPPDATA%\quest.mara.ruse\config.json
+%LOCALAPPDATA%\quest.mara.ruse\webview2
+%LOCALAPPDATA%\quest.mara.ruse\webview2-gpu-off
 ```
 
-Upgrading moves and copies nothing, so the existing sign-in and settings carry over as they are. Other profiles live under `profiles\<id>\` in the same folder, each with its own `config.json` and both WebView2 directories, so the GPU switch stays per profile. The registry of profiles is `profiles.json` beside `config.json`. Downloads, logs, autostart registration, and update checks stay app-wide, although the `start_with_windows` and update-check settings themselves are stored in the active profile's config and follow it.
+Upgrades within the new Ruse identity retain sign-in and settings. The first upgrade from the shared legacy identity starts fresh; the old files remain untouched. Other profiles live under `profiles\<id>\` in the same folder, each with its own `config.json` and both WebView2 directories, so the GPU switch stays per profile. The registry of profiles is `profiles.json` beside `config.json`. Downloads, logs, autostart registration, and update checks stay app-wide, although the `start_with_windows` and update-check settings themselves are stored in the active profile's config and follow it.
 
 Deleting a profile permanently deletes its sign-in, settings, and browsing data. The active profile and the default profile cannot be deleted. If `profiles.json` is ever corrupt, Ruse renames it aside to `profiles.json.corrupt-<timestamp>` and starts on the default profile, leaving the other profile folders untouched on disk.
 
-Downgrading to a build from before profiles is safe for the default profile: the old build reads the root `config.json` and WebView2 folders and ignores `profiles.json` and `profiles\`. If a different profile was active, the old build starts on the default profile's data instead.
+Rolling back to a preview with the legacy identity reads the old folder, not the new Ruse data. Keep both folders if you need to roll back; do not copy session data between them.
 
 ## Logs
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log
+%LOCALAPPDATA%\quest.mara.ruse\logs\muse.log
 ```
 
 Plain text, 1 MB per file, at most five files (`muse.log` plus `muse.1.log` to `muse.4.log`). Lifecycle events only: start, show, hide, suspend result, destroy, recreate, hotkey registration, blocked navigation origins, navigation failures, download completion, zoom changes. Never page content, never full URLs, never anything you typed. Timestamps are UTC.
@@ -251,7 +256,7 @@ Plain text, 1 MB per file, at most five files (`muse.log` plus `muse.1.log` to `
 Open an issue at https://github.com/mara-strikes/Ruse/issues and use the bug report template. It asks for the app version, your Windows version, what you clicked, what happened and the log tail from
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log
+%LOCALAPPDATA%\quest.mara.ruse\logs\muse.log
 ```
 
 Read the tail before you post it and remove anything personal. The log records origins and hosts only, never page text, but it does record local paths and file names.
@@ -263,10 +268,10 @@ For a security issue, see `SECURITY.md`.
 Delete the WebView2 profile folder while Ruse is not running:
 
 ```
-%LOCALAPPDATA%\com.samer.musewrapper\webview2
+%LOCALAPPDATA%\quest.mara.ruse\webview2
 ```
 
-The next launch shows muse.ai signed out. Deleting the whole `%LOCALAPPDATA%\com.samer.musewrapper` folder clears the sign-in profile, the config and the logs together.
+The next launch shows muse.ai signed out. Deleting the whole `%LOCALAPPDATA%\quest.mara.ruse` folder clears the sign-in profile, the config and the logs together.
 
 ## External links
 

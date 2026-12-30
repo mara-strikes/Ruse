@@ -142,8 +142,8 @@ the audit items they close.
    shortcut is missing the app id the installer stamps on it: reinstall from the
    current installer and check the log line that names the shortcut. The
    download completion dialog does not depend on any of this.
-3. Know the log: `%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log`. Paste
-   `%LOCALAPPDATA%\com.samer.musewrapper\logs` into the address bar of File
+3. Know the log: `%LOCALAPPDATA%\quest.mara.ruse\logs\muse.log`. Paste
+   `%LOCALAPPDATA%\quest.mara.ruse\logs` into the address bar of File
    Explorer to open the folder. A test that fails is explained by the last lines
    of that file. Every notification attempt logs one line: `accepted by
    Windows`, or `failed` with the error and its code.
@@ -279,7 +279,7 @@ a **Retry** button, not a blank window. Re-enable the network and press
 
 ### 13. Config file
 
-Open `%LOCALAPPDATA%\com.samer.musewrapper\config.json`. Change
+Open `%LOCALAPPDATA%\quest.mara.ruse\config.json`. Change
 `hidden_threshold_minutes` to `0`, restart, and use the app once (hide it or use
 a tray toggle), then open the file again: Rusty Muse wrote `1` back. The clamped value
 reaches disk on the next config write, not at startup, so opening the file
@@ -467,6 +467,15 @@ shell and native replay, check ivory text, orchid focus indicators and true
 black backgrounds. The hosted muse.ai page must look unchanged with OLED
 mode off.
 
+On a fresh local profile with no `oled_black` key in the config file, start
+Ruse and confirm dark page backgrounds are true black without editing the
+config. Set `oled_black` to `false` in the config file and restart: the page
+keeps its own dark colours, proving an explicit choice wins over the new
+default. Open the command palette **Settings** group (or the compact shell
+Settings button, which opens the palette filtered to settings), toggle
+**OLED black (next window launch)**, and confirm the change only shows after
+the window is next launched or rebuilt.
+
 ### 23. Command palette
 
 With `command_palette_enabled` absent, press `Ctrl+K` in the chat: a
@@ -505,6 +514,31 @@ gone again, whatever the experimental flag says. Record the WebView2
 process count with the replay window open honestly; this surface is a
 local WebView window and makes no zero-process claim.
 
+### 25. Native window border and destroy delay
+
+In the tray, open **Set native window border…** for the active profile. Set it
+to `none`: the window outline disappears and the tray badge and title are
+unchanged. Set it to `profile-accent`: the outline follows the active profile
+accent, and changing that accent repaints the outline without a restart. Set
+it to a hex colour such as `#444444`: the outline takes that colour. Set it
+back to `system`: the outline is the Windows default. Enter something invalid
+such as `not-a-colour`: the prompt reports the value was not accepted and the
+saved setting is unchanged. Restart after each change and confirm the border
+survives, and confirm a second profile keeps its own border. Check the same
+entry in the command palette reads the current value and changes it.
+
+Open **Set hidden-window memory recovery delay…** and enter `0` or `9999`: the
+prompt refuses anything outside 1 to 1440 and saves nothing. Enter `5` with
+**Enable destroy** off: the value saves to `hidden_threshold_minutes` for that
+profile, the tray menu does not start destroying hidden windows, and the
+prompt says so. Turn **Enable destroy** on with the delay at 1, hide the
+window, and confirm it is destroyed after about a minute. Set the delay from
+the command palette: the tray and the config file agree afterwards. While a
+save cannot be written (make the profile's `config.json` read only), confirm
+the prompt reports the failure and the running timer is unchanged. Restore the
+delay to `30` and **Enable destroy** off before the next section, so the frozen
+bar's `hidden_threshold_minutes` of 30 still holds.
+
 ## Results
 
 | # | Test | Pass or fail | Notes |
@@ -534,6 +568,7 @@ local WebView window and makes no zero-process claim.
 | 22 | Experimental compact shell chrome | | |
 | 23 | Command palette | | |
 | 24 | Native replay (experimental) | | |
+| 25 | Native window border and destroy delay | | |
 
 Weight, filled in from Task Manager:
 
@@ -551,3 +586,7 @@ running, right click the tray and press **Save log for support**: a zip lands in
 the support folder and a prefilled GitHub issue opens in your browser. Attach the
 zip to that issue and send it. The log records origins only, never page text,
 never full URLs and never anything you typed. The zip is not uploaded for you.
+
+### Fork identity: isolated Windows acceptance (unreleased)
+
+Use a disposable Windows VM or test account. Before installing this candidate, record a harmless setting and sign-in state in Rusty Muse or the older Ruse preview. Install the exact candidate NSIS artifact and run it alongside upstream. Confirm each shortcut opens its own process, the default profile starts signed out, and the fork writes logs and configuration under `%LOCALAPPDATA%\quest.mara.ruse`. Verify the old folder, settings, and session stay unchanged. Check the Ruse Start Menu shortcut, toast identity, and uninstall registration independently. Uninstall only Ruse and confirm the upstream app still launches. Record the installer hash and source SHA. An unsigned preview is not proof of a working fork updater.

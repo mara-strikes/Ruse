@@ -20,8 +20,22 @@ Compact shell (experimental):
   hover-expand off instead of pinning. Slim is still available on the
   sidebar mode switch.
 
+OLED black:
+
+- `oled_black` now defaults to on for new profiles, so a fresh
+  install gets true black page backgrounds without editing the config
+  file. An existing explicit `false` is preserved; only a missing key
+  takes the new default. The switch is reachable without the config
+  file: the command palette lists **OLED black (next window launch)**
+  under Settings, and the compact shell Settings button opens the
+  palette filtered to settings. Turning it off and on again takes
+  effect on the next window launch, as before.
+
 Identity:
 
+- Ruse uses its own Windows app identity and fresh local profile. Previous
+  Ruse previews and Rusty Muse retain their existing files untouched. Sign in
+  again after installing this build; no WebView2 data is imported.
 - New folded-ribbon Ruse identity across the README, social preview, Windows
   installer, taskbar and tray. The neutral icon stays readable at small sizes,
   with the existing active-profile colour badge preserved in the tray.
@@ -49,7 +63,10 @@ Profiles:
   sign-in, settings, window state, and zoom, and the menu shows each
   profile's disk usage once it has been measured.
 - **Add account** seeds the new profile's settings from the current ones
-  and starts signed out. **Rename profile** changes the display name only.
+  and starts signed out. **Rename profile** changes the display name and
+  updates that profile's live window title, and the tray tooltip when it
+  is the active profile, without a restart; the profile data and sign-in
+  are untouched.
   **Delete profile** permanently deletes a profile that is neither active
   nor the default, after a confirmation that names it and defaults to
   Cancel.
@@ -102,6 +119,32 @@ Profiles:
 - Downgrading to a build from before profiles is safe for the default
   profile. The old build ignores `profiles.json` and `profiles\`; if a
   different profile was active, it starts on the default profile's data.
+
+Native window border:
+
+- The native window outline is now its own per-profile setting,
+  `window_border`, separate from the account accent. `system` keeps
+  the Windows default, `profile-accent` follows the active registry
+  accent, `none` removes it, and a `#rrggbb` colour paints it. The
+  default stays `system`, so no existing install changes appearance
+  on upgrade, and an invalid hand-edited value falls back to
+  `system`. The tray gains **Set native window border…** and the
+  command palette a **Native window border** entry; both save the
+  value for the active profile and repaint the live window without a
+  restart.
+- The hidden-window destroy delay is now editable without opening
+  the config file: the tray gains **Set hidden-window memory
+  recovery delay…** and the command palette a matching entry. Both
+  validate 1 to 1440 minutes, save to `hidden_threshold_minutes` for
+  the active profile, and leave a failed write without changing the
+  running timer. They never turn **Enable destroy** on; that remains
+  the separate gate.
+- The command palette gains **Rename current profile** and **Change
+  current profile accent** entries, routed to the same flows the tray
+  menu uses.
+- Measured profile disk usage now walks the folders off the UI
+  thread, and the tray reloads profile rows on the main thread so a
+  native menu write never races the scan.
 
 Command palette:
 
